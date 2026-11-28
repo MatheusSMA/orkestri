@@ -8,7 +8,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.98 (2026-11-28)
 
-### Fixed
+### Fixes
 
 - Música: entrar com Google percebe sozinho quando você já está logado nos portais; não precisa mais apertar Pronto.
 - Modo resumido: mensagens não somem mais quando o agente compacta ou retoma a conversa.

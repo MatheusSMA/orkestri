@@ -22,7 +22,7 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.98 (2026-11-28)
 
-### Fixed
+### Fixes
 
 - Music: signing in with Google notices on its own when you are already signed in in the portals; no Pronto press needed.
 - Summary mode: messages no longer vanish when the agent compacts or resumes its conversation.
