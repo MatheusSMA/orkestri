@@ -20,6 +20,15 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.98 (2026-11-28)
+
+### Fixed
+
+- Music: signing in with Google notices on its own when you are already signed in in the portals; no Pronto press needed.
+- Summary mode: messages no longer vanish when the agent compacts or resumes its conversation.
+- Summary mode (computer and phone): scrolled up, the chat no longer jumps to its end; a "Nova resposta ↓" button takes you down.
+- Maestro terminals wear their crown in the header and in the workspace's list.
+
 ## 0.1.97 (2026-11-28)
 
 ### New

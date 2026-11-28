@@ -1376,9 +1376,10 @@ what each can and cannot do (`PROVIDERS`), a press adds or takes one off (never 
   `<profile>/apps/yt-dlp`, `yt-dlp -U` when a fetch fails) fetches format 140 (AAC, `<temp>/orkestri-music/<id>.m4a`,
   the 30 newest kept, the next song fetched ahead) and rodio (`mp4` feature: symphonia's AAC and MP4) plays it on a
   thread of its own; back, play/pause, next, the bar seeks, the list goes on by itself. **Entrar com Google** makes a
-  portal beside the card at Google's sign-in (continue to music.youtube.com); **Pronto** reads its music.youtube.com
+  portal beside the card at Google's sign-in, in the portals' shared login (BUGS #387: a login already made there is
+  found at once); every 1.5 s it reads its music.youtube.com
   cookies (`webview::cookies_of`, WebView2's cookie manager), keeps them sealed (`ytmusicCookies`) when they hold a login
-  (`SAPISID`), and deletes the portal; signed in, the API calls carry the cookies and their `SAPISIDHASH`
+  (`SAPISID`), and deletes the portal (no press: vivi-music's way); signed in, the API calls carry the cookies and their `SAPISIDHASH`
   (`Authorization`, the person's playlists, `FEmusic_liked_playlists`) and yt-dlp gets them as a cookies file. Linux:
   search and play, no sign-in yet (ponytail in webview_unix.rs).
 - **Spotify**: as before (Premium, Development mode: the accounts added to the app).

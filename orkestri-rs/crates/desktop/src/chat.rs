@@ -190,7 +190,7 @@ impl Inner {
         let shown = Self::active_of(&self.chat_terminal(workspace_id, terminal_id)?);
         let mut at = self.chats.remove(terminal_id).unwrap_or(State { thread: shown, ..State::default() });
         at.native = native;
-        let (mut new, mut cleared, mut outputs): (Vec<(usize, &str, String, Value)>, Vec<usize>, Vec<(String, String)>) = (vec![], vec![], vec![]);
+        let (mut new, mut replay, mut outputs): (Vec<(usize, &str, String, Value)>, bool, Vec<(String, String)>) = (vec![], false, vec![]);
         for said in heard {
             match said {
                 Heard::Person(text) => {
@@ -209,24 +209,22 @@ impl Inner {
                 },
                 Heard::Doing(line) => (at.working, at.progress) = (true, Some(line)),
                 Heard::Done => (at.working, at.progress) = (false, None),
+                // Own (owner report 2026-11-28, BUGS #388: "tem msg que some"): a transcript read again from its start
+                // (another session file: compacted, resumed, the agent found again) keeps the chat as it is; what it says
+                // that the chat already holds is not kept twice.
                 Heard::Cleared => {
-                    let gone = [at.thread, shown];
-                    new.retain(|(t, ..)| !gone.contains(t));
-                    cleared.extend(gone);
+                    replay = true;
                     at.sent.clear();
                     (at.working, at.progress) = (false, None);
                 }
             }
         }
         self.chats.insert(terminal_id.into(), at);
-        if !cleared.is_empty() {
-            let mut stored = self.chat_load(workspace_id, terminal_id)?;
-            for t in &cleared {
-                if let Some(threads) = stored["threads"].as_object_mut() {
-                    threads.shift_remove(&t.to_string());
-                }
-            }
-            self.chat_save(workspace_id, terminal_id, &stored)?;
+        if replay {
+            let stored = self.chat_load(workspace_id, terminal_id)?;
+            let held = |m: &Value| stored["threads"].as_object().into_iter().flat_map(|t| t.values()).filter_map(Value::as_array).flatten()
+                .any(|k| if m["toolId"].is_string() { k["toolId"] == m["toolId"] } else { k["role"] == m["role"] && k["text"] == m["text"] });
+            new.retain(|(_, role, text, extra)| !held(&json!({ "role": role, "text": text, "toolId": extra["toolId"] })));
         }
         if !outputs.is_empty() {
             let mut stored = self.chat_load(workspace_id, terminal_id)?;
@@ -434,15 +432,15 @@ mod tests {
         assert_eq!(typed.lock().unwrap()[2].1, frame("red", "oi"));
     }
 
-    // Owner request 2026-11-24: /clear in the agent (typed in the chat, or a new session read from its transcript)
-    // empties the topic the agent talks in; what follows fills it again.
+    // Owner request 2026-11-24: /clear typed in the chat empties the topic the agent talks in. Owner 2026-11-28 (BUGS
+    // #388): a transcript read again from its start never takes a message away, nor keeps one twice.
     #[test]
-    fn a_clear_in_the_agent_empties_the_chat_and_what_follows_fills_it_again() {
+    fn a_clear_in_the_chat_empties_it_a_transcript_read_again_keeps_every_message_once() {
         let (_t, mut i, typed, _) = world(None);
         let texts = |i: &mut Inner| ok(i, "chat.read", json!(["W", "t-1"]))["messages"].as_array().unwrap().iter().map(|m| m["text"].clone()).collect::<Vec<_>>();
         i.chat_heard("W", "t-1", true, vec![Heard::Person("old".into()), Heard::Agent("old answer".into()), Heard::Done]).unwrap();
-        i.chat_heard("W", "t-1", true, vec![Heard::Cleared, Heard::Person("new".into())]).unwrap();
-        assert_eq!(texts(&mut i), [json!("new")]);
+        i.chat_heard("W", "t-1", true, vec![Heard::Cleared, Heard::Person("old".into()), Heard::Agent("old answer".into()), Heard::Person("new".into())]).unwrap();
+        assert_eq!(texts(&mut i), [json!("old"), json!("old answer"), json!("new")]);
         ok(&mut i, "chat.send", json!(["W", "t-1", " /clear "]));
         assert_eq!(typed.lock().unwrap().last().unwrap().1, " /clear ", "the agent still gets it");
         let r = ok(&mut i, "chat.read", json!(["W", "t-1"]));

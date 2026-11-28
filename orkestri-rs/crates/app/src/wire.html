@@ -125,6 +125,7 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
   .choice > span { min-width: 0; overflow-wrap: anywhere; }
   .choice small { display: block; color: var(--mute); font-size: 12.5px; margin-top: 2px; }
   .answered { align-self: center; font-size: 12.5px; color: var(--soft); display: flex; align-items: center; gap: 6px; }
+  .fresh { align-self: center; position: relative; z-index: 5; margin: -46px auto 10px; padding: 7px 16px; border: 0; border-radius: 99px; background: var(--accent, #e2649a); color: #fff; font-weight: 600; font-size: 13px; box-shadow: 0 4px 14px rgba(0,0,0,.35); }
   .working { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 13.5px; padding: 2px 4px; }
   .working i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: bob 1.1s ease-in-out infinite; }
   .working i:nth-child(2) { animation-delay: .15s; opacity: .6; } .working i:nth-child(3) { animation-delay: .3s; opacity: .3; }
@@ -390,6 +391,7 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
     <section id="s-chat" class="screen" hidden>
       <div id="linked" class="scroll"></div>
       <div class="list scroll" id="chatScroll"><div class="wrap" id="msgs"></div><div class="wrap" hidden id="rawWrap"><pre id="rawText" class="mono"></pre></div></div>
+      <button id="freshBtn" class="fresh" data-act="fresh" hidden>Nova resposta ↓</button>
       <div id="attached" class="scroll"></div>
       <div class="foot"><div class="pill">
         <button class="mic" data-act="clip" aria-label="Anexar"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg></button>
@@ -911,7 +913,12 @@ function renderChat() {
     if (m.k === "answer") return `<div class="answered">${ICON.check("#4fd08a")}${esc(m.text)}</div>`;
     return `<div class="working"><i></i><i></i><i></i><span>${esc(m.text)}</span></div>`;
   }, (n, old) => !old && !first && anim(n, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 280 }));
-  if (atEnd || first) sc.scrollTop = sc.scrollHeight;
+  // Own (owner 2026-11-28, BUGS #389): scrolled up, the chat stays where the person reads and says something came.
+  const lastKey = items.length ? items[items.length - 1].key : "", seen = (S.lastKey ||= {});
+  if (!atEnd && !first && seen[id] !== undefined && lastKey !== seen[id] && lastKey !== "working") $("#freshBtn").hidden = false;
+  seen[id] = lastKey;
+  if (atEnd || first) { sc.scrollTop = sc.scrollHeight; $("#freshBtn").hidden = true; }
+  sc.onscroll ||= () => { if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 60) $("#freshBtn").hidden = true; };
 }
 /// Own (owner request 2026-11-27, BUGS #336): what is typed as the desktop composer's parts: text, each "@name" picked
 /// from the linked cards as its mention, each attachment by its path on the PC (a picture as a picture).
@@ -1914,6 +1921,7 @@ $("#qrFile").addEventListener("change", async (e) => {
 
 // ---- Taps -----------------------------------------------------------------------------------------------------------
 const ACT = {
+  fresh() { const sc = $("#chatScroll"); sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" }); $("#freshBtn").hidden = true; },
   drawMode: () => { S.draw = !S.draw; if (S.draw) { S.selected = null; S.bar = false; S.connectFrom = null; S.link = null; } buzz(8); render(); },
   drawColor: (t) => { S.pen = t.dataset.c; document.querySelectorAll("#drawBar .dot").forEach((d) => d.classList.toggle("on", d === t)); buzz(5); },
   drawUndo: () => {

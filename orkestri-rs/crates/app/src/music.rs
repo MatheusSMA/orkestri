@@ -614,9 +614,10 @@ struct Yt {
     searched: String,
     busy: bool,
     opened: Option<(String, Vec<ytmusic::Item>)>,
-    /// The sign-in portal (workspace, its card), and what its cookies said (Some(None): not signed in yet).
+    /// The sign-in portal (workspace, its card), the login its cookies hold once found, when they were last read.
     signing: Option<(String, String)>,
-    signed: Option<Option<String>>,
+    signed: Option<String>,
+    polled: Option<std::time::Instant>,
     error: String,
 }
 
@@ -644,7 +645,7 @@ fn yt_spawn(ctx: &egui::Context, f: impl FnOnce() -> Result<(), String> + Send +
     });
 }
 
-const SIGN_IN: &str = "https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=https%3A%2F%2Fmusic.youtube.com%2F";
+const SIGN_IN: &str = "https://accounts.google.com/ServiceLogin?service=youtube&continue=https%3A%2F%2Fmusic.youtube.com%2F";
 
 fn youtube(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str, host: Option<(&str, &str)>) {
     let t = app.theme;
@@ -733,19 +734,25 @@ fn youtube(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str, host: O
     // The foot: an error, or the sign-in.
     let error = if !player_error.is_empty() { player_error } else { view_error };
     if let Some((ws, portal)) = signing {
-        let waiting = YT.lock().unwrap().signed.as_ref().is_some_and(|s| s.is_none());
-        let line = if waiting { "Ainda não entrou: termine o login na janela ao lado" } else { "Entre com Google na janela ao lado, depois:" };
-        if foot(app, ui, r, z, line, if waiting { t.warning } else { t.fg_muted }, "Pronto", id.with("done")) {
-            YT.lock().unwrap().signed = None;
-            let asked = crate::webview::cookies_of(&portal, "https://music.youtube.com", |cookies| {
-                YT.lock().unwrap().signed = Some(ytmusic::header_of(&cookies));
+        // Owner 2026-11-28 ("se eu já estiver logado não detecta"): the portal's cookies read every 1.5 s, so a login
+        // already there (the portals' shared one) or just made is found with no press.
+        let due = YT.lock().unwrap().polled.is_none_or(|t| t.elapsed() > Duration::from_millis(1500));
+        if due {
+            YT.lock().unwrap().polled = Some(std::time::Instant::now());
+            let c = ctx.clone();
+            crate::webview::cookies_of(&portal, "https://music.youtube.com", move |cookies| {
+                if let Some(h) = ytmusic::header_of(&cookies) {
+                    YT.lock().unwrap().signed = Some(h);
+                    c.request_repaint();
+                }
             });
-            if !asked {
-                // The portal is gone (or this system cannot read it): start again.
-                let mut y = YT.lock().unwrap();
-                y.signing = None;
-                y.error = "A janela de login fechou; clique em Entrar com Google de novo".into();
-                let _ = ws;
+        }
+        ctx.request_repaint_after(Duration::from_millis(1500));
+        let gone = !node_ids(app, &ws).contains(&portal);
+        if foot(app, ui, r, z, "Entre com Google na janela ao lado; o Orkestri percebe sozinho", t.fg_muted, "Cancelar", id.with("done")) || gone {
+            YT.lock().unwrap().signing = None;
+            if !gone {
+                let _ = app.store.change("node.deleteMany", &ws, vec![json!([portal])]);
             }
         }
     } else if signed_in {
@@ -761,12 +768,14 @@ fn youtube(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str, host: O
         if foot(app, ui, r, z, line, if error.is_empty() { t.fg_muted } else { t.warning }, label, id.with("in"))
             && let Some((ws, card)) = host {
             let before: Vec<String> = node_ids(app, ws);
-            crate::cards::create_beside(app, ws, card, "portal", &json!({ "name": "Entrar no YouTube Music", "url": SIGN_IN }));
+            // The portals' shared login: a Google account already signed in there is found at once.
+            crate::cards::create_beside(app, ws, card, "portal", &json!({ "name": "Entrar no YouTube Music", "url": SIGN_IN, "storageScope": "global" }));
             let portal = node_ids(app, ws).into_iter().find(|n| !before.contains(n));
             if let Some(portal) = portal {
                 let mut y = YT.lock().unwrap();
                 y.signing = Some((ws.to_owned(), portal));
                 y.signed = None;
+                y.polled = None;
                 y.error.clear();
             }
         }
@@ -782,10 +791,7 @@ fn node_ids(app: &App, ws: &str) -> Vec<String> {
 fn finish_sign_in(app: &mut App) {
     let done = {
         let mut y = YT.lock().unwrap();
-        match (&y.signing, &y.signed) {
-            (Some(_), Some(Some(_))) => { let s = y.signing.take(); let k = y.signed.take().flatten(); s.zip(k) }
-            _ => None,
-        }
+        if y.signing.is_some() && y.signed.is_some() { let s = y.signing.take(); s.zip(y.signed.take()) } else { None }
     };
     let Some(((ws, portal), cookies)) = done else { return };
     {

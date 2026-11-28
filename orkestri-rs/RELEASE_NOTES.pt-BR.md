@@ -6,6 +6,15 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.98 (2026-11-28)
+
+### Fixed
+
+- Música: entrar com Google percebe sozinho quando você já está logado nos portais; não precisa mais apertar Pronto.
+- Modo resumido: mensagens não somem mais quando o agente compacta ou retoma a conversa.
+- Modo resumido (PC e celular): rolando para cima, o chat não pula mais para o fim; aparece "Nova resposta ↓" para descer.
+- Terminais Maestro ganham a coroa no cabeçalho e na lista do espaço.
+
 ## 0.1.97 (2026-11-28)
 
 ### New

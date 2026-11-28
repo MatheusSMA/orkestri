@@ -146,6 +146,11 @@ struct Chat {
     /// How far the log is scrolled up from its end, in css px.
     up: f32,
     count: usize,
+    /// Own (owner 2026-11-28, BUGS #389): the log's height at the last look, and whether something came under a log
+    /// scrolled up (a "Nova resposta" button takes the person down); `stale`: the desktop said it changed.
+    content: f32,
+    fresh: bool,
+    stale: bool,
 }
 
 struct Processes {
@@ -709,6 +714,10 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
     } else {
         let w = draw::text(ui, title_rect.left(), title_rect.top(), 13.0 * z, &title, sans(9.75 * z, 500.0), t.fg, Align2::LEFT_TOP, Some(title_rect.width()));
         let button = Rect::from_min_size(title_rect.min, Vec2::new(w, 13.0 * z));
+        // Own (owner 2026-11-28, BUGS #390): a Maestro wears its crown after its name, as in the Lead.
+        if terminal["isManager"] == true && w + 16.0 * z < title_rect.width() {
+            paint_glyph(&mut app.glyphs, ui, "crown", Pos2::new(title_rect.left() + w + 5.0 * z, title_rect.top() + 0.5 * z), 11.0 * z, 2.0, MAESTRO_GOLD);
+        }
         if ui.interact(button, Id::NULL.with(("terminal-title", &node_id)), Sense::click()).on_hover_text(l.rename).clicked() {
             app.terminals.renaming = Some((node_id.clone(), title.clone(), true));
         }
@@ -1057,6 +1066,9 @@ fn paint_tool(opened: &mut HashSet<String>, ui: &mut egui::Ui, at: Pos2, w: f32,
 }
 
 /// White or black, whichever reads on `fill`.
+/// A Maestro's crown, the gold the phone shows it in.
+pub const MAESTRO_GOLD: Color32 = Color32::from_rgb(0xf0, 0xb4, 0x4c);
+
 fn ink_on(fill: Color32) -> Color32 {
     let luminance = 0.2126 * fill.r() as f32 + 0.7152 * fill.g() as f32 + 0.0722 * fill.b() as f32;
     if luminance > 160.0 { Color32::from_rgb(0x1c, 0x1c, 0x1e) } else { Color32::WHITE }
@@ -1069,9 +1081,12 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let terminal = &card.node["content"]["terminal"];
     let id = terminal["id"].as_str().unwrap_or_default().to_owned();
     let key = (card.workspace_id.to_owned(), id.clone(), terminal["activeChatThread"].as_i64().unwrap_or(0), app.terminals.cleared);
-    if app.terminals.chats.get(&id).is_none_or(|c| c.key != key) {
+    if app.terminals.chats.get(&id).is_none_or(|c| c.key != key || c.stale) {
         let value = app.store.call("chat.read", vec![json!(card.workspace_id), json!(id)]).ok();
-        app.terminals.chats.insert(id.clone(), Chat { key, value, ..Default::default() });
+        // Read again where the person is (the same topic): its place kept.
+        let kept = app.terminals.chats.remove(&id).filter(|c| c.key == key);
+        let (up, count, content, fresh) = kept.map_or((0.0, 0, 0.0, false), |c| (c.up, c.count, c.content, c.fresh));
+        app.terminals.chats.insert(id.clone(), Chat { key, value, up, count, content, fresh, stale: false });
     }
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, t.terminal_paper);
@@ -1153,12 +1168,25 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let view = rect.height() / z;
     let chat_state = app.terminals.chats.get_mut(&id).unwrap();
     if chat_state.count != rows.len() + line.is_some() as usize {
+        // Own (owner 2026-11-28, BUGS #389): scrolled up, the log stays where the person reads and says something came;
+        // at its end (or after the person's own message) it follows.
+        let mine = messages.last().is_some_and(|m| m["role"] == "user");
+        if chat_state.count > 0 && chat_state.up > 1.0 && !mine {
+            chat_state.up += (content - chat_state.content).max(0.0);
+            chat_state.fresh = true;
+        } else {
+            chat_state.up = 0.0;
+        }
         chat_state.count = rows.len() + line.is_some() as usize;
-        chat_state.up = 0.0;
     }
+    chat_state.content = content;
     if ui.rect_contains_pointer(rect) {
         chat_state.up = (chat_state.up + ui.input(|i| i.smooth_scroll_delta.y) / z).clamp(0.0, (content - view).max(0.0));
     }
+    if chat_state.up <= 1.0 {
+        chat_state.fresh = false;
+    }
+    let fresh = chat_state.fresh;
     let top = rect.top() - ((content - view).max(0.0) - chat_state.up) * z;
     let last_tool = rows.iter().rposition(|r| matches!(r, Row::Tool { .. }));
     let clip = ui.clip_rect();
@@ -1234,6 +1262,17 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     app.glyphs = glyphs;
     if let Some(menu) = &menu {
         question(app, ui, rect, z, &id, menu, true);
+    }
+    if fresh {
+        let label = if app.store.state.preferences["appLanguage"].as_str().is_some_and(|l| l.starts_with("en")) { "New reply  ↓" } else { "Nova resposta  ↓" };
+        let w = draw::width(ui, label, sans(11.5 * z, 600.0)) + 24.0 * z;
+        let pill = Rect::from_center_size(Pos2::new(rect.center().x, rect.bottom() - 24.0 * z), Vec2::new(w, 26.0 * z));
+        let hit = ui.interact(pill, Id::NULL.with(("chat-fresh", &id)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        ui.painter().rect_filled(pill, CornerRadius::same((13.0 * z) as u8), if hit.hovered() { t.accent.gamma_multiply(0.85) } else { t.accent });
+        draw::text(ui, pill.center().x, pill.center().y, 15.0 * z, label, sans(11.5 * z, 600.0), ink_on(t.accent), Align2::CENTER_CENTER, None);
+        if hit.clicked() && let Some(c) = app.terminals.chats.get_mut(&id) {
+            (c.up, c.fresh) = (0.0, false);
+        }
     }
     // Own (owner request 2026-11-28, BUGS #385): a link pressed in the chat opens a portal at it, beside this terminal and
     // connected to it (the agent can drive what the person opened).
@@ -1852,7 +1891,9 @@ pub fn on_event(app: &mut App, name: &str, payload: &Value) {
         "core.asksInFlight" => terminals.asks = payload["asks"].as_object().cloned().unwrap_or_default(),
         "core.transferActive" => terminals.transfer(payload, &app.store.state.workspaces, Instant::now()),
         "chat.onChanged" => {
-            terminals.chats.remove(&id);
+            if let Some(c) = terminals.chats.get_mut(&id) {
+                c.stale = true;
+            }
         }
         _ => {}
     }

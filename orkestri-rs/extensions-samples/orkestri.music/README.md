@@ -5,7 +5,8 @@ what it can and cannot do before you add it):
 
 - **YouTube Music**: played by Orkestri itself, with nothing else open. Search songs, artists and albums; a press plays,
   and the list goes on (next, back, a press on the bar seeks). **Entrar com Google** (optional) opens Google's sign-in
-  beside the card once; press **Pronto** when signed in and the card shows your playlists. The audio is fetched by
+  beside the card once (already signed in in the portals, it is found at once); signed in, the window goes and the card
+  shows your playlists. The audio is fetched by
   yt-dlp, downloaded once the first time something plays.
 - **Spotify**: "Entrar com Spotify" signs in once in the browser. What plays, its cover, the buttons, a search and your
   playlists; the sound comes out of a Spotify app you have open (computer or phone). Spotify lets apps play only for

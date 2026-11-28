@@ -794,7 +794,11 @@ fn count_popup(app: &mut App, ctx: &egui::Context) {
                 }
                 let name = crate::cards::title_of(node);
                 let name = if name.is_empty() { crate::cards::kind_word(kind).to_owned() } else { name };
-                draw::text(ui, left + 30.0, r.center().y - 9.0, 18.0, &name, sans(13.0, 400.0), t.fg, Align2::LEFT_TOP, Some((end - left - 30.0).max(0.0)));
+                let w = draw::text(ui, left + 30.0, r.center().y - 9.0, 18.0, &name, sans(13.0, 400.0), t.fg, Align2::LEFT_TOP, Some((end - left - 30.0 - 18.0).max(0.0)));
+                // Own (BUGS #390): a Maestro's crown after its name, as in the Lead.
+                if node["content"]["terminal"]["isManager"] == true {
+                    app.glyphs.paint(ui, "crown", Pos2::new(left + 30.0 + w + 5.0, r.center().y - 6.0), 12.0, 2.0, crate::cards::terminal::MAESTRO_GOLD);
+                }
                 if hit.clicked() && !on_arrow {
                     picked = node["id"].as_str().map(str::to_owned);
                 }
