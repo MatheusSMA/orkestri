@@ -1,0 +1,24 @@
+{
+  "mcpServers": {
+    "serena": {
+      "type": "stdio",
+      "command": "C:/Users/mathe/.local/bin/serena.exe",
+      "args": [
+        "start-mcp-server",
+        "--project",
+        "C:/Users/mathe/source/orkestri",
+        "--context",
+        "desktop-app",
+        "--open-web-dashboard",
+        "false",
+        "--enable-gui-log-window",
+        "false"
+      ]
+    },
+    "egui": {
+      "type": "stdio",
+      "command": "egui-mcp",
+      "args": []
+    }
+  }
+}

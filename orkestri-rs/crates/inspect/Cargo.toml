@@ -1,0 +1,11 @@
+[package]
+name = "ork-inspect"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+# A command line client of the egui inspection protocol, for when the egui-mcp server is not attached.
+[dependencies]
+egui_inspection = "0.37"
+egui = { version = "0.37", default-features = false, features = ["serde"] }
+serde_json.workspace = true

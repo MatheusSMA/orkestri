@@ -1,0 +1,50 @@
+{
+  "id": "orkestri.warp-oss",
+  "name": "Warp (open-source build)",
+  "version": "1.2.2",
+  "publisher": "orkestri",
+  "description": "Warp's open-source terminal client as its own window inside a card, one per card, its settings and data in the card's folder; linked terminals type command lines into it. Built by Orkestri from warpdotdev/warp's AGPL source; not made or endorsed by Warp. Installing it downloads that build (169 MB, a release of orkestri-extensions that also holds its source, checked against the pinned sha256). No account needed for the terminal.",
+  "minAppVersion": "0.1.30",
+  "icon": "icon.png",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [
+    "process",
+    "network",
+    "files"
+  ],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "warp",
+        "name": "Warp OSS",
+        "icon": "square-terminal",
+        "window": true,
+        "kind": "terminal",
+        "download": {
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/warp-oss-2c01ad402d83-5/warp-oss-windows-x64-2c01ad402d83.zip",
+          "sha256": "619916f683543f044aac2b8d9611319d69065a0f3faa9487551dcdf18cd02a7d",
+          "size": 169414675,
+          "version": "2c01ad402d83-5"
+        },
+        "command": "${appPath}/warp-oss.exe",
+        "env": {
+          "WARP_DATA_ROOT": "${instancePath}/warp",
+          "WARP_DATA_PROFILE": "${instance}",
+          "WARP_INITIAL_WORKING_DIR": "${folder}"
+        },
+        "zoom": {
+          "file": "warp/config/settings.toml",
+          "percent": "appearance.window.zoom_level",
+          "fixed": { "appearance.tabs.workspace_decoration_visibility": "on_hover" }
+        },
+        "typeRun": true,
+        "defaults": "defaults"
+      }
+    ]
+  }
+}

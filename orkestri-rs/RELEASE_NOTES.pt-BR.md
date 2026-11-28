@@ -1,0 +1,835 @@
+# Release notes (Portuguese)
+
+The same sections as `RELEASE_NOTES.md`, in Brazilian Portuguese: the "O que há de novo" panel shows these while the
+app is in Portuguese, and the English ones while it is in English (a version missing here falls back to English).
+`tools/release.ps1` signs both into the update and refuses a release whose section is missing from either file. Same
+format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
+`### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
+
+## 0.1.95 (2026-11-28)
+
+### New
+
+- Lista do contador do espaço de trabalho: o que está conectado a um terminal fica embaixo dele, aberto e fechado pela seta à direita; a linha ainda leva ao card, e a nota aparece com o ícone na cor dela.
+- Celular: Ajustes › Tema, igual ao PC ou um tema próprio do aparelho.
+
+### Fixes
+
+- Música: as playlists e a busca do Spotify aparecem em segundos (antes as capas baixavam uma por vez), a busca roda ao parar de digitar e uma listagem que falhou tenta de novo.
+
+### Extensions
+
+- orkestri.neon-sunset: 1.0.0, tema Neon Sunset na paleta do GTA VI com fundo animado no canvas (sai junto ao desinstalar).
+
+## 0.1.94 (2026-11-27)
+
+### New
+
+- Celular: um portal abre mostrando a página como está no PC, atualizada a cada poucos segundos, com recarregar no PC.
+- Canvas do celular: os terminais mostram a conversa simplificada e rolam quando escolhidos.
+- Canvas do celular: os desenhos aparecem, e o lápis desenha no canvas (cores, desfazer).
+
+## 0.1.93 (2026-11-27)
+
+### New
+
+- Card Música (Adicionar › Música): Spotify com a sua conta (o que toca, botões, busca, suas playlists, em qual aparelho toca; Premium) ou YouTube Music (busca e toca pelo card). A pílula do canto abre o player inteiro, também no modo UI, e um terminal ligado controla a música.
+
+### Extensions
+
+- orkestri.music: 1.1.0, o card Música.
+
+## 0.1.92 (2026-11-27)
+
+### New
+
+- Canvas do celular: o card escolhido muda de tamanho puxando as bordas e os cantos (alças nele); dois dedos voltam a dar zoom no canvas.
+- Ícones maiores no card de terminal.
+
+### Fixes
+
+- Wire: "Desconectar" um aparelho nas Configurações agora vale na hora (gera um código novo, e o app do celular não se pareia de novo sozinho).
+- O mascote não cobre mais a pílula da Música no canto.
+
+## 0.1.91 (2026-11-27)
+
+### New
+
+- Linux: os portais mostram as páginas dentro do Orkestri (WebKitGTK), com os logins guardados, e também os players de música e os comandos de portal dos agentes. O AppImage precisa do WebKitGTK 4.1 do sistema e diz como instalar quando falta.
+
+## 0.1.90 (2026-11-27)
+
+### New
+
+- Música pela Loja: a extensão Música acrescenta Adicionar › Música › Spotify ou YouTube Music, um player com o seu login que continua tocando em segundo plano, uma pílula no canto do canvas com a música e voltar, tocar/pausar e próxima, e agentes de terminais ligados podem tocar, pausar, pular ou dizer o que está tocando.
+- Colar um endereço web no canvas abre um portal nele.
+
+## 0.1.89 (2026-11-27)
+
+### Fixes
+
+- Portais brancos em todas as páginas, mesmo reiniciando: um Orkestri anterior tinha deixado o navegador dele rodando (que parou de desenhar), e os portais do Orkestri novo se juntavam a ele. Agora o Orkestri encerra esse navegador que sobrou antes de abrir os portais.
+
+## 0.1.88 (2026-11-27)
+
+### New
+
+- Uma página web (.html) colada ou anexada no canvas abre num portal, lida da pasta dela neste computador (servida só para aquele portal, com um nome próprio).
+
+### Fixes
+
+- Linux: o portal não mostra mais uma página branca: avisa que a página abre no navegador, com um botão que abre lá.
+
+## 0.1.87 (2026-11-27)
+
+### New
+
+- Wire: até 2 aparelhos, cada um com a sua chave. Configurações › Wire lista os aparelhos, cada um com Desconectar; um terceiro é avisado para liberar lugar. O código de acesso só conecta aparelhos novos (um código novo não derruba mais os que já estão), e códigos errados agora bloqueiam só o endereço que os mandou. As notificações do app Android usam a chave do aparelho: instale o app desta versão.
+- Canvas do celular: dois dedos no card escolhido mudam o tamanho dele; um dedo no corpo (as linhas de um terminal) move o canvas, a janela fica onde está, e a linha do título é que move a janela.
+
+## 0.1.86 (2026-11-27)
+
+### New
+
+- Terminais novos começam na cor do agente: Claude Code laranja, Codex branco, Antigravity azul (um modelo com cor própria mantém a dele).
+
+### Fixes
+
+- A roda de cor das cores do terminal abre um seletor de qualquer cor; antes não fazia nada, só as cores prontas funcionavam.
+
+## 0.1.85 (2026-11-27)
+
+### New
+
+- App do celular: os grupos de terminais são os grupos do canvas (Agrupar no PC). Um grupo criado, renomeado ou esvaziado no celular muda no PC também, e o que o PC agrupa aparece no celular. Os grupos antigos, que existiam só no celular, não foram trazidos.
+
+### Fixes
+
+- A banda voltou a poder ser arrastada, pela linha de cima (o nome e a faixa do terminal).
+
+## 0.1.84 (2026-11-27)
+
+### New
+
+- Whisper no ditado: Configurações › Geral › Voz › Modelo do ditado › Whisper Turbo (baixa uma vez, cerca de 560 MB) entende melhor português com termos em inglês (deploy, branch, commit, merge) que o Parakeet, no PC e pelo celular. Ditados longos são ouvidos em pedaços de até 28 s, cortados onde você pausa. O ditado do celular também usa a sua lista de palavras em inglês.
+
+## 0.1.83 (2026-11-27)
+
+### Fixes
+
+- App do celular e Linux: os agentes mostram os mesmos logos do Windows em todo lugar (o mascote em pixel do Claude Code, Codex, Antigravity), inclusive os modelos de um novo terminal no celular, lidos do mesmo jeito que o desktop lê.
+
+## 0.1.82 (2026-11-27)
+
+### New
+
+- Handy no Linux também: a extensão Handy da Loja (1.1.0) baixa a versão Linux do Handy para a pasta do próprio Orkestri, então o ditado pelo Handy funciona nos dois sistemas sem precisar instalar o Handy antes.
+
+## 0.1.81 (2026-11-27)
+
+### New
+
+- Handy pela Loja: a extensão Handy baixa o Handy para a pasta do próprio Orkestri (nada é instalado no computador) e o acrescenta em Configurações › Geral › Voz › Ditado; sem ela, essa linha leva à Loja.
+
+## 0.1.80 (2026-11-27)
+
+### New
+
+- Ditado pelo Handy: Configurações › Geral › Voz › Ditado pode passar o microfone para o app Handy (handy.computer, grátis), que grava com Whisper ou Parakeet e cola o texto no campo do terminal.
+- Palavras em inglês no ditado em português: Configurações › Geral › Voz › Palavras em inglês abre uma lista (deploy, commit, ou `comite = commit`); uma palavra ouvida quase igual vira a da lista.
+
+### Fixes
+
+- Apertar o alto-falante de novo para a leitura da resposta na hora, em vez de no fim.
+- Linux: a opção "fechar para a bandeja" saiu (ainda não há bandeja), e as bordas da janela não redimensionam mais em tela cheia.
+
+## 0.1.79 (2026-11-27)
+
+### New
+
+- O modo chat mostra as ferramentas do agente como no celular: cada uma (`Bash(cargo test)`) abre no que ela imprimiu, e uma sequência da mesma ferramenta vira uma linha só ("Bash ×3") que abre nas chamadas.
+- O Claude Code aparece com o mascote em pixel no lugar do asterisco, e o menu Terminais (canvas e modo simples) e o Início Rápido do novo terminal mostram o logo de cada agente.
+
+### Fixes
+
+- Modo simples: uma mensagem longa colada não aparece mais duas vezes (a segunda dentro de tags `<pasted_content>`).
+
+## 0.1.78 (2026-11-27)
+
+### New
+
+- Orkestri para Linux: um AppImage (`Orkestri-x86_64.AppImage` na página da versão), um arquivo só para baixar, marcar como executável e abrir, com atualizações assinadas como no Windows. Canvas, terminais, agentes, notas, o comando `orkestri`, Wire, ditado e respostas faladas funcionam; os portais web abrem no navegador do sistema por enquanto. O que ele precisa do sistema está em docs/linux.md.
+
+## 0.1.77 (2026-11-27)
+
+### Fixes
+
+- App Android: o canvas podia travar depois de muito zoom para perto ou para longe, até apertar um botão de zoom. Os dedos que o canvas acompanha agora sempre batem com os que o celular informa, a vibração do limite do zoom não interrompe mais a pinça, e o zoom próprio do WebView do app foi desligado. Se ainda travar, apertar um botão de zoom manda os últimos toques para o PC (wire/diag.log), para achar a causa.
+
+## 0.1.76 (2026-11-27)
+
+### New
+
+- Wire: fotos, arquivos e gravações enviados do celular são limpos sozinhos: tudo com mais de 7 dias, e os mais antigos quando a pasta passa de 300 MB.
+
+### Fixes
+
+- Canvas do celular: arrastar e fazer pinça funcionam nos celulares em que o WebView tomava esses gestos para si (o canvas não mexia nem dava zoom, mas o toque funcionava): o canvas agora lê os dedos como toques e não deixa o navegador pegá-los.
+
+## 0.1.75 (2026-11-27)
+
+### New
+
+- Canvas do celular: as conexões penduram como corda, com a mesma física do PC, balançando quando um card se mexe e parando quando assentam; em Ajustes › "Conexões como corda" elas voltam a ser retas.
+- Tablet: a barra de cima fica alinhada com a coluna centralizada embaixo dela.
+
+## 0.1.74 (2026-11-27)
+
+### New
+
+- App Android: os toques vibram com os efeitos do próprio celular, conforme a ação: conectar dois cards, trocar de aba, soltar um card, apagar, enviar, gravar, áudio entendido, limite do zoom.
+- Celular: a opção "Type something." de uma pergunta abre o campo para você escrever; ao enviar, a pergunta é respondida com o seu texto.
+- App Android: avisos mais claros e só quando importam: "Claude Code pergunta" com o workspace, a pergunta e as opções como botões; "terminou" só para agente que trabalhou 20 s ou mais, com a última coisa que disse e quanto tempo levou. Somem quando você abre o app ou o terminal volta a trabalhar.
+
+### Fixes
+
+- Canvas do celular: com muito zoom, arrastar em cima do texto de uma nota ou checklist volta a mover o canvas (o celular tratava como rolagem do texto).
+- Celular: a conversa do Codex mostra cada linha separada (linhas que ele completa com espaços até a borda vinham coladas), uma citação na resposta não vira mensagem sua e o rodapé sai; a caixa de digitação do Claude Code não aparece mais como mensagem "─────❯".
+
+## 0.1.73 (2026-11-27)
+
+### New
+
+- App Android: o ícone é o do Orkestri. A primeira tela tem o estilo da página do celular: "Ler QR code" sobe um card com a câmera num quadrado arredondado, a moldura onde o QR encaixa e uma linha passando; ou cole o link do QR, ou digite só o código de acesso (o app acha o PC na rede de casa). Em Configurações › Wire o PC copia o link do QR.
+- Claude Code, Codex e Antigravity aparecem com os logos de verdade, na cor do terminal: no card, no `@`, nas ligações e no celular.
+- Lead: o `@` abre uma árvore, no PC e no celular: cada workspace, os terminais dele e, abrindo com → (← fecha), o que está ligado a cada terminal; uma nota escolhida ali vai para o Lead com o texto dela. O texto de explicação fecha de vez no ×, e a lista de terminais de cima começa recolhida.
+
+### Fixes
+
+- Lead: o menu do `@` aparecia por baixo do texto do painel.
+
+## 0.1.72 (2026-11-27)
+
+### New
+
+- Orkestri Wire para Android: um app de verdade (OrkestriWire.apk, na página da versão e em Ajustes da página do celular). Leia o QR de Configurações › Wire com a câmera uma vez; em casa ele usa a rede de casa e fora usa o túnel, e acha sozinho o endereço novo do túnel quando o Orkestri reinicia.
+- App Android: avisa com o app fechado quando um agente pergunta (as opções da pergunta viram botões na notificação, respondidos no PC) ou termina; grava o microfone também em casa; vibra; o botão voltar volta dentro do app.
+
+## 0.1.71 (2026-11-27)
+
+### New
+
+- App do celular: crie um terminal como Claude Code, Codex ou shell (os presets do diálogo do PC); cada terminal mostra o ícone do seu agente.
+- App do celular: anexe uma foto (tirada na hora ou da galeria) ou qualquer arquivo à mensagem, e grave áudio que o ditado do próprio PC transforma em texto; `@` menciona o que está ligado ao terminal, como no PC.
+- App do celular: grupos de terminais em Terminais (segure um terminal para pôr num grupo), guardados no PC; o canvas não muda.
+- App do celular: toque numa linha do canvas para desconectar; os workspaces também trocam pelo canvas; a marca da barra de abas escorre de uma aba para a outra como uma gota de líquido.
+- App do celular: a mesma ferramenta rodada várias vezes seguidas (Bash ×4) vira uma linha só na conversa; abra para ver cada chamada, e cada chamada para ver a saída.
+
+### Fixes
+
+- App do celular: checklist e nota no canvas mostram o texto inteiro, rolando com o dedo quando o card está escolhido.
+- App do celular: com muito zoom, arrastar sobre um card move o canvas (só o card escolhido se move); um canvas grande não trava mais o PC a cada atualização.
+- App do celular: a sugestão do Claude Code na caixa de texto dele, o aviso "Press up to edit queued messages" e as linhas "Worked for" do Codex não aparecem mais como mensagens.
+
+## 0.1.70 (2026-11-27)
+
+### New
+
+- O app do celular (Wire) é novo: o canvas desenhado no próprio celular, então mover, criar e conectar cards responde na hora e chega no PC logo depois; dá pra criar todo tipo de card por lá; notas e checklists abrem e editam, também pelos itens ligados a um terminal; pinça para zoom, transições suaves e vibração. Ele vem do próprio Orkestri, então está sempre na mesma versão do app.
+- Docker e SSH viraram cards que o Orkestri desenha (com as extensões da loja, 2.0.0): o Docker lista seus contêineres por projeto com estado, portas, CPU e memória, inicia, para, reinicia e mostra os logs no card; o SSH conecta em qualquer computador pelo endereço (ou um host do seu config do SSH), mostra o estado dele e abre um terminal já logado. Os terminais ligados usam os dois.
+
+## 0.1.69 (2026-11-26)
+
+### Fixes
+
+- O Lead agora é uma conversa: ele mesmo te responde e não manda nada para os terminais por conta própria. Marcar um terminal com @ só faz ele olhar aquele terminal de perto; ele só envia uma mensagem quando você pede ("envie para o Codex: rode os testes") e diz para quem enviou.
+- O Wire não tem mais a chave "acesso de fora de casa": com o Wire ligado, o QR code funciona em casa e fora.
+
+## 0.1.68 (2026-11-26)
+
+### Fixes
+
+- O terminal no modo chat agora mostra o que o agente está perguntando: as perguntas de permissão, menus e listas de escolha do Claude Code e do Codex aparecem no pé do chat como botões, e um toque responde. O celular (Wire) mostra os mesmos botões.
+
+## 0.1.67 (2026-11-26)
+
+### Fixes
+
+- Os portais apareciam pretos em algumas placas Intel (como a UHD 630) com a aceleração de hardware ligada: nelas as páginas agora são desenhadas de outro jeito, e o app continua acelerado.
+
+## 0.1.66 (2026-11-26)
+
+### New
+
+- Conexões com pontas fixas: arraste qualquer ponta de uma conexão pela borda do card para deixá-la exatamente onde quiser; ela encaixa nos cantos, nos meios e nos quartos de cada lado. O modo circuito também segue esses pontos.
+
+## 0.1.65 (2026-11-26)
+
+### New
+
+- Janela de app: a janela presa num card pode ser silenciada, posta em descanso (escondida e sem som; um clique no card traz de volta) ou trocada por outra janela aberta, pela barra do card.
+
+## 0.1.64 (2026-11-26)
+
+### New
+
+- Lead: vê todos os terminais de todos os espaços de trabalho (Maestros com coroa) e fala só com quem você marca: um terminal com @Nome, todos os Maestros com @allMaestro, todos os terminais com @all. Sem marcar ninguém, quem responde é a IA do próprio Lead, que conhece os terminais e a tela dos Maestros.
+- Lead: painel maior, grupos começam recolhidos; um clique num terminal mostra a tela dele ali mesmo (sem IA, sem gastar token), a seta vai até ele.
+- Configurações › Geral › Lead: o mascote (ligado ou não) e a animação dele (parado, ou pulando enquanto um Maestro trabalha). O Lead inteiro pode ser desligado em Módulos.
+- Clicar na notificação de um terminal abre o Orkestri nele, pronto para digitar.
+- A visão dos andares mostra sempre o canvas inteiro, seja qual for o zoom; ao fechar, a câmera volta onde estava.
+
+### Fixes
+
+- WSL: as conversas dos agentes que rodam no WSL voltam a ser retomadas quando o Orkestri reabre.
+- Checklist: a caixa "Adicionar um objetivo" e um item em edição crescem com o texto.
+- O botão que abre um popover de um card (páginas do fichário, caixa de edição de um grupo, cores) fecha ao ser apertado de novo.
+- Uma faxina grande: cerca de 2.100 linhas de código que nada usava mais saíram.
+
+## 0.1.63 (2026-11-26)
+
+### New
+
+- O mascote do Lead é opcional (Configurações › Geral › Aparência): desligado, o Lead vira um botão simples com uma coroa, sem animação.
+
+### Fixes
+
+- Terminais mais rápidos: telas cheias de linhas e molduras (as do Claude Code) desenham em cerca de 40% menos tempo.
+- Os segredos (Google, bots, Figma) não são mais abertos a cada quadro enquanto um calendário ou as Configurações aparecem.
+- Quadros lentos citam partes mais finas no log (seções das Configurações, o calendário), para achar a próxima lentidão.
+
+## 0.1.62 (2026-11-26)
+
+### New
+
+- Wire: um QR code só para casa e fora (ligar o Wire liga também o acesso de fora).
+- Wire: um terminal no celular aparece como conversa: o que o agente fala em balões, o que você pediu à direita, "pensando…" enquanto ele trabalha, e os comandos, códigos e saídas recolhidos até você tocar. "Tela" mostra a tela crua.
+
+## 0.1.61 (2026-11-26)
+
+### New
+
+- Wire: aponte a câmera do celular para um QR code em Configurações › Wire e pronto. No Wi-Fi de casa conecta direto; ligue "Acesso de fora de casa" para um segundo QR code que funciona de qualquer lugar (um endereço seguro da Cloudflare, sem conta, enquanto o Orkestri estiver aberto). A página do celular mostra como está conectada e a velocidade, e pode ser adicionada à tela inicial como app.
+
+### Fixes
+
+- O Wire com a porta ocupada (outro Orkestri aberto com o Wire ligado) avisa nas Configurações em vez de tentar de novo a cada quadro.
+
+## 0.1.60 (2026-11-26)
+
+### New
+
+- Orkestri Wire: o Orkestri no celular, em casa ou fora, pela sua rede Tailscale ou NetBird. Ligue em Configurações › Wire, abra no celular o endereço que aparece ali e digite o código de acesso uma vez: os terminais (ler e escrever em cada um), o Lead (marcar Maestros, ver a resposta junta) e o canvas (uma imagem ao vivo: um toque clica ali, o texto vai para o que estiver com o teclado).
+
+## 0.1.59 (2026-11-26)
+
+### New
+
+- Lead: os Maestros agrupados por espaço de trabalho, cada grupo recolhe com um clique no nome. O @ de um Maestro marca e, clicado de novo, desmarca; @todos acende todos.
+
+## 0.1.58 (2026-11-26)
+
+### New
+
+- Lead: os Maestros ficam um por linha, descendo no painel (rola depois de cinco), em vez de pills crescendo para o lado.
+- IA do Lead: todas as IAs conhecidas aparecem (as não instaladas em cinza), um comando seu (Personalizado…, a entrada vai no stdin) e qualquer modelo digitado à mão (Personalizado… no menu de modelo).
+
+## 0.1.57 (2026-11-26)
+
+### New
+
+- Janela de app: qualquer programa já aberto pode morar num card. Código › Janela de app, escolha a janela: ela sai de onde estava e da barra de tarefas e aparece no card; "Soltar janela" ou fechar o card (ou o Orkestri) devolve ela como era.
+
+## 0.1.56 (2026-11-26)
+
+### New
+
+- O Lead tem IA própria: quando os Maestros com quem você falou respondem, ela junta as respostas numa só. Escolha a IA (Claude Code, Codex, Antigravity, OpenCode ou Gemini CLI, as que estiverem instaladas), o modelo e o esforço no topo do painel do Lead.
+
+## 0.1.55 (2026-11-26)
+
+### New
+
+- Lead: marque quem ouve com @. Digite @ para ver a lista, ou use o @ na pill de cada Maestro; @todos no topo manda para todos.
+
+## 0.1.54 (2026-11-26)
+
+### Fixes
+
+- Clicar na barra de endereço de um portal não congela mais o app inteiro.
+
+## 0.1.53 (2026-11-26)
+
+### New
+
+- O Lead vê os Maestros de todos os espaços de trabalho. Cada um é uma pill: clique para ir até o terminal, passe o mouse para ver as últimas linhas da tela.
+
+## 0.1.52 (2026-11-26)
+
+### New
+
+- O Lead virou um pet: o rostinho do Orkestri no canto do canvas pula quando um Maestro trabalha e mostra quantos esperam você.
+
+### Fixes
+
+- Quadros lentos ficam registrados no log com a parte que demorou, para achar a lentidão ao digitar.
+
+## 0.1.51 (2026-11-25)
+
+### New
+
+- Celular em descanso: depois de 10 minutos sem mudança na tela nem toque, o emulador desliga guardando o estado e o card mostra a última imagem; um clique acorda em segundos.
+
+## 0.1.50 (2026-11-25)
+
+### New
+
+- Modo Lead: a coroa no canto do canvas abre um chat com todos os Maestros do espaço de trabalho de uma vez, sem conectar.
+- Status dos terminais mais claro: trabalhando, aguardando você, sem interação ainda, parado ou desligado.
+- Configurações > Geral > Notificações: liga e desliga as notificações do Windows.
+
+### Fixes
+
+- O app não trava mais ao clicar num campo enquanto uma página pesada (como o ClickUp) está com o teclado.
+- Clicar fora do card no modo foco sai do modo foco.
+
+## 0.1.49 (2026-11-25)
+
+### Fixes
+
+- Terminais trazidos do Maestri (inclusive em WSL) podem recrutar: o orkestri recruit não os toma mais por remotos por causa de configurações vazias.
+
+## 0.1.48 (2026-11-25)
+
+### New
+
+- Álbum: as imagens que um terminal gera em sequência (Codex, Gemini) ficam juntas num card de álbum em grade; um clique abre a imagem grande, com setas para as outras e Ctrl+C para copiar.
+- Configurações > Geral > Ponta da conexão: automática, ou fixa no ponto da borda de onde a conexão saiu e onde foi solta.
+
+## 0.1.47 (2026-11-25)
+
+### Fixes
+
+- Um Maestro em WSL cria novos terminais pelo orkestri recruit, na mesma distro, em vez de tentar abri-los mexendo no computador.
+- O agente de um terminal Maestro é avisado de que é o Maestro nas mensagens da barra.
+
+## 0.1.46 (2026-11-25)
+
+### New
+
+- Ctrl+C numa imagem selecionada no canvas copia a imagem para a área de transferência.
+- Imagens e arquivos no canvas se ligam a um terminal pelo ponto da borda ou pela barra; o agente lê o arquivo.
+
+## 0.1.45 (2026-11-25)
+
+### New
+
+- Checklist com anexos: cole (Ctrl+V) ou arraste imagens e arquivos; eles ficam no texto onde foram colados, como na barra de mensagem. Clique abre, botão direito tira.
+- Colar um texto de várias linhas no checklist cria um item por linha.
+- Configurações > Geral > Aparência: fonte do app inteiro e tamanho (90% a 175%).
+- O contador de terminais de um espaço de trabalho abre a lista dos cards dele, com o status de cada terminal; um clique leva o canvas até o card.
+- Segure Espaço e arraste para mover o canvas.
+- Modo foco deixa a barra de cima visível, com margem e animação; um botão leva à tela toda.
+- Calendário: tamanho do texto ajustável na barra do card.
+
+### Fixes
+
+- O login do Google no calendário fica salvo no perfil e vale para qualquer card de calendário.
+- Terminais WSL trazidos do Maestri agora recebem o comando orkestri e as skills do Orkestri dentro do WSL.
+- A caixinha do checklist acompanha textos grandes.
+
+## 0.1.44 (2026-11-25)
+
+### New
+
+- "Entrar na reunião" de um evento do calendário abre a reunião num portal ao lado do calendário.
+
+### Fixes
+
+- O emulador de celular no card ficou liso: a tela e os toques vão direto pelo emulador (como no Android Studio), e arrastar rola ao vivo.
+- O app não fecha mais ao selecionar texto do terminal a partir da borda direita de uma linha.
+
+## 0.1.43 (2026-11-25)
+
+### New
+
+- Os agentes podem criar um card de checklist, tarefas, calendário ou cliente de API ligado a eles e renomear cards (`card create`, `card rename`).
+- Os agentes podem colocar arquivos do computador num campo de arquivo de uma página (`portal upload`).
+
+### Fixes
+
+- O emulador de celular iniciado pelo card roda na GPU do computador (antes desenhava na CPU, lento e pesado), e a tela e os toques ficaram mais rápidos. Reinicie um emulador que já estava aberto.
+
+## 0.1.42 (2026-11-25)
+
+### New
+
+- O tamanho do texto fica sempre na barra, "− 14px +": clique nos botões, arraste o número para os lados ou clique nele e digite. No checklist, notas, textos, notebooks e Configurações.
+- As cores do checklist ficam como bolinhas na barra dele.
+- O modo simples não mostra mais os textos (títulos) do canvas como abas.
+- Um travamento da janela fica registrado no log, com a parte do app em que estava.
+
+### Fixes
+
+- Um portal aberto escondido (outro workspace) podia deixar rastros de quadros antigos no canvas até ser reaberto.
+- As cores dos métodos do cliente de API seguem o tema.
+
+## 0.1.41 (2026-11-25)
+
+### New
+
+- Card Git numa pasta sem Git: "Iniciar Git aqui" ou "Escolher pasta" (outra pasta com repositório, guardada no card).
+- O card Git mostra as linhas adicionadas e removidas: por arquivo e no total.
+
+## 0.1.40 (2026-11-25)
+
+### New
+
+- Lembretes do calendário: 10 minutos antes de um evento, uma notificação do Windows e uma no Orkestri.
+- As caixas do calendário abrem onde você clicou; + Novo abre logo abaixo do botão.
+
+## 0.1.39 (2026-11-25)
+
+### New
+
+- Calendário: clique num evento para ver os detalhes (horário, local, anotações, link da reunião, abrir no Google Agenda); "+N mais" mostra o dia inteiro.
+
+## 0.1.38 (2026-11-25)
+
+### Fixes
+
+- Calendário: Entrar com Google abre direto a página de login do Google; não tem mais nada para colar.
+
+## 0.1.37 (2026-11-25)
+
+### New
+
+- Um agente conectado ao Cliente de API envia as requisições pelo cartão e lê a resposta.
+- Um agente conectado ao cartão do celular vê uma imagem da tela.
+- O fluxo de imagens conecta as imagens que faz aos agentes conectados a ele.
+- Calendário com Google: um evento criado no cartão (ou por um agente) é salvo também no Google. Entre de novo para permitir.
+
+## 0.1.36 (2026-11-25)
+
+### Fixes
+
+- Os agentes conectados aos cartões novos conseguem usá-los: o cartão Git informa o repositório e as mudanças, o fluxo de imagens pode ser ajustado com `orkestri card`.
+- Os agentes nos terminais conhecem os comandos do Orkestri (alguns tentavam os do Maestri).
+- O cartão do celular pega sozinho o emulador ou o aparelho, então um agente consegue iniciar um emulador e usar no cartão.
+
+## 0.1.35 (2026-11-25)
+
+### New
+
+- Checklist: editar um item com clique duplo, tamanho e cor do texto na barra dela, linhas que quebram, barra de progresso que cresce animada, tudo nas cores do tema.
+- Tarefas (kanban): o cartão acompanha o mouse ao arrastar; criar, renomear e excluir colunas.
+- Um cartão Git só (o Diff dentro dele) com Pull, Push, Fetch, Commit e o diff com número de linha.
+- Cliente de API como o Postman: Params, Auth (Bearer, Basic, API Key), Headers, Body, Variáveis; importa a auth e as variáveis do Postman.
+- Calendário: entrar com Google (com o seu app do Google Cloud), eventos repetidos incluídos.
+- Notas: Ctrl+V cola uma imagem ou arquivos copiados; a imagem dentro da nota muda de tamanho pelo canto.
+- Clique direito › Adicionar tem os cartões dos módulos (Checklist a um clique); o Bot foi para Código.
+- @ e @@: "Criar Desenho" faz um quadro em que o agente desenha; os cartões conectados mostram os ícones da barra.
+- A barra do portal pesquisa no Google o que não é site; portais novos compartilham os logins do perfil (Configurações › Dados).
+- A voz do Orkestri fala português do Brasil (clique Baixar de novo em Configurações › Geral › Voz).
+- O fluxo de imagens aceita Antigravity (e Gemini CLI com nanobanana) além do Codex.
+
+### Fixes
+
+- O botão Usar computador em Configurações › Agentes funciona (estava Indisponível).
+- Vozes OpenAI e ElevenLabs: só uma chave de verdade é guardada, a recusa do provedor aparece, a voz da OpenAI toca.
+- O WhatsApp não instala nada antes de você permitir no cartão.
+- O X da checklist não pisca mais; a barra do portal não puxa mais o foco de volta.
+- O lápis do navegador não redimensiona mais a página.
+- Os cartões novos seguem as cores do tema.
+
+## 0.1.34 (2026-11-24)
+
+### New
+
+- O `@` ganhou "Criar e conectar": Tarefas, Checklist, Calendário, Celular, Git, Diff, Cliente de API, Fluxo de imagens, Bot e Design aparecem ao lado do terminal, já conectados e mencionados na mensagem.
+
+### Fixes
+
+- Os cartões novos aparecem pelo nome nas conexões (não mais como "Item").
+
+## 0.1.33 (2026-11-24)
+
+### Fixes
+
+- Um terminal descarregado não tenta recuperar a conversa quando é carregado de novo; uma conversa nova aberta num terminal que tinha voltado ao shell é recuperada normalmente.
+
+## 0.1.32 (2026-11-24)
+
+### Fixes
+
+- Um terminal em que o agente já tinha sido encerrado (de volta ao shell) não tenta mais recuperar a conversa antiga ao reabrir.
+
+## 0.1.31 (2026-11-24)
+
+### New
+
+- Orkestri reabre sozinho se fechar por erro, e retoma as conversas dos agentes; cada vez que abre, grava um log em `logs` do perfil (e um arquivo de diagnóstico se travar).
+- Voz: Configurações › Geral › Voz escolhe quem fala (Orkestri no computador, vozes do Windows, OpenAI ou ElevenLabs), a voz e o tamanho da leitura; o ditado mostra que está gravando, para sozinho após 4 s de pausa e grava enquanto Ctrl+Espaço estiver pressionado.
+- Com a barra encaixada, a caixa de texto do Claude Code e do Codex fica escondida (a linha de permissões e o modelo continuam).
+- Notas: tamanhos de fonte de 10 a 32 e imagens dentro da nota.
+- A barra junta Tarefas, Checklist e Calendário em "Tarefas e agenda"; o celular fica em Código. O pacote de voz aparece na Loja com o tamanho e Remover.
+
+### Fixes
+
+- As respostas lidas em voz alta funcionam no modo terminal e leem só a última resposta.
+- O ClickUp abre na página em que você estava (não mais na de login); o botão direito abre o menu do ClickUp ou o do cartão.
+- Editar Portal aceita cliques e digitação.
+- Imagens, vídeos e PDFs colados se movem por qualquer parte do cartão.
+- Retomar conversas vem ligado por padrão e não tenta retomar uma sessão vazia.
+
+## 0.1.30 (2026-11-24)
+
+### New
+
+- Cartões novos, cada um um módulo que dá para desligar: Tarefas (kanban), Checklist, Calendário (com a sua Google Agenda), Dispositivo móvel (Android), Código (Git, Diff, Cliente de API), Fluxo de imagens, Bot (Telegram, Slack, WhatsApp) e Design.
+- Nota nova: cores, fontes, barra de Markdown, arquivos e exportar PDF.
+- Portais abrem vazios, testam responsividade em tamanhos de celular e tablet, escolhem um elemento da página, abrem o DevTools e pausam o agente.
+- A barra de conversa pode ficar encaixada no terminal; uma bolinha nas laterais puxa conexão; duplo clique no canvas abre o Novo Terminal.
+- Ditado e voz: fale com o terminal e ouça a resposta, em português.
+- Os agentes controlam o computador com `orkestri computer`, e um cursor rosa "Orkestri" aparece enquanto mexem.
+- As conversas do Claude Code, Codex e Antigravity voltam quando o Orkestri abre de novo, mesmo depois de um travamento.
+- O Novo Terminal oferece os comandos para escolher, inclusive cada agente sem pedir permissão.
+- Configurações › Canvas: fechar cartões com o X, a lixeira ou os dois; todo cartão tem X.
+
+### Fixes
+
+- Páginas nos portais ficaram bem mais leves (ClickUp) e continuam abertas ao trocar de workspace quando mantidas em segundo plano.
+- O menu do botão direito da própria página funciona; o do cartão só abre onde a página não tem.
+- A janela redimensiona pelas bordas.
+- Links abrem no seu perfil do navegador (o Firefox não abre mais um vazio).
+- Abrir o Orkestri enquanto ele está na bandeja mostra a janela.
+- O foco não pula mais para o terminal embaixo de uma barra; as setas funcionam com a barra encaixada; selecionar copia em todos os terminais.
+- Desligar um dos módulos novos não desliga mais outro.
+
+### Extensions
+
+- orkestri.warp-oss: Warp (open-source build) 1.2.2 mostra a barra de abas só ao passar o mouse.
+
+## 0.1.29 (2026-11-24)
+
+### New
+
+- Ctrl+Z traz de volta cartões excluídos, com as conexões (um terminal roda o comando de novo); Ctrl+Shift+Z exclui de novo.
+
+### Fixes
+
+- Ctrl+V cola texto nos terminais (um endereço não colava no Claude Code).
+- O modo conversa mostra a conversa atual do agente e recomeça depois de /clear ou /new (Claude Code, Codex; /clear pela barra da conversa em qualquer agente).
+- No modo conversa, três pontinhos pulsam enquanto o agente trabalha, e as suas mensagens ficam legíveis no tema principal.
+
+## 0.1.28 (2026-11-24)
+
+### Fixes
+
+- A página do portal não se reorganiza nem treme mais ao dar zoom no canvas: ela é desenhada junto com o cartão e mantém o layout; Ctrl+roda e Ctrl+mais e menos na página dão zoom só nela, e o cartão lembra esse zoom.
+- Os terminais não pulam mais ao mexer o canvas (o Claude Code se redesenhava em alguns cartões).
+- Ctrl+V de um arquivo ou vídeo copiado cola o caminho em qualquer terminal; o caminho de uma imagem vira [Image #n] no Claude Code.
+- Na barra de mensagem do terminal, Shift+Enter quebra a linha em vez de enviar.
+- Na barra de mensagem, arquivos e textos longos colados ficam no meio do texto, onde foram colados, como as imagens, e mantêm um tamanho legível com o canvas afastado.
+
+## 0.1.27 (2026-11-23)
+
+### Fixes
+
+- Um terminal selecionado (também ao parar o ponteiro sobre ele, com "Focar ao passar o mouse" ligado) já recebe o teclado sem clique.
+- O histórico da área de transferência (Win+V) volta a andar com as setas enquanto se digita num terminal.
+
+## 0.1.26 (2026-11-23)
+
+### Fixes
+
+- Os portais voltam a ficar ao vivo enquanto o canvas mexe. Em Configurações › Dados › Portais, "Foto da página enquanto o canvas mexe" troca para a foto.
+
+## 0.1.25 (2026-11-23)
+
+### Fixes
+
+- Arrastar e dar zoom no canvas com muitos terminais abertos ficou bem mais suave (cerca de dez vezes menos trabalho por quadro com 17 terminais cheios).
+
+## 0.1.24 (2026-11-23)
+
+### New
+
+- A visão de chat desenha fórmulas matemáticas, o HTML que os agentes escrevem (negrito, teclas, links, detalhes…) e código colorido.
+- Um portal que o agente abre já fica conectado ao terminal dele.
+
+## 0.1.23 (2026-11-23)
+
+### New
+
+- A visão de chat do terminal mostra o que o agente escreve do jeito certo: títulos, listas e caixas de tarefa, tabelas, código com botão de copiar, diffs coloridos, diagramas Mermaid desenhados, gráficos dos números de uma tabela e imagens, tudo nas cores do seu tema.
+- A visão de chat abre com a barra de conversa pronta para digitar.
+
+### Fixes
+
+- Ctrl+Enter (ou Shift+Enter) quebra a linha no Claude Code e no Codex dentro do terminal.
+
+## 0.1.22 (2026-11-23)
+
+### Fixes
+
+- Dar zoom no canvas sobre um portal não mostra mais a página se redimensionando: a foto fica até a página estar pronta no tamanho novo.
+
+## 0.1.21 (2026-11-23)
+
+### Fixes
+
+- Os portais não ficam mais atrasados em relação ao canvas: enquanto você arrasta, dá zoom ou move um portal, ele mostra uma foto da página que anda junto com o cartão, e a página ao vivo volta assim que você para.
+- Entrar com o Google (e outras janelas de login) dentro de um portal funciona: a janela abre à parte e fecha sozinha ao terminar.
+- Ctrl+V de uma imagem no terminal agora chega ao Claude Code e ao Codex.
+- Com "Confirmar antes de excluir" desligado, excluir cartões (Ctrl+W, Delete) também não pergunta.
+- A linha de espera do Claude Code não balança mais para os lados.
+
+## 0.1.20 (2026-11-23)
+
+### Fixes
+
+- Os portais de um espaço importado do Maestri mantêm o endereço (importe de novo para recuperar).
+
+## 0.1.19 (2026-11-23)
+
+### New
+
+- Uma imagem colada, arrastada ou anexada na barra de conversa entra no texto onde está o cursor, como uma miniatura que aparece com animação; um clique mostra a imagem, e ela é enviada naquele lugar entre as palavras.
+- Ctrl+clique numa imagem enviada a um terminal (o caminho dela, ou o `[Image #n]` do Claude Code) mostra a imagem sobre o terminal.
+
+### Fixes
+
+- Um espaço de trabalho grande (como um importado do Maestri) não deixa mais o canvas lento: notas e textos fora da vista não são desenhados, e o fundo de pontos ficou bem mais leve com o zoom afastado.
+
+## 0.1.18 (2026-11-23)
+
+### New
+
+- As notas de versão em "O que há de novo" vêm no idioma do app: português ou inglês.
+
+## 0.1.17 (2026-11-23)
+
+### New
+
+- A loja tem duas abas, Extensões e Temas: os temas ficam separados das extensões.
+- Um app que você já tem instalado no computador (Zed, VSCodium, WezTerm) é usado como está, sem ser baixado de novo.
+
+### Fixes
+
+- Com o espaço de trabalho ou o terminal rodando no WSL, Procurar... abre nas pastas da distribuição e preenche o caminho Linux.
+
+## 0.1.16 (2026-11-23)
+
+### New
+
+- Importar Espaço de Trabalho… também abre um espaço exportado pelo Maestri (`.maestri`), com seus cartões, conexões e notas.
+
+### Fixes
+
+- A caixa de arquivos (anexar, importar, exportar) abre na sua Área de Trabalho, Documentos e Downloads, não mais numa pasta do perfil do Orkestri que não existe.
+- O pulso da conexão ficou um pouco mais lento, com um rastro mais longo.
+
+## 0.1.15 (2026-11-23)
+
+### New
+
+- Animação das conexões: a mensagem corre pela conexão e volta (Pulso, com uma cauda longa que se apaga), como uma bolinha, ou a linha inteira brilha (Brilho); Normal mantém a linha sólida. Escolha em Ajustes ou na central de temas; um tema pode trazer a sua.
+- A central de temas tem uma aba Tela com prévias da grade, do fundo e da animação das conexões.
+
+### Fixes
+
+- O Codex não vê mais a skill do Maestri, só a do Orkestri.
+- A roda do mouse rola dentro do terminal do Codex.
+
+## 0.1.14 (2026-11-22)
+
+### New
+
+- Terminais no WSL: um espaço de trabalho ou um terminal sozinho pode rodar numa distro WSL (Executa em), lado a lado com terminais do Windows no mesmo canvas, e o comando `orkestri` (ask, reply, notes, open, draw) funciona dentro dele.
+- O instalador deixa escolher a pasta (Alterar pasta…); uma atualização fica onde o Orkestri está instalado.
+- Uma versão portátil: `Orkestri-<versão>-portable.zip` ao lado do instalador em cada versão. Descompacte em qualquer lugar e abra `Orkestri\app\Orkestri.exe`; os dados ficam na mesma pasta.
+
+### Fixes
+
+- A visão simples lista um agente aberto à mão num terminal criado no canvas (`claude` digitado num shell).
+- A marca de um agente na visão simples gira só enquanto a tela dele muda, não enquanto espera no prompt ou por uma resposta; o aviso de "terminou de trabalhar" segue a mesma regra.
+
+## 0.1.13
+
+### New
+
+- Mais dois fundos, fumaça e névoa: fumaça grande e suave passando devagar atrás do canvas ou de um terminal, na cor do tema, sem emenda nem repetição visível; os dois pesam pouco no processador no modo Econômico.
+- Um fundo de pontos no canvas: Ajustes › Geral › Tela › Fundo › Pontos desenha um ponto suave em cada cruzamento da grade em vez de linhas.
+
+## 0.1.12
+
+### New
+
+- O Orkestri tem cara própria: o novo tema padrão usa as cores do logo (Escuro e Claro continuam), assim como a introdução, o instalador, a janela de atualização e o painel "O que há de novo", que agora separa novidades, correções e novas extensões.
+- Fundos: uma imagem, um GIF ou um vídeo atrás do canvas e atrás de um terminal, ou um de oito modelos animados; o modo Econômico mantém CPU e memória baixas, e as animações pausam quando a janela não está em uso.
+- A visão simples lista seus agentes na barra lateral, por espaço de trabalho, com o ícone do programa, o estado e o tempo desde a última atividade; agentes conectados ficam juntos.
+- Um terminal pode abrir um arquivo ou uma foto no canvas (`orkestri open`, `orkestri shot`) e desenhar num quadro branco (`orkestri draw` com um SVG, lido de volta com `orkestri see`).
+- `@@` dentro de um terminal mostra o menu `@` inteiro da barra de conversa.
+- Os portais guardam seus logins: os cookies de sessão duram, o navegador oferece salvar senhas, e cada portal escolhe onde fica o login (só dele, do espaço de trabalho ou de todos), com "Esquecer login".
+- O menu do espaço de trabalho funciona: Mostrar Terminais, Fixar, Editar, Duplicar, Exportar, Importar e Descarregar.
+- Os medidores de uso mostram só os agentes presentes, e o Antigravity entra junto com Claude e Codex; o tamanho do texto das células do Jupyter pode ser mudado.
+
+### Fixes
+
+- Uma página que trava, abre um diálogo ou pede permissão não congela mais o Orkestri: cada uma aparece numa faixa no seu cartão.
+- Todo envio por uma conexão acende ela, e a seleção do lápis do navegador chega aos terminais de extensões como o Warp.
+- Copiar ao selecionar começa onde você clica, e Selecionar tudo também copia.
+- A janela pode ser movida durante a introdução e atrás de diálogos.
+- Apagar um portal e limpar os dados dos portais agora apagam de verdade a pasta do login.
+
+### Extensions
+
+- orkestri.drawio: draw.io num cartão, montado pelos agentes com `orkestri code`.
+- orkestri.warp-oss: o Warp abre na pasta do espaço de trabalho e segue o zoom do canvas.
+- orkestri.wezterm: o WezTerm ensina os agentes a usar `orkestri open` e `orkestri draw`.
+- orkestri.alacritty: o Alacritty ensina os agentes a usar `orkestri open` e `orkestri draw`.
+
+## 0.1.11 (2026-11-20)
+
+### New
+
+- Uma loja na barra lateral: instale extensões e temas; instalar um pacote já deixa tudo pronto de uma vez.
+- O modo chat lê sozinho o que o Claude Code e o Codex dizem: sem skill e sem `orkestri say`.
+- A visão simples: páginas, divisões, abas como as do navegador, cartões conectados como grupos de abas, todo tipo de cartão.
+- Mencione terminais, notas e conexões de dentro de um terminal com `@@` (Ctrl+Shift+2).
+- `orkestri ask` de um `/comando` espera o turno do agente terminar; `orkestri recruit --replace` existe, e `--raw "\n"` aperta Enter.
+- Uma central de temas com edição ao vivo, um guia de temas e mais temas.
+- A introdução segue as cores do logo, e os atalhos de sempre funcionam (Ctrl+W e os outros).
+
+### Fixes
+
+- Os terminais, inclusive os das extensões, usam o seu login do Claude Code e do Codex: já abrem conectados às suas assinaturas.
+- Os terminais abrem na pasta do espaço de trabalho.
+- O Warp segue o zoom do canvas, e as menções funcionam nos terminais dele.
+- O lápis do navegador não encolhe mais a página.
+- Uma conexão em uso tem cor própria (o token `link_active`).
+
+### Extensions
+
+- orkestri.vscodium: IDEs no estilo VS Code (VSCodium), cada uma na própria janela dentro de um cartão.
+- orkestri.zed: Zed, o editor de código, na própria janela dentro de um cartão.
+- orkestri.wezterm: WezTerm, o terminal rápido, dentro de um cartão.
+- orkestri.alacritty: Alacritty, o terminal leve, dentro de um cartão.
+- orkestri.warp-oss: o terminal de código aberto do Warp dentro de um cartão, com o zoom do canvas.
+- orkestri.n8n: fluxos do n8n montados com blocos no canvas.
+- orkestri.jupyter: células de notebook Jupyter, Python num kernel de verdade, ligadas em pipelines.
+- orkestri.lucid-volcano: Lucid Volcano, um tema em cinzas ou azul-marinho com um destaque rosa-avermelhado.
+- orkestri.duck-mode: Duck Mode, um tema quase preto com roxo e amarelo, ou ardósia com dourado.
+
+## 0.1.1 (2026-11-19)
+
+- Os agentes leem o console do navegador de um portal (`orkestri portal logs`), e podem arrastar, focar e limpar campos numa página.
+- As notas são lidas e editadas por número de linha (`orkestri note read "N" 10 20`, `note edit --lines`), economizando tokens em notas longas.
+- `orkestri check "Nome" [linhas]` escolhe quanto da tela de um terminal ler.
+
+## 0.1.0 (2026-11-19)
+
+- O Orkestri agora é um programa só, escrito em Rust: sem Electron, abre mais rápido, mais leve na memória.
+- Atualizações para todos: o Orkestri confere as versões públicas, mostra o que há de novo, baixa a atualização,
+  verifica a assinatura e instala quando reinicia. Seus dados ficam onde estão.

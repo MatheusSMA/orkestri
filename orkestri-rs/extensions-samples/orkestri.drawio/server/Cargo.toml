@@ -1,0 +1,15 @@
+[package]
+name = "drawio"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+# Its own workspace: built apart from Orkestri into ../drawio.exe (README.md, "The program").
+[workspace]
+
+[profile.release]
+opt-level = "z"
+lto = true
+panic = "abort"
+strip = true
+codegen-units = 1

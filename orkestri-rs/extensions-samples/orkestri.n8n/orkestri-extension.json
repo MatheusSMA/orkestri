@@ -1,0 +1,41 @@
+{
+  "id": "orkestri.n8n",
+  "name": "n8n",
+  "version": "1.2.0",
+  "publisher": "orkestri",
+  "description": "n8n, the workflow automation tool (fair-code, Sustainable Use License), on this computer only and kept on while the extension is on: build workflows on the canvas from n8n's own nodes as blocks, a card per workflow, its editor in a card; linked terminals build, run and read them. Uses the computer's Node.js 24 or the official portable Node.js 24.22.3 (pinned sha256), then installs n8n 2.48.6 from npm into Orkestri's profile (about 2.6 GB). Not made or endorsed by n8n GmbH.",
+  "minAppVersion": "0.1.11",
+  "icon": "icon.png",
+  "kinds": ["app"],
+  "permissions": ["process", "localhost", "network", "files"],
+  "agents": { "manual": "AGENTS.md" },
+  "contributes": {
+    "apps": [
+      {
+        "id": "n8n",
+        "name": "n8n",
+        "icon": "zap",
+        "download": {
+          "url": "https://nodejs.org/dist/v24.22.3/node-v24.22.3-win-x64.zip",
+          "sha256": "e612af99f626ab415ea225af6bce5c971feb448cb5cae250bb1c3fa50c5f7d9f",
+          "size": 37762649,
+          "version": "24.22.3"
+        },
+        "runtime": { "files": ["node.exe", "node_modules/npm/bin/npm-cli.js"], "version": "v24." },
+        "setup": [
+          { "command": "${appPath}/node.exe", "args": ["${extensionPath}/launch.js", "install", "${dataPath}", "n8n@2.48.6"] }
+        ],
+        "command": "${appPath}/node.exe",
+        "args": ["${extensionPath}/launch.js", "serve", "${port}", "${token}", "${dataPath}"],
+        "port": "auto",
+        "health": "/orkestri/health",
+        "path": "/orkestri/login?token=${token}",
+        "startTimeoutMs": 30000,
+        "controller": "bridge",
+        "service": true
+      },
+      { "id": "workflow", "name": "Workflow do n8n", "icon": "zap", "item": "n8n" }
+    ],
+    "cards": [{ "id": "block", "kind": "serviceBlock", "service": "n8n" }]
+  }
+}

@@ -1,0 +1,20 @@
+[package]
+name = "ork-desktop"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+ork-os = { path = "../os" }
+serde_json = { workspace = true }
+ork-store = { path = "../store" }
+# The update window (updates.rs at_start).
+ork-setup = { path = "../setup" }
+sha2 = "0.10"
+uuid = { version = "1", features = ["v4"] }
+chrono = "0.4"
+url = "2"
+base64 = "0.22"
+ed25519-dalek = "2"
+# The release key of bin/ork-release (keygen).
+getrandom = "0.3"

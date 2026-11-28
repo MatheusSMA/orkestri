@@ -1,0 +1,7 @@
+[
+  {
+    "bindings": {
+      "f24": "file_finder::Toggle"
+    }
+  }
+]

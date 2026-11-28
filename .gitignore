@@ -1,0 +1,7 @@
+.serena/cache/
+node_modules/
+dist/
+*.log
+__pycache__/
+profiles/
+output/

@@ -1,0 +1,223 @@
+{
+  "payload": {
+    "canvasOrigin": [
+      9500,
+      9500
+    ],
+    "canvasZoom": 1,
+    "color": "blue",
+    "connections": [],
+    "createdAt": "2026-11-18T00:07:38Z",
+    "dockEdge": "trailing",
+    "drawings": [],
+    "floors": [
+      {
+        "canvasOrigin": [
+          9500,
+          9500
+        ],
+        "canvasZoom": 1,
+        "cloneKind": "worktree",
+        "connections": [],
+        "createdAt": "2026-11-18T00:08:06Z",
+        "dockEdge": "trailing",
+        "dockMemoryNodeIds": [],
+        "drawings": [],
+        "id": "fa8c62e4-debe-4787-82a1-bdf330233ec0",
+        "name": "Andar Clone",
+        "nodes": [
+          {
+            "content": {
+              "terminal": {
+                "_0": {
+                  "activeChatThread": 0,
+                  "agentType": "generic_shell",
+                  "chatThreads": [
+                    "5A053745-F60C-4D2B-8409-1F548495C8CF",
+                    "DA2AC439-07F0-D2C4-7F79-17DF32255696",
+                    "DE0F2A17-B18A-00D6-E49D-F7062B54E911",
+                    "63D514DE-01DC-6C67-CDC1-36A174E492AD",
+                    "FA5E2EBA-5569-65FE-EF3E-B1333CD2CB6B",
+                    "D5020F65-A381-9AAD-CA56-31E305CF737D",
+                    "A46B0F49-1B7E-52F6-9DD0-76CDC9E7430A"
+                  ],
+                  "codexDaemonMigration": "untouched",
+                  "color": "#007AFF",
+                  "command": "C:\\work",
+                  "fontSize": 13,
+                  "id": "5a053745-f60c-4d2b-8409-1f548495c8cf",
+                  "isManager": false,
+                  "isUnloaded": false,
+                  "lastActiveAt": "2026-11-18T00:08:06Z",
+                  "localTmux": false,
+                  "monitorWithOmbro": true,
+                  "name": "UAT #2",
+                  "prefersChatMode": false,
+                  "restartsKeptAliveSession": false,
+                  "scrollbackFile": "5a053745-f60c-4d2b-8409-1f548495c8cf.scrollback",
+                  "scrollbackLineCount": 0,
+                  "shellPath": "",
+                  "showsShellWindowDuringTurns": true,
+                  "startInChatMode": false,
+                  "status": "restored",
+                  "workingDirectory": ""
+                }
+              }
+            },
+            "createdAt": "2026-11-18T00:08:06Z",
+            "frame": [
+              [
+                9540,
+                9640
+              ],
+              [
+                420,
+                260
+              ]
+            ],
+            "id": "5a053745-f60c-4d2b-8409-1f548495c8cf",
+            "isLocked": false,
+            "isRedacted": false,
+            "lastModifiedAt": "2026-11-18T00:08:06Z",
+            "zIndex": 1
+          },
+          {
+            "content": {
+              "stickyNote": {
+                "_0": {
+                  "color": "yellow",
+                  "fileName": "nota-terreo-b-2.md",
+                  "fontSize": 14,
+                  "hasCustomName": false,
+                  "isContentLocked": false,
+                  "isPreviewing": true,
+                  "storageMode": {
+                    "managed": {}
+                  }
+                }
+              }
+            },
+            "createdAt": "2026-11-18T00:08:06Z",
+            "frame": [
+              [
+                10020,
+                9640
+              ],
+              [
+                260,
+                160
+              ]
+            ],
+            "id": "93a979c0-5091-430e-ab86-7746a028ad59",
+            "isLocked": false,
+            "isRedacted": false,
+            "lastModifiedAt": "2026-11-18T00:08:06Z",
+            "zIndex": 2
+          }
+        ],
+        "noteConnections": []
+      }
+    ],
+    "icon": "folder",
+    "id": "a4fce16a-0235-49f4-8549-18114d178502",
+    "isPinned": false,
+    "lastOpenedAt": "2026-11-18T00:07:38Z",
+    "locationType": "local",
+    "name": "Andares B",
+    "nodes": [
+      {
+        "content": {
+          "terminal": {
+            "_0": {
+              "activeChatThread": 0,
+              "agentType": "generic_shell",
+              "chatThreads": [
+                "A7232B24-58EC-45BC-B9AF-14FF205FCD78",
+                "3C651224-937D-1BBA-A795-9F8AC70D30E7",
+                "B390FC22-BD42-7CC1-8472-F0FEF364D9AA",
+                "5D295E74-DBC8-E24D-CAC9-41A2BF03FE5B",
+                "28A02C5D-B806-5768-23E5-914ED9A45E6E",
+                "6C2E6060-11F2-4EED-5F95-CB7DBF44A8A6",
+                "2BE39697-31E3-7CAB-A874-56A566852FA4"
+              ],
+              "codexDaemonMigration": "untouched",
+              "color": "#007AFF",
+              "command": "C:\\work",
+              "fontSize": 13,
+              "id": "a7232b24-58ec-45bc-b9af-14ff205fcd78",
+              "isManager": false,
+              "isUnloaded": true,
+              "lastActiveAt": "2026-11-18T00:07:45Z",
+              "localTmux": false,
+              "monitorWithOmbro": true,
+              "name": "UAT",
+              "prefersChatMode": false,
+              "restartsKeptAliveSession": false,
+              "scrollbackFile": "a7232b24-58ec-45bc-b9af-14ff205fcd78.scrollback",
+              "scrollbackLineCount": 0,
+              "shellPath": "",
+              "showsShellWindowDuringTurns": true,
+              "startInChatMode": false,
+              "status": "stopped",
+              "workingDirectory": ""
+            }
+          }
+        },
+        "createdAt": "2026-11-18T00:07:45Z",
+        "frame": [
+          [
+            9540,
+            9640
+          ],
+          [
+            420,
+            260
+          ]
+        ],
+        "id": "a7232b24-58ec-45bc-b9af-14ff205fcd78",
+        "isLocked": false,
+        "isRedacted": false,
+        "lastModifiedAt": "2026-11-18T00:07:48Z",
+        "zIndex": 1
+      },
+      {
+        "content": {
+          "stickyNote": {
+            "_0": {
+              "color": "yellow",
+              "fileName": "nota-terreo-b.md",
+              "fontSize": 14,
+              "hasCustomName": false,
+              "isContentLocked": false,
+              "isPreviewing": true,
+              "storageMode": {
+                "managed": {}
+              }
+            }
+          }
+        },
+        "createdAt": "2026-11-18T00:07:51Z",
+        "frame": [
+          [
+            10020,
+            9640
+          ],
+          [
+            260,
+            160
+          ]
+        ],
+        "id": "b2573d7c-6451-4a6c-b667-95a5f06d1274",
+        "isLocked": false,
+        "isRedacted": false,
+        "lastModifiedAt": "2026-11-18T00:07:54Z",
+        "zIndex": 2
+      }
+    ],
+    "noteConnections": [],
+    "noteToNoteConnections": [],
+    "workingDirectory": "C:\\work"
+  },
+  "schemaVersion": 2,
+  "type": "workspace"
+}

@@ -1,0 +1,2092 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#12051a">
+<title>Orkestri Wire</title>
+<link rel="manifest" href="/manifest.json">
+<link rel="icon" href="/icon.png">
+<link rel="apple-touch-icon" href="/icon.png">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&amp;family=Geist+Mono:wght@400;500&amp;display=swap">
+<!-- Own (owner request 2026-11-26, BUGS #335): the phone app, the approved mockup (Main.dc.html) in plain HTML. The canvas
+is the page's own copy of a workspace: an edit shows at once, waits in a queue ("N no celular") and goes to the PC half a
+second later ("Enviando…" → "No PC") as the same store calls the desktop canvas makes (wire.rs `/api/ops`). -->
+<style>
+  :root { --accent: #e23d6f; --line: #3d2448; --ink: #f3e9f7; --soft: #c4afcf; --mute: #a993b5; --card: #1a0b22; --head: #26122f;
+    /* Own (owner request 2026-11-28, BUGS #383): the theme chosen in Ajustes (or the PC's) sets these; Orkestri keeps them. */
+    --ground: #12051a; --glass: 28 12 36; --glass2: 24 10 32; --glass3: 36 17 44; --accent-rgb: 226 61 111; --sel: 90 18 50;
+    --accent-text: #ff8fb1; --line2: #5a3a66; --glow1: #4b1670; --glow2: #6a1036; --ink2: #e3d4ea; --soft2: #cdb9d8; --mute2: #8f7a9c;
+    --card2: #170a1e; --deep: #0d0412; --head2: #24112c;
+    --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.2, 1.3, .35, 1); }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; background: var(--ground); overscroll-behavior: none; color: var(--ink); font-family: Geist, system-ui, -apple-system, 'Segoe UI', sans-serif; }
+  a { color: #ff6b97; }
+  button { font-family: inherit; cursor: pointer; -webkit-tap-highlight-color: transparent; touch-action: manipulation; }
+  button:active { filter: brightness(1.15); }
+  input, textarea { font-family: inherit; }
+  input::placeholder, textarea::placeholder { color: var(--mute2); }
+  .scroll::-webkit-scrollbar { width: 0; height: 0; }
+  .mono { font-family: 'Geist Mono', Consolas, monospace; }
+  [hidden] { display: none !important; }
+  .ork { height: 100vh; height: 100dvh; color: var(--ink); display: flex; flex-direction: column;
+    overflow: hidden; position: relative; -webkit-font-smoothing: antialiased;
+    padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    background: radial-gradient(120% 60% at 110% -10%, var(--glow1) 0%, transparent 55%), radial-gradient(90% 50% at -20% 110%, var(--glow2) 0%, transparent 60%), var(--ground); }
+  .wrap { width: 100%; max-width: 720px; margin: 0 auto; }
+  .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+
+  /* The bar over every screen. */
+  /* Own (owner question 2026-11-27, BUGS #349): on a tablet the bar lines up with the 720 px column under it. */
+  #bar { padding: 16px 14px 10px; display: flex; align-items: center; gap: 10px; width: 100%; max-width: 748px; margin: 0 auto; }
+  .round { width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 20px; background: rgb(var(--glass) / .85); color: var(--ink); display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; }
+  #titles { flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+  #title { font-size: 21px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; border-radius: 6px; }
+  #title[contenteditable="true"] { white-space: normal; background: rgb(var(--glass) / .85); box-shadow: 0 0 0 1px var(--accent); padding: 0 4px; }
+  #sub { font-size: 12.5px; color: var(--soft); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
+  #subText { overflow: hidden; text-overflow: ellipsis; }
+  .dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; transition: background .3s; }
+  #sync { height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid #173d2a; background: rgb(var(--glass) / .85); font-size: 12px; font-weight: 600; color: #6fe0a2; display: flex; align-items: center; gap: 6px; flex-shrink: 0; transition: color .3s, border-color .3s; white-space: nowrap; }
+  #sync i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  #sync.busy { color: #f6c768; border-color: #5a4313; }
+  #sync.busy i { animation: pulse 1s ease-in-out infinite; }
+  #rawBtn { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 17px; background: rgb(var(--glass) / .85); color: var(--ink2); font-size: 13px; flex-shrink: 0; }
+
+  /* The screens: one shown, sliding in. */
+  #stage { flex-grow: 1; position: relative; overflow: hidden; }
+  .screen { position: absolute; inset: 0; display: flex; flex-direction: column; will-change: transform, opacity; }
+  .list { flex-grow: 1; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: 4px 14px 20px; display: flex; flex-direction: column; gap: 10px; }
+  .list > .wrap { display: flex; flex-direction: column; gap: 10px; }
+  .muted { color: var(--mute); font-size: 13px; text-align: center; padding: 24px 8px; }
+
+  /* Pairing. */
+  #s-pair { align-items: center; justify-content: center; padding: 32px 28px; gap: 22px; text-align: center; overflow-y: auto; }
+  #s-pair > * { max-width: 420px; }
+  .logo { width: 96px; height: 96px; border-radius: 28px; background: linear-gradient(145deg, #ff4f86, #8b2fd6); display: flex; align-items: center; justify-content: center; border: 1px solid rgba(255,255,255,.18); flex-shrink: 0;
+    box-shadow: 0 18px 50px rgb(var(--accent-rgb) / .35); animation: float 5s ease-in-out infinite; }
+  #s-pair h1 { margin: 0; font-size: 28px; font-weight: 700; letter-spacing: -.02em; }
+  #s-pair p { margin: 0; font-size: 15px; line-height: 1.5; color: var(--soft2); }
+  .qrbox { width: 228px; height: 228px; border-radius: 24px; border: 1.5px dashed var(--line2); background: rgb(var(--glass) / .6); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; color: var(--soft2); flex-shrink: 0; }
+  .qrbox span { font-size: 13px; padding: 0 18px; }
+  #code { width: 100%; height: 54px; border: 1px solid var(--line); border-radius: 16px; background: rgb(var(--glass) / .92); color: var(--ink); text-align: center; font-size: 22px; letter-spacing: .18em; text-transform: uppercase; outline: none; }
+  #code:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgb(var(--accent-rgb) / .2); }
+  .big { width: 100%; height: 54px; border: 0; border-radius: 16px; background: var(--accent); color: #fff; font-size: 16px; font-weight: 600; box-shadow: 0 10px 28px rgb(var(--accent-rgb) / .35); }
+  .big.ghost { height: 50px; border: 1px solid var(--line); background: rgb(var(--glass) / .8); color: var(--ink); font-size: 15px; font-weight: 500; box-shadow: none; }
+  #pairErr { min-height: 18px; font-size: 13px; color: var(--accent-text); }
+
+  /* Terminais. */
+  .chips { display: flex; gap: 8px; overflow-x: auto; flex-shrink: 0; }
+  .wchip { height: 34px; padding: 0 14px; border-radius: 17px; border: 1px solid var(--line); background: rgb(var(--glass) / .85); color: var(--ink); font-size: 13.5px; font-weight: 600; white-space: nowrap; flex-shrink: 0; transition: border-color .25s, background .25s; }
+  .wchip.on { border-color: var(--accent); background: rgb(var(--sel) / .7); }
+  .waiting { text-align: left; border: 1px solid var(--accent); border-radius: 18px; background: rgb(var(--sel) / .55); color: var(--ink); padding: 14px; display: flex; align-items: center; gap: 12px; width: 100%;
+    box-shadow: 0 0 0 0 rgb(var(--accent-rgb) / .5); animation: glow 2.4s ease-in-out infinite; }
+  .waiting .ic { width: 38px; height: 38px; border-radius: 12px; background: var(--accent); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .waiting b { font-size: 15px; font-weight: 600; display: block; }
+  .waiting small { font-size: 13px; color: var(--ink2); display: block; margin-top: 2px; }
+  .term { text-align: left; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); padding: 0; overflow: hidden; display: flex; flex-direction: column; width: 100%; }
+  .term .h { height: 32px; padding: 0 12px; background: var(--head); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+  .term .h .n { flex-grow: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .maestro { font-size: 11px; color: #f0b44c; font-weight: 600; }
+  .state { height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: 700; display: flex; align-items: center; text-transform: uppercase; white-space: nowrap; }
+  .term .b { padding: 9px 12px 11px; font-size: 12px; line-height: 1.5; color: var(--soft2); display: flex; flex-direction: column; min-height: 47px; }
+  .term .b span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .term .b span + span { color: var(--ink); }
+
+  /* Conversa. */
+  #linked { padding: 0 14px 8px; display: flex; gap: 8px; overflow-x: auto; flex-shrink: 0; }
+  #linked:empty { display: none; }
+  .lchip { height: 32px; padding: 0 12px; border-radius: 16px; border: 1px solid var(--line2); background: rgb(var(--glass) / .85); color: var(--ink); font-size: 13px; display: flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0; }
+  .sq { width: 8px; height: 8px; border-radius: 2px; flex-shrink: 0; }
+  #msgs { padding: 6px 14px 12px; gap: 10px; }
+  .me, .say { max-width: 82%; border-radius: 18px 18px 6px 18px; padding: 10px 14px; font-size: 15px; line-height: 1.45; white-space: pre-wrap; word-break: break-word; }
+  .me { align-self: flex-end; background: var(--accent); color: #fff; }
+  .say { align-self: flex-start; max-width: 90%; background: var(--head2); border: 1px solid var(--line); border-radius: 18px 18px 18px 6px; }
+  .say code { background: var(--deep); border-radius: 4px; padding: 0 4px; font: 13px 'Geist Mono', Consolas, monospace; }
+  .tool { align-self: stretch; border: 1px solid var(--line); border-radius: 12px; background: var(--card2); color: var(--soft2); font-size: 12.5px; padding: 0; text-align: left; width: 100%; }
+  .tool .r { padding: 9px 12px; display: flex; align-items: center; gap: 8px; }
+  .tool .r svg { transition: transform .2s var(--ease); flex-shrink: 0; }
+  .tool.open > .r svg { transform: rotate(90deg); }
+  .tool.group > .r { border: 0; background: transparent; color: inherit; width: 100%; font: inherit; text-align: left; }
+  .tool.group .sub { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px 22px; }
+  .tool .t { flex-grow: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .tool pre { margin: 0; padding: 0 12px 10px 34px; white-space: pre-wrap; word-break: break-word; font: 11.5px/1.5 'Geist Mono', Consolas, monospace; color: #b9a4c4; max-height: 50vh; overflow-y: auto; }
+  .ask { align-self: stretch; border: 1.5px solid var(--accent); border-radius: 18px; background: var(--head2); padding: 14px; display: flex; flex-direction: column; gap: 8px; box-shadow: 0 0 28px rgb(var(--accent-rgb) / .18); }
+  .ask .k { font-size: 11.5px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: var(--accent-text); }
+  .ask .q { font-size: 15px; font-weight: 600; white-space: pre-wrap; }
+  .ask code { background: var(--deep); border-radius: 8px; padding: 8px 10px; font-size: 13px; color: var(--ink2); white-space: pre-wrap; word-break: break-word; display: block; }
+  .choice { text-align: left; min-height: 46px; border: 1px solid var(--line); border-radius: 12px; background: var(--card2); color: var(--ink); padding: 10px 12px; font-size: 14.5px; display: flex; gap: 8px; align-items: center; width: 100%; transition: border-color .2s, transform .15s; }
+  .choice:active { transform: scale(.98); }
+  .choice.on { border-color: var(--accent); }
+  .choice b { color: var(--accent-text); }
+  .choice > span { min-width: 0; overflow-wrap: anywhere; }
+  .choice small { display: block; color: var(--mute); font-size: 12.5px; margin-top: 2px; }
+  .answered { align-self: center; font-size: 12.5px; color: var(--soft); display: flex; align-items: center; gap: 6px; }
+  .working { display: flex; align-items: center; gap: 6px; color: var(--soft); font-size: 13.5px; padding: 2px 4px; }
+  .working i { width: 6px; height: 6px; border-radius: 50%; background: var(--accent); animation: bob 1.1s ease-in-out infinite; }
+  .working i:nth-child(2) { animation-delay: .15s; opacity: .6; } .working i:nth-child(3) { animation-delay: .3s; opacity: .3; }
+  .working span { margin-left: 4px; }
+  #rawText { margin: 0; background: var(--deep); border: 1px solid var(--line); border-radius: 14px; padding: 12px; font-size: 12px; line-height: 1.5; color: var(--ink2); white-space: pre-wrap; word-break: break-word; }
+  .foot { padding: 10px 12px 16px; display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+  .pill { flex-grow: 1; display: flex; align-items: center; gap: 6px; border: 1px solid var(--line); border-radius: 26px; background: rgb(var(--glass) / .92); padding: 4px 4px 4px 6px; max-width: 720px; margin: 0 auto; transition: border-color .2s; }
+  .pill:focus-within { border-color: var(--line2); }
+  .pill label { flex-grow: 1; display: flex; }
+  .pill input { width: 100%; height: 40px; border: 0; background: transparent; color: var(--ink); font-size: 16px; outline: none; }
+  .mic { width: 40px; height: 40px; border: 0; border-radius: 50%; background: transparent; color: var(--soft2); display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; }
+  .mic.on { color: #fff; background: rgb(var(--accent-rgb) / .35); animation: pulse 1s ease-in-out infinite; }
+  .send { width: 40px; height: 40px; border: 0; border-radius: 50%; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; transition: transform .15s; }
+  .send:active { transform: scale(.9); }
+
+  /* Canvas: the page's own copy, moved with transforms only. */
+  #cv { flex-grow: 1; position: relative; overflow: hidden; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+    background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px); background-size: 24px 24px; }
+  #world { position: absolute; left: 0; top: 0; width: 0; height: 0; transform-origin: 0 0; will-change: transform; }
+  #world.ease { transition: transform .38s var(--ease); }
+  #links { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+  #links path { stroke: #b07ac8; fill: none; stroke-linecap: round; opacity: .85; }
+  .c { position: absolute; left: 0; top: 0; padding: 0; text-align: left; border-radius: 12px; border: 1px solid var(--line); background: var(--card); color: var(--ink); overflow: hidden;
+    display: flex; flex-direction: column; touch-action: none; transition: transform .32s var(--ease), scale .3s var(--spring), border-color .2s, box-shadow .25s; will-change: transform; }
+  .c.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent), 0 0 22px rgb(var(--accent-rgb) / .4); }
+  /* Own (owner request 2026-11-27, BUGS #373): the chosen card resized from its edges and corners. */
+  .rh { position: absolute; z-index: 5; touch-action: none; --s: calc(30px * var(--hz, 1)); --t: calc(16px * var(--hz, 1)); --b: calc(3px * var(--hz, 1)); }
+  .rh[data-e=tl], .rh[data-e=tr], .rh[data-e=bl], .rh[data-e=br] { width: var(--s); height: var(--s); border: 0 solid var(--accent); }
+  .rh[data-e=tl] { left: 0; top: 0; border-top-width: var(--b); border-left-width: var(--b); border-top-left-radius: 12px; }
+  .rh[data-e=tr] { right: 0; top: 0; border-top-width: var(--b); border-right-width: var(--b); border-top-right-radius: 12px; }
+  .rh[data-e=bl] { left: 0; bottom: 0; border-bottom-width: var(--b); border-left-width: var(--b); border-bottom-left-radius: 12px; }
+  .rh[data-e=br] { right: 0; bottom: 0; border-bottom-width: var(--b); border-right-width: var(--b); border-bottom-right-radius: 12px; }
+  .rh[data-e=t], .rh[data-e=b] { left: var(--s); right: var(--s); height: var(--t); }
+  .rh[data-e=t] { top: 0; } .rh[data-e=b] { bottom: 0; }
+  .rh[data-e=l], .rh[data-e=r] { top: var(--s); bottom: var(--s); width: var(--t); }
+  .rh[data-e=l] { left: 0; } .rh[data-e=r] { right: 0; }
+  .c.from { border: 2px dashed var(--accent); }
+  .c.drag { transition: scale .18s var(--ease), box-shadow .18s; scale: 1.04; box-shadow: 0 16px 36px rgba(0,0,0,.55), 0 0 0 1px var(--accent); z-index: 99999 !important; }
+  .c .ch { height: 26px; padding: 0 9px; background: var(--head); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; flex-shrink: 0; }
+  .c .ch span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c .tb { padding: 7px 9px; font-size: 10px; line-height: 1.5; color: var(--soft2); display: flex; flex-direction: column; min-width: 0; }
+  .c .tb span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c .tb span + span { color: var(--ink); }
+  .c .nb { padding: 7px 9px; font-size: 11px; line-height: 1.45; color: var(--ink2); overflow-y: auto; flex-grow: 1; min-height: 0; white-space: pre-wrap; word-break: break-word; }
+  .c .lb { padding: 6px 9px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; flex-grow: 1; min-height: 0; }
+  /* Own (owner report 2026-11-27, BUGS #343): a card's text scrolls only by the page (the chosen card, a vertical drag):
+     left to the browser, a drag over it zoomed in was taken as the text's own scroll and cancelled the canvas' pan. */
+  .c .nb, .c .lb, .c .tc { touch-action: none; overscroll-behavior: contain; }
+  /* Own (owner request 2026-11-27, BUGS #379): a terminal's card shows its conversation, simplified, scrolled when chosen. */
+  .c .tc { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; flex-grow: 1; min-height: 0; font-size: 10.5px; line-height: 1.4; }
+  .c .tc > span { flex-shrink: 0; white-space: pre-wrap; word-break: break-word; }
+  .c .tc .m { align-self: flex-end; max-width: 85%; background: #5a1a3a; color: #fff; border-radius: 9px 9px 2px 9px; padding: 3px 7px; }
+  .c .tc .s { color: var(--ink2); }
+  .c .tc .t { color: #9d86ab; font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .c .tc .q { color: #f0b44c; font-weight: 600; }
+  .c .tc .w { color: #b07ac8; font-style: italic; }
+  /* Own (owner request 2026-11-27, BUGS #380): the canvas's drawings over the cards, as on the PC; the pen while drawing. */
+  #draws { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 99995; }
+  #draws * { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+  #drawBar { left: 50%; transform: translateX(-50%); bottom: 16px; display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: 26px; border: 1px solid var(--line); background: rgb(var(--glass2) / .96); box-shadow: 0 8px 30px rgba(0,0,0,.45); }
+  #drawBar .dot { width: 30px; height: 30px; border-radius: 15px; border: 2px solid transparent; padding: 0; }
+  #drawBar .dot.on { border-color: #fff; box-shadow: 0 0 0 2px var(--accent); }
+  #drawBar .tx { height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--line); background: var(--head); color: var(--ink); font-size: 12.5px; font-weight: 600; }
+  #drawBar .tx.go { background: var(--accent); border-color: var(--accent); color: #fff; }
+  #zoomer button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  /* Own (owner request 2026-11-27, BUGS #378): a portal as it is now on the PC. */
+  .pshot { position: relative; border-radius: 14px; overflow: hidden; border: 1px solid var(--line); background: #0c0410; min-height: 220px; }
+  .pshot img { width: 100%; display: block; }
+  #portalNote { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 22px; color: var(--soft); font-size: 13px; line-height: 1.45; }
+  #portalNote:empty { display: none; }
+  .prow { display: flex; gap: 8px; }
+  .prow button { flex: 1; height: 44px; border-radius: 14px; border: 1px solid var(--line); background: var(--head); color: var(--ink); font-size: 13.5px; font-weight: 600; }
+  .c .li { display: flex; align-items: flex-start; gap: 6px; font-size: 11px; line-height: 1.35; color: var(--ink2); flex-shrink: 0; }
+  .c .li i { margin-top: 1px; }
+  .c .li i { width: 11px; height: 11px; border-radius: 3px; border: 1.5px solid var(--line2); flex-shrink: 0; }
+  .c .li.done { color: var(--mute2); } .c .li.done i { border-color: #4fd08a; background: #4fd08a; }
+  .c .li span { white-space: normal; overflow-wrap: anywhere; }
+  .c .ob { flex-grow: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; font-size: 11px; color: var(--mute); padding: 6px 9px; gap: 4px; overflow: hidden; text-align: center; }
+  .c .ob small { font-size: 9.5px; color: var(--mute2); white-space: pre-line; overflow: hidden; max-height: 100%; }
+  .float { position: absolute; z-index: 5; }
+  #cvSpaces { left: 12px; right: 64px; top: 8px; }
+  #linkBar { left: 14px; right: 14px; bottom: 90px; border-radius: 14px; background: rgb(var(--sel) / .94); border: 1px solid var(--accent); padding: 10px 12px; font-size: 13.5px; display: flex; align-items: center; gap: 8px; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+  #linkBar span { flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  #linkBar button { height: 32px; padding: 0 12px; border: 1px solid var(--accent-text); border-radius: 16px; background: transparent; color: #fff; font-size: 12.5px; flex-shrink: 0; }
+  #linkBar button.go { background: var(--accent); border-color: var(--accent); font-weight: 600; }
+  #links path.on { stroke: var(--accent); opacity: 1; }
+  #connecting { left: 14px; right: 14px; top: 8px; border-radius: 14px; background: rgb(var(--sel) / .92); border: 1px solid var(--accent); padding: 10px 12px; font-size: 13.5px; display: flex; align-items: center; gap: 10px; box-shadow: 0 8px 30px rgba(0,0,0,.4); }
+  #connecting span { flex-grow: 1; }
+  #connecting button { height: 30px; padding: 0 10px; border: 1px solid var(--accent-text); border-radius: 15px; background: transparent; color: #fff; font-size: 12.5px; }
+  #zoomer { right: 12px; top: 56px; display: flex; flex-direction: column; gap: 8px; }
+  #zoomer button { width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 20px; background: rgb(var(--glass) / .92); color: var(--ink); font-size: 20px; display: flex; align-items: center; justify-content: center; padding: 0; }
+  #actions { left: 12px; right: 12px; bottom: 12px; border-radius: 20px; border: 1px solid var(--line); background: rgb(var(--glass2) / .96); padding: 8px; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 6px; max-width: 560px; margin: 0 auto;
+    box-shadow: 0 -6px 30px rgba(0,0,0,.35); }
+  #actions button { height: 54px; border: 0; border-radius: 14px; background: var(--head); color: var(--ink); font-size: 12px; font-weight: 600; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px; padding: 0; transition: background .2s, transform .12s; }
+  #actions button:active { transform: scale(.94); }
+  #actions button:disabled { opacity: .35; }
+  #actions .del { background: #3a1222; color: var(--accent-text); }
+  #actions .del.sure { background: var(--accent); color: #fff; }
+  #fab { right: 16px; bottom: 16px; width: 60px; height: 60px; border: 0; border-radius: 30px; background: var(--accent); color: #fff; display: flex; align-items: center; justify-content: center; padding: 0;
+    box-shadow: 0 12px 30px rgb(var(--accent-rgb) / .5); transition: transform .2s var(--spring); }
+  #fab:active { transform: scale(.9) rotate(90deg); }
+
+  #attached { padding: 0 14px; display: flex; gap: 8px; overflow-x: auto; flex-shrink: 0; }
+  #attached:empty { display: none; }
+  .att { height: 32px; padding: 0 6px 0 12px; border-radius: 16px; border: 1px solid var(--line2); background: rgb(var(--glass) / .92); color: var(--ink); font-size: 12.5px; display: flex; align-items: center; gap: 6px; white-space: nowrap; flex-shrink: 0; max-width: 220px; }
+  .att span { overflow: hidden; text-overflow: ellipsis; }
+  .att.busy span { color: #f6c768; }
+  .att button { width: 22px; height: 22px; border: 0; border-radius: 11px; background: #3a1f45; color: var(--ink); padding: 0; font-size: 14px; line-height: 1; flex-shrink: 0; }
+  .ghead { text-align: left; height: 40px; border: 0; background: transparent; color: var(--soft); padding: 0 4px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; width: 100%; }
+  .ghead .n { flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ghead svg { transition: transform .25s var(--ease); flex-shrink: 0; }
+  .ghead.open svg.chev { transform: rotate(90deg); }
+  .ghead .more { width: 34px; height: 34px; border: 1px solid var(--line); border-radius: 17px; background: rgb(var(--glass) / .85); color: var(--ink); display: flex; align-items: center; justify-content: center; padding: 0; font-size: 16px; }
+  .newgroup { height: 44px; border: 1px dashed var(--line2); border-radius: 14px; background: transparent; color: var(--soft); font-size: 14px; width: 100%; }
+  .agent { width: 16px; height: 16px; flex-shrink: 0; }
+
+  /* Nota, Checklist, a card of any kind. */
+  .paper { flex-grow: 1; border: 1px solid var(--line); border-radius: 16px; background: var(--card); overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
+  .paper .ph { height: 34px; padding: 0 12px; background: var(--head); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--soft); flex-shrink: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .paper label { flex-grow: 1; display: flex; }
+  #noteText { width: 100%; box-sizing: border-box; border: 0; background: transparent; color: var(--ink); padding: 14px; font-size: 16px; line-height: 1.6; resize: none; outline: none; }
+  #cardText { margin: 0; padding: 14px; font-size: 15px; line-height: 1.6; color: var(--ink2); white-space: pre-wrap; word-break: break-word; overflow-y: auto; flex-grow: 1; }
+  .hint { font-size: 12.5px; color: var(--mute); text-align: center; flex-shrink: 0; }
+  .item { text-align: left; min-height: 52px; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); padding: 10px 14px; display: flex; align-items: center; gap: 12px; font-size: 15px; width: 100%; }
+  .item .box { width: 22px; height: 22px; border-radius: 7px; border: 2px solid var(--line2); flex-shrink: 0; display: flex; align-items: center; justify-content: center; transition: background .2s, border-color .2s, transform .25s var(--spring); }
+  .item .box svg { opacity: 0; transform: scale(.4); transition: opacity .2s, transform .3s var(--spring); }
+  .item.done { color: var(--mute2); } .item.done .t { text-decoration: line-through; }
+  .item.done .box { border-color: #4fd08a; background: #4fd08a; } .item.done .box svg { opacity: 1; transform: none; }
+  .item:active .box { transform: scale(.85); }
+  .adder { display: flex; gap: 8px; margin-top: 4px; }
+  .adder label { flex-grow: 1; display: flex; }
+  .adder input { width: 100%; height: 48px; border: 1px dashed var(--line2); border-radius: 14px; background: transparent; color: var(--ink); padding: 0 14px; font-size: 16px; outline: none; }
+  .adder input:focus { border-color: var(--accent); }
+  .adder button { width: 48px; height: 48px; border: 0; border-radius: 14px; background: var(--accent); color: #fff; font-size: 22px; flex-shrink: 0; padding: 0; }
+
+  /* Lead. */
+  .intro { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 18px; background: rgb(var(--glass) / .85); padding: 12px; }
+  .intro .av { width: 44px; height: 44px; border-radius: 14px; background: linear-gradient(145deg, #ff4f86, #8b2fd6); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .intro span { font-size: 13.5px; line-height: 1.45; color: var(--ink2); }
+  .intro { position: relative; padding-right: 40px; }
+  .intro .x { position: absolute; top: 8px; right: 8px; width: 28px; height: 28px; border: 0; border-radius: 14px; background: transparent; color: var(--mute); display: flex; align-items: center; justify-content: center; padding: 0; }
+  .tree { display: flex; flex-direction: column; gap: 2px; }
+  .trow { display: flex; align-items: center; gap: 8px; min-height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--ink); padding: 0 10px; text-align: left; width: 100%; font-size: 15px; }
+  .trow.ws { color: var(--soft); font-weight: 700; font-size: 13.5px; min-height: 38px; }
+  .trow .chev { width: 28px; height: 28px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; color: var(--mute); transition: transform .2s var(--ease); }
+  .trow .chev.open { transform: rotate(90deg); }
+  .trow .nm { flex-grow: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .trow small { color: var(--mute); font-size: 12px; flex-shrink: 0; }
+  .trow:active { background: rgba(255,255,255,.06); }
+  .trow .i { width: 22px; height: 22px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .marks { display: flex; flex-wrap: wrap; gap: 8px; }
+  .mchip { height: 34px; padding: 0 12px; border-radius: 17px; border: 1px solid var(--line); background: rgb(var(--glass) / .85); color: var(--ink); font-size: 13.5px; display: flex; align-items: center; gap: 6px; transition: border-color .2s, background .2s; }
+  .mchip.on { border-color: var(--accent); background: rgb(var(--sel) / .75); }
+  .mchip .dot { width: 8px; height: 8px; }
+  .round-of { display: flex; flex-direction: column; gap: 6px; }
+  .round-of .to { align-self: flex-end; font-size: 12px; color: var(--mute); }
+  .round-of .say { max-width: 92%; padding: 12px 14px; line-height: 1.5; }
+  .round-of .sent { font-size: 12px; color: #4fd08a; }
+
+  /* Ajustes. */
+  .tlabel { font-size: 12.5px; font-weight: 700; color: var(--soft); letter-spacing: .04em; text-transform: uppercase; margin: 4px 4px -6px; }
+  .sw .sw3 { display: flex; gap: 4px; flex-shrink: 0; } .sw .sw3 i { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(255,255,255,.18); }
+  .sw .chk { width: 22px; flex-shrink: 0; color: var(--accent-text); font-weight: 700; text-align: center; }
+  .pc { border: 1px solid var(--line); border-radius: 18px; background: rgb(var(--glass) / .85); padding: 14px; display: flex; align-items: center; gap: 12px; }
+  .pc .ic { width: 42px; height: 42px; border-radius: 13px; background: var(--head); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .pc .w { flex-grow: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+  .pc b { font-size: 15.5px; font-weight: 600; } .pc small { font-size: 13px; color: var(--soft); }
+  .pc button { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 17px; background: transparent; color: var(--ink); font-size: 13px; }
+  .switches { display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 18px; background: rgb(var(--glass) / .85); overflow: hidden; }
+  .sw { text-align: left; min-height: 62px; border: 0; border-bottom: 1px solid var(--head); background: transparent; color: var(--ink); padding: 10px 14px; display: flex; align-items: center; gap: 12px; width: 100%; }
+  .sw:last-child { border-bottom: 0; }
+  .sw .w { flex-grow: 1; display: flex; flex-direction: column; gap: 2px; }
+  .sw b { font-size: 15px; font-weight: 500; } .sw small { font-size: 12.5px; color: var(--soft); }
+  .track { width: 46px; height: 28px; border-radius: 14px; background: #4a3a52; position: relative; flex-shrink: 0; transition: background .25s; }
+  .track i { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; transition: transform .3s var(--spring); box-shadow: 0 1px 4px rgba(0,0,0,.3); }
+  .sw.on .track { background: var(--accent); } .sw.on .track i { transform: translateX(18px); }
+  .leave { height: 50px; border: 1px solid #5a2236; border-radius: 16px; background: transparent; color: var(--accent-text); font-size: 15px; font-weight: 600; width: 100%; }
+
+  /* The tab bar. */
+  #tabs { margin: 0 12px 12px; position: relative; border: 1px solid var(--line); border-radius: 24px; background: rgb(var(--glass2) / .94); padding: 6px; flex-shrink: 0;
+    width: calc(100% - 24px); max-width: 560px; align-self: center; box-shadow: 0 -4px 24px rgba(0,0,0,.25); }
+  #tabBtns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); position: relative; }
+  #tabBlob { position: absolute; top: 6px; left: 6px; height: 50px; border-radius: 18px; background: rgb(var(--accent-rgb) / .2); box-shadow: inset 0 0 0 1px rgba(255,107,151,.18); transform-origin: center; pointer-events: none; }
+  #tabs button { height: 50px; border: 0; border-radius: 18px; background: transparent; color: var(--mute); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3px; font-size: 11.5px; font-weight: 600; position: relative; padding: 0; transition: background .25s, color .25s; }
+  #tabs button.on { color: var(--accent-text); }
+  #tabs button.on svg { animation: hop .35s var(--spring); }
+  .badge { position: absolute; top: 4px; left: 56%; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 9px; background: var(--accent); color: #fff; font-size: 10.5px; display: flex; align-items: center; justify-content: center; }
+
+  /* Criar. */
+  #create { position: fixed; inset: 0; z-index: 20; display: flex; flex-direction: column; justify-content: flex-end; }
+  #create .shade { position: absolute; inset: 0; border: 0; background: rgba(8,2,12,.6); padding: 0; }
+  #create .sheet { position: relative; border-radius: 26px 26px 0 0; border: 1px solid var(--line); border-bottom: 0; background: var(--card2); padding: 10px 16px calc(22px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 14px;
+    max-height: 82dvh; width: 100%; max-width: 640px; margin: 0 auto; box-shadow: 0 -20px 60px rgba(0,0,0,.5); }
+  #create .handle { align-self: center; width: 40px; height: 4px; border-radius: 2px; background: var(--line2); }
+  #create h2 { margin: 0; font-size: 18px; font-weight: 700; }
+  #kinds { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; overflow-y: auto; }
+  .kind { height: 78px; border: 1px solid var(--line); border-radius: 16px; background: var(--head2); color: var(--ink); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 7px; font-size: 12px; font-weight: 500; padding: 0 2px; transition: transform .15s, border-color .2s; }
+  .kind:active { transform: scale(.93); border-color: var(--accent); }
+  .kind span { width: 30px; height: 30px; border-radius: 9px; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 13px; font-weight: 700; }
+  .kind em { font-style: normal; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+
+  #sheet { position: fixed; inset: 0; z-index: 25; display: flex; flex-direction: column; justify-content: flex-end; }
+  #sheet .shade { position: absolute; inset: 0; border: 0; background: rgba(8,2,12,.6); padding: 0; }
+  #sheet .sheet { position: relative; border-radius: 26px 26px 0 0; border: 1px solid var(--line); border-bottom: 0; background: var(--card2); padding: 10px 16px calc(22px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 10px;
+    max-height: 82dvh; width: 100%; max-width: 640px; margin: 0 auto; box-shadow: 0 -20px 60px rgba(0,0,0,.5); }
+  #sheet .handle { align-self: center; width: 40px; height: 4px; border-radius: 2px; background: var(--line2); }
+  #sheet h2 { margin: 0 0 4px; font-size: 18px; font-weight: 700; }
+  #sheetBody { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+  .opt { text-align: left; min-height: 56px; border: 1px solid var(--line); border-radius: 16px; background: var(--head2); color: var(--ink); padding: 10px 14px; display: flex; align-items: center; gap: 12px; font-size: 15px; width: 100%; transition: transform .15s, border-color .2s; }
+  .opt:active { transform: scale(.97); border-color: var(--accent); }
+  .opt .i { width: 34px; height: 34px; border-radius: 10px; background: var(--head); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .opt small { display: block; color: var(--mute); font-size: 12.5px; margin-top: 2px; }
+  .opt.danger { color: var(--accent-text); }
+  #sheetInput { width: 100%; height: 52px; border: 1px solid var(--line); border-radius: 16px; background: rgb(var(--glass) / .92); color: var(--ink); padding: 0 14px; font-size: 16px; outline: none; }
+  #sheetInput:focus { border-color: var(--accent); }
+  #toast { position: fixed; left: 50%; bottom: calc(96px + env(safe-area-inset-bottom)); z-index: 30; transform: translateX(-50%); max-width: calc(100% - 32px); padding: 10px 16px; border-radius: 14px; background: rgb(var(--glass3) / .97); border: 1px solid var(--line);
+    font-size: 13.5px; color: var(--ink); box-shadow: 0 10px 30px rgba(0,0,0,.45); pointer-events: none; text-align: center; }
+
+  @keyframes pulse { 50% { opacity: .35; } }
+  @keyframes bob { 0%, 100% { transform: none; } 40% { transform: translateY(-4px); } }
+  @keyframes float { 50% { transform: translateY(-6px); } }
+  @keyframes glow { 50% { box-shadow: 0 0 22px 2px rgb(var(--accent-rgb) / .35); } }
+  @keyframes hop { 40% { transform: translateY(-3px) scale(1.08); } }
+  @media (min-width: 700px) { #bar { padding: 20px 24px 12px; } .list { padding-left: 24px; padding-right: 24px; } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="ork" id="app">
+  <section id="s-pair" class="screen" hidden>
+    <div class="logo"><img src="/icon.png" alt="" width="70" style="display:block"></div>
+    <div style="display: flex; flex-direction: column; gap: 8px">
+      <h1>Orkestri Wire</h1>
+      <p>Seu canvas, terminais e Lead no bolso. Leia o QR uma vez: funciona em casa e fora.</p>
+    </div>
+    <div class="qrbox" id="qrbox">
+      <svg width="58" height="58" viewBox="0 0 24 24" fill="none" stroke="#e6d6ee" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="5" height="5" x="3" y="3" rx="1"></rect><rect width="5" height="5" x="16" y="3" rx="1"></rect><rect width="5" height="5" x="3" y="16" rx="1"></rect><path d="M21 16h-3a2 2 0 0 0-2 2v3"></path><path d="M21 21v.01"></path><path d="M12 7v3a2 2 0 0 1-2 2H7"></path><path d="M3 12h.01"></path><path d="M12 3h.01"></path><path d="M12 16v.01"></path><path d="M16 12h1"></path><path d="M21 12v.01"></path><path d="M12 21v-1"></path></svg>
+      <span>No PC: Configurações › Wire</span>
+    </div>
+    <label id="codeRow" hidden style="width: 100%"><span class="sr">Código de acesso</span><input id="code" autocomplete="off" autocapitalize="characters" spellcheck="false" maxlength="16" placeholder="CÓDIGO" enterkeyhint="go"></label>
+    <button class="big" data-act="scan" id="scanBtn">Ler QR code</button>
+    <button class="big ghost" data-act="typeCode" id="typeBtn">Digitar o código</button>
+    <span id="pairErr"></span>
+    <input type="file" id="qrFile" accept="image/*" capture="environment" hidden>
+  </section>
+
+  <div id="bar" hidden>
+    <button class="round" data-act="back" id="backBtn" aria-label="Voltar" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
+    <div id="titles"><span id="title" data-act="rename"></span><span id="sub"><span class="dot" id="subDot"></span><span id="subText"></span></span></div>
+    <span id="sync" hidden><i></i><span id="syncText">No PC</span></span>
+    <button id="rawBtn" data-act="raw" hidden>Tela</button>
+  </div>
+
+  <main id="stage" hidden>
+    <section id="s-terms" class="screen" hidden>
+      <div class="list scroll"><div class="wrap">
+        <div class="chips scroll" id="spaces"></div>
+        <div id="waitingBox"></div>
+        <div id="termList" style="display: flex; flex-direction: column; gap: 10px"></div>
+      </div></div>
+    </section>
+
+    <section id="s-chat" class="screen" hidden>
+      <div id="linked" class="scroll"></div>
+      <div class="list scroll" id="chatScroll"><div class="wrap" id="msgs"></div><div class="wrap" hidden id="rawWrap"><pre id="rawText" class="mono"></pre></div></div>
+      <div id="attached" class="scroll"></div>
+      <div class="foot"><div class="pill">
+        <button class="mic" data-act="clip" aria-label="Anexar"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.44 11.05-9.19 9.19a6 6 0 0 1-8.49-8.49l8.57-8.57A4 4 0 1 1 18 8.84l-8.59 8.57a2 2 0 0 1-2.83-2.83l8.49-8.48"></path></svg></button>
+        <button class="mic" data-act="mic" aria-label="Gravar áudio"><svg width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z"></path><path d="M19 10v2a7 7 0 0 1-14 0v-2"></path><line x1="12" x2="12" y1="19" y2="22"></line></svg></button>
+        <label><span class="sr">Mensagem</span><input id="chatInput" placeholder="Mensagem…" enterkeyhint="send" autocomplete="off"></label>
+        <button class="send" data-act="sendChat" aria-label="Enviar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg></button>
+      </div></div>
+    </section>
+
+    <section id="s-canvas" class="screen" hidden>
+      <div id="cv">
+        <div id="world"><svg id="links" width="1" height="1"><g id="linkG" stroke-width="2"></g></svg><svg id="draws" width="1" height="1"><g id="drawG"></g><path id="drawLive"></path></svg></div>
+        <div id="cvSpaces" class="float chips scroll"></div>
+        <div id="linkBar" class="float" hidden><span id="linkText"></span><button data-act="cancelLink">Cancelar</button><button class="go" data-act="unlinkSel">Desconectar</button></div>
+        <div id="connecting" class="float" hidden><span id="connectText"></span><button data-act="cancelConnect">Cancelar</button></div>
+        <div id="zoomer" class="float">
+          <button data-act="zoomIn" aria-label="Aproximar">+</button>
+          <button data-act="zoomOut" aria-label="Afastar">−</button>
+          <button data-act="drawMode" id="drawBtn" aria-label="Desenhar"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21.17 6.81a1 1 0 0 0-3.98-3.98L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"></path></svg></button>
+          <button data-act="fit" aria-label="Ajustar"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 3H5a2 2 0 0 0-2 2v3"></path><path d="M21 8V5a2 2 0 0 0-2-2h-3"></path><path d="M3 16v3a2 2 0 0 0 2 2h3"></path><path d="M16 21h3a2 2 0 0 0 2-2v-3"></path></svg></button>
+        </div>
+        <div id="actions" class="float" hidden>
+          <button data-act="openSel"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 3h6v6"></path><path d="M10 14 21 3"></path><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"></path></svg>Abrir</button>
+          <button data-act="connect"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 17H7A5 5 0 0 1 7 7h2"></path><path d="M15 7h2a5 5 0 1 1 0 10h-2"></path><line x1="8" x2="16" y1="12" y2="12"></line></svg>Conectar</button>
+          <button data-act="duplicate"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="14" x="8" y="8" rx="2"></rect><path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2"></path></svg>Duplicar</button>
+          <button data-act="remove" class="del" id="delBtn"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"></path><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"></path><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"></path></svg><span>Apagar</span></button>
+        </div>
+        <div id="drawBar" class="float" hidden>
+          <button class="dot on" data-act="drawColor" data-c="#FF2D55" style="background:#FF2D55" aria-label="Rosa"></button>
+          <button class="dot" data-act="drawColor" data-c="#FFFFFF" style="background:#FFFFFF" aria-label="Branco"></button>
+          <button class="dot" data-act="drawColor" data-c="#FFCC00" style="background:#FFCC00" aria-label="Amarelo"></button>
+          <button class="dot" data-act="drawColor" data-c="#34C759" style="background:#34C759" aria-label="Verde"></button>
+          <button class="dot" data-act="drawColor" data-c="#007AFF" style="background:#007AFF" aria-label="Azul"></button>
+          <button class="tx" data-act="drawUndo">Desfazer</button>
+          <button class="tx go" data-act="drawMode">Pronto</button>
+        </div>
+        <button id="fab" class="float" data-act="openCreate" aria-label="Criar"><svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"></path><path d="M12 5v14"></path></svg></button>
+      </div>
+    </section>
+
+    <section id="s-note" class="screen" hidden>
+      <div class="list" style="padding-bottom: 16px"><div class="wrap" style="flex-grow: 1">
+        <div class="paper"><span class="ph" id="noteLinks"></span>
+          <label><span class="sr">Texto da nota</span><textarea id="noteText"></textarea></label></div>
+        <span class="hint">Você edita aqui na hora; o PC recebe em seguida.</span>
+      </div></div>
+    </section>
+
+    <section id="s-list" class="screen" hidden>
+      <div class="list scroll" style="gap: 8px"><div class="wrap" style="gap: 8px">
+        <span style="font-size: 13px; color: var(--soft)" id="listLinks"></span>
+        <div id="items" style="display: flex; flex-direction: column; gap: 8px"></div>
+        <div class="adder">
+          <label><span class="sr">Novo item</span><input id="itemInput" placeholder="Adicionar um objetivo…" enterkeyhint="done" autocomplete="off"></label>
+          <button data-act="addItem" aria-label="Adicionar">+</button>
+        </div>
+      </div></div>
+    </section>
+
+    <section id="s-card" class="screen" hidden>
+      <div class="list" style="padding-bottom: 16px"><div class="wrap" style="flex-grow: 1">
+        <div class="paper"><span class="ph" id="cardHead"></span><pre id="cardText"></pre></div>
+        <div id="portalBox" hidden style="display: flex; flex-direction: column; gap: 10px">
+          <div class="pshot"><img id="portalImg" alt="A página do portal no PC"><span id="portalNote">Carregando a página do PC…</span></div>
+          <div class="prow"><button data-act="portalReload">Recarregar no PC</button><button data-act="portalOpen">Abrir aqui</button></div>
+        </div>
+        <span class="hint" id="cardHint">Este card se mexe no canvas; o conteúdo dele você vê aqui.</span>
+      </div></div>
+    </section>
+
+    <section id="s-lead" class="screen" hidden>
+      <div class="list scroll" id="leadScroll" style="gap: 12px"><div class="wrap" style="gap: 12px">
+        <div class="intro" id="leadIntro"><span class="av"><img src="/icon.png" alt="" width="34" style="display:block"></span>
+          <span>Converse comigo. Marque um terminal para eu olhar de perto. Só envio algo quando você pedir. Digite @ para escolher terminais e o que está ligado a eles.</span>
+          <button class="x" data-act="closeIntro" aria-label="Fechar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button></div>
+        <div class="marks" id="marks"></div>
+        <div id="rounds" style="display: flex; flex-direction: column; gap: 12px"></div>
+      </div></div>
+      <div class="foot" style="padding-bottom: 12px"><div class="pill" style="padding-left: 14px">
+        <label><span class="sr">Mensagem para o Lead</span><input id="leadInput" placeholder="Fale com o Lead…" enterkeyhint="send" autocomplete="off"></label>
+        <button class="send" data-act="sendLead" aria-label="Enviar"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 7-7 7 7"></path><path d="M12 19V5"></path></svg></button>
+      </div></div>
+    </section>
+
+    <section id="s-settings" class="screen" hidden>
+      <div class="list scroll" style="gap: 14px"><div class="wrap" style="gap: 14px">
+        <div class="pc"><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#4fd08a" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" id="pcIcon"><rect width="20" height="14" x="2" y="3" rx="2"></rect><line x1="8" x2="16" y1="21" y2="21"></line><line x1="12" x2="12" y1="17" y2="21"></line></svg></span>
+          <span class="w"><b>Meu PC</b><small id="pcState">…</small></span><button data-act="leave">Trocar</button></div>
+        <div class="switches" id="switches"></div>
+        <div class="tlabel">Tema</div>
+        <div class="switches" id="themes"></div>
+        <div class="pc" id="getApp" hidden><span class="ic"><svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="#ff8fb1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="14" height="20" x="5" y="2" rx="2"></rect><path d="M12 18h.01"></path></svg></span>
+          <span class="w"><b>App para Android</b><small>Avisa com o app fechado e responde pela notificação</small></span><a href="https://github.com/MatheusSMA/orkestri-releases/releases/latest/download/OrkestriWire.apk"><button>Baixar</button></a></div>
+        <button class="leave" data-act="leave">Desconectar deste PC</button>
+      </div></div>
+    </section>
+  </main>
+
+  <nav id="tabs" hidden><span id="tabBlob"></span><div id="tabBtns"></div></nav>
+</div>
+
+<div id="create" hidden>
+  <button class="shade" data-act="closeCreate" aria-label="Fechar"></button>
+  <div class="sheet">
+    <span class="handle"></span>
+    <h2>Criar no canvas</h2>
+    <div id="kinds" class="scroll"></div>
+    <span class="hint" style="text-align: left">Aparece aqui na hora; o PC cria em seguida, no mesmo lugar.</span>
+  </div>
+</div>
+<div id="sheet" hidden>
+  <button class="shade" data-act="closeSheet" aria-label="Fechar"></button>
+  <div class="sheet"><span class="handle"></span><h2 id="sheetTitle"></h2><div id="sheetBody" class="scroll"></div></div>
+</div>
+<input type="file" id="photoIn" accept="image/*" capture="environment" hidden>
+<input type="file" id="galleryIn" accept="image/*" multiple hidden>
+<input type="file" id="fileIn" multiple hidden>
+<input type="file" id="audioIn" accept="audio/*" capture hidden>
+<div id="toast" hidden></div>
+
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const calm = matchMedia("(prefers-reduced-motion: reduce)");
+const ACCENT = "#e23d6f";
+/// The canvas in phone px: a desktop px is this much of one (a terminal of 800 is 240 wide), the zoom on top.
+const U = 0.3;
+
+// parse-start
+// Own (BUGS #317): a terminal's screen as a conversation. Claude Code and Codex mark each step with a bullet ("●", "•"):
+// a tool's (Bash(...), Read(...), "Ran ...") is folded with its result lines ("⎿", "└"); anything else is what the agent
+// says. "> " / "› " lines are what was asked. Frames, spinners and status lines are left out.
+// Codex' footer ("gpt-5 medium · C:\work · title") is a status line too (BUGS #345).
+const NOISE = /^\s{0,2}(gpt|o\d|codex|claude|gemini)[\w.\-]* (minimal|low|medium|high|xhigh)\b.*·|\bf\d+ to view|press up to edit|queued messages?|esc to interrupt|\? for shortcuts|bypass permissions|auto-accept|shift\+tab|ctrl\+\w to |context left|tokens? (used|left)|^\s*\d+% /i;
+const TOOL = /^(Bash|Read|Edit|Update|Write|MultiEdit|Search|Grep|Glob|Fetch|WebFetch|WebSearch|Task|Agent|TodoWrite|NotebookEdit|Skill|Ran|Running|Explored|Edited|Added|Deleted|Listed|Called|List|Read|Search|mcp__\w+|[A-Z][A-Za-z_]+\()/;
+function blocks(lines) {
+  const out = [];
+  let cur = null, boxed = false;
+  for (const rawLine of lines) {
+    // A framed box (the welcome, the input field) is not the conversation.
+    if (/^\s*[╭┌]/.test(rawLine)) { boxed = true; continue; }
+    if (/^\s*[╰└]─/.test(rawLine)) { boxed = false; continue; }
+    if (boxed) continue;
+    const l = rawLine.replace(/\s+$/, "");
+    if (NOISE.test(l)) {
+      // The input field's own line (Codex' "› Ask something" above its status line) is not a message.
+      if (cur && cur.kind === "user" && cur.body.length === 1 && out[out.length - 1] === cur && /context left|\? for shortcuts/i.test(l)) out.pop();
+      cur = null;
+      continue;
+    }
+    // Codex' "─ Worked for 1m 05s ─────" between turns is a rule with words.
+    if (/^\s*─+ .+ ─+\s*$/.test(l)) { cur = null; continue; }
+    // A blank line ends what was asked (BUGS #345: Codex' answer under it is not part of the question).
+    if (/^[\s─━═▔▁▏▕]*$/.test(l)) { if (!l.trim() && cur && cur.kind === "user") cur = null; else if (!l.trim() && cur) cur.body.push(""); continue; }
+    const bullet = l.match(/^\s*[●⏺•◦]\s+(.*)$/);
+    // What was asked starts at the edge; an indented "> " is a quote inside the agent's answer (BUGS #345).
+    const asked = l.match(/^[>›❯]\s?(.*)$/);
+    const result = l.match(/^\s*[⎿└]\s?(.*)$/);
+    // A spinner line ("✻ Thinking… (3s)", "· Pondering…"): the "pensando" shows it.
+    if (!bullet && /^\s*[✻✶✳✢✽·*∗⋆]\s*\S.*…/.test(l)) { cur = null; continue; }
+    if (bullet) {
+      cur = TOOL.test(bullet[1]) ? { kind: "tool", title: bullet[1], body: [] } : { kind: "say", body: [bullet[1]] };
+      out.push(cur);
+    } else if (asked) {
+      cur = { kind: "user", body: [asked[1]] };
+      out.push(cur);
+    } else if (result) {
+      if (cur && cur.kind === "tool") cur.body.push(result[1].replace(/^ {1,2}/, ""));
+      else { cur = { kind: "tool", title: result[1], body: [] }; out.push(cur); }
+    } else if (cur) {
+      cur.body.push(cur.kind === "say" || cur.kind === "user" ? l.replace(/^\s{1,4}/, "") : l.replace(/^\s{1,6}/, ""));
+    } else {
+      cur = { kind: "say", body: [l.trim()] };
+      out.push(cur);
+    }
+  }
+  for (const b of out) { while (b.body.length && !b.body[b.body.length - 1].trim()) b.body.pop(); }
+  return out.filter((b) => b.kind === "tool" || b.body.join("").trim());
+}
+// parse-end
+
+/// A said text: `code` and **bold**; ``` blocks as code.
+function said(text) {
+  return text.split(/```[\w-]*\n?/).map((part, i) => i % 2 ? `<code style="display:block;white-space:pre-wrap">${esc(part.replace(/\n$/, ""))}</code>`
+    : esc(part).replace(/`([^`]+)`/g, "<code>$1</code>").replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")).join("");
+}
+
+/// The last two lines of a screen worth showing on a card: no frames, rules, spinners or status lines.
+function lastTwo(tail) {
+  const keep = (tail || []).map((l) => l.replace(/^[\s│┃]+|[\s│┃]+$/g, "")).filter((l) => l && !NOISE.test(l) && !/^[─━═╭╮╰╯┌┐└┘\s-]*$/.test(l) && !/^[✻✶✳✢✽·*∗⋆]\s*\S.*…/.test(l) && !/^[>›❯]\s*$/.test(l));
+  const two = keep.slice(-2);
+  while (two.length < 2) two.unshift("");
+  return two;
+}
+
+// ---- State ----------------------------------------------------------------------------------------------------------
+const flags = (() => { try { return Object.assign({ asks: true, done: true, vibrate: true, rope: true }, JSON.parse(localStorage.getItem("wireFlags") || "{}")); } catch (e) { return { asks: true, done: true, vibrate: true, rope: true }; } })();
+const S = {
+  screen: "pair", stack: [], wsList: [], kinds: [], version: "", ws: null, terms: [], term: null, scr: null, raw: false,
+  sent: {}, answered: {}, marks: new Set(), rounds: [], ms: null, online: true,
+  base: null, etag: "", pending: [], inflight: [], view: { cards: [], links: [] }, seq: 0,
+  zoom: 1, panX: 0, panY: 0, fitted: null, selected: null, bar: false, connectFrom: null, open: null,
+  presets: [], groups: [], attach: {}, mentions: {}, link: null,
+  draw: false, pen: "#FF2D55", drawn: [],
+};
+const away = !/^(\d+\.){3}\d+$|^localhost$|^\[/.test(location.hostname);
+
+function anim(el, frames, o) { return !el || calm.matches || !el.animate ? null : el.animate(frames, Object.assign({ duration: 260, easing: "cubic-bezier(.2,.8,.2,1)" }, o)); }
+// Own (owner request 2026-11-27, BUGS #339): inside the Android app (`window.OrkestriApp`) the app vibrates, records,
+// reads the QR code and warns while closed; a phone browser keeps the web ways.
+const app = window.OrkestriApp || null;
+// Own (owner request 2026-11-27, BUGS #344): a touch felt by name; the Android app plays the phone's own tuned effects
+// (Haptics.java), a browser a pulse pattern. A number is the older way: a short tick, a click, a heavy one.
+const FEEL = { tick: 10, click: 18, heavy: 32, drop: 22, connect: [16, 50, 34], snap: [22, 40, 14], success: [18, 60, 26], error: [45, 70, 45],
+  delete: [30, 40, 60], rise: 40, send: 20, alert: [40, 60, 40, 60, 70], lift: 30 };
+function buzz(p) {
+  if (!flags.vibrate) return;
+  const name = typeof p === "string" ? p : typeof p === "number" ? (p <= 8 ? "tick" : p <= 14 ? "click" : "heavy") : null;
+  if (app && name && app.haptic) { app.haptic(name); return; }
+  const pat = name ? FEEL[name] || 18 : p;
+  if (app) { app.vibrate(JSON.stringify(pat)); return; }
+  if (navigator.vibrate) { try { navigator.vibrate(pat); } catch (e) {} }
+}
+function uuid() {
+  const b = crypto.getRandomValues(new Uint8Array(16));
+  b[6] = (b[6] & 15) | 64; b[8] = (b[8] & 63) | 128;
+  const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
+}
+let toastTimer = 0;
+function toast(text) {
+  const t = $("#toast");
+  t.textContent = text; t.hidden = false;
+  anim(t, [{ opacity: 0, transform: "translate(-50%, 12px)" }, { opacity: 1, transform: "translate(-50%, 0)" }], { duration: 220 });
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { const a = anim(t, [{ opacity: 1 }, { opacity: 0 }], { duration: 200 }); a ? (a.onfinish = () => (t.hidden = true)) : (t.hidden = true); }, 2600);
+}
+/// A list kept in place: an item is redrawn only when its HTML changed, so taps, scroll and animations survive the polls.
+function keyed(box, items, key, html, fresh) {
+  const old = new Map([...box.children].map((el) => [el.dataset.k, el]));
+  let prev = null;
+  const made = [];
+  for (const it of items) {
+    const k = key(it), h = html(it);
+    let el = old.get(k);
+    old.delete(k);
+    if (!el || el._h !== h) {
+      const t = document.createElement("template");
+      t.innerHTML = h.trim();
+      const n = t.content.firstElementChild;
+      n.dataset.k = k; n._h = h;
+      if (el) el.replaceWith(n);
+      made.push([n, el || null]);
+      el = n;
+    }
+    if (el.parentNode !== box || el.previousElementSibling !== prev) box.insertBefore(el, prev ? prev.nextSibling : box.firstChild);
+    prev = el;
+  }
+  old.forEach((el) => el.remove());
+  // Animated once in the page (an element not in it yet does not animate).
+  if (fresh) made.forEach(([n, was]) => fresh(n, was));
+}
+
+async function api(path, body) {
+  const r = await fetch(path, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (r.status === 401) { toPair(); throw new Error("code"); }
+  if (r.status === 409) { toPair(); $("#pairErr").textContent = FULL; throw new Error("code"); }
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+// ---- Looks ----------------------------------------------------------------------------------------------------------
+const TINT = { terminal: "#e6874f", stickyNote: "#f0b44c", checklist: "#4fd08a", portal: "#2ab3c0", tasks: "#8e6cef", calendar: "#ff6b97", textBlock: "#cdb9d8", board: "#ff9f43",
+  file: "#7aa7ff", fileTree: "#7aa7ff", album: "#2ab3c0", imageFlow: "#2ab3c0", notebookCell: "#8e6cef", git: "#8e6cef", diff: "#8e6cef", apiClient: "#8e6cef", design: "#ff6b97", bot: "#2ab3c0", device: "#7aa7ff" };
+const MARK = { terminal: ">_", stickyNote: "N", checklist: "✓", tasks: "T", calendar: "31", portal: "www", textBlock: "Aa", board: "✎", fileTree: "P", notebookCell: "Nb",
+  git: "G", apiClient: "API", imageFlow: "Im", design: "D", bot: "B", device: "Ce" };
+const NAMES = { terminal: "Terminal", stickyNote: "Nota", checklist: "Checklist", tasks: "Tarefas", calendar: "Calendário", portal: "Portal", textBlock: "Texto", board: "Desenho",
+  file: "Arquivo", fileTree: "Pasta", album: "Álbum", imageFlow: "Imagens", notebookCell: "Notebook", git: "Git", diff: "Diff", apiClient: "API", design: "Design", bot: "Bot", device: "Celular",
+  band: "Faixa", noteStack: "Pilha", appWindow: "Janela", serviceBlock: "Bloco" };
+const kindName = (k) => (S.kinds.find((x) => x.kind === k) || {}).name || NAMES[k] || k;
+const titleOf = (c) => (c && c.title) || kindName(c && c.kind);
+// The state chips: [fill, ink], dots.
+const CHIP = { ask: [ACCENT, "#ffffff"], working: ["#5a4313", "#f6c768"], ready: ["#173d2a", "#6fe0a2"], fresh: ["#1d2f3d", "#8fd0ff"], idle: ["#33283a", "#b7a2c2"], stopped: ["#33283a", "#b7a2c2"] };
+const DOT = { ask: ACCENT, working: "#f0b44c", ready: "#4fd08a", fresh: "#8fd0ff", idle: "#6b5a73", stopped: "#6b5a73" };
+const stateWord = (t) => (t.state === "ask" ? "pergunta" : t.label || t.state);
+const ICON = {
+  term: (c) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 11 2-2-2-2"></path><path d="M11 13h4"></path><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg>`,
+  chev: (c) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>`,
+  check: (c, s = 14, w = 2.4) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>`,
+  ask: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><path d="M12 17h.01"></path></svg>`,
+  terms: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 11 2-2-2-2"></path><path d="M11 13h4"></path><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg>`,
+  canvas: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></svg>`,
+  lead: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M11.562 3.266a.5.5 0 0 1 .876 0L15.39 8.87a1 1 0 0 0 1.516.294L21.183 5.5a.5.5 0 0 1 .798.519l-2.834 10.246a1 1 0 0 1-.956.734H5.81a1 1 0 0 1-.957-.734L2.02 6.02a.5.5 0 0 1 .798-.519l4.276 3.664a1 1 0 0 0 1.516-.294z"></path><path d="M5 21h14"></path></svg>`,
+  settings: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="21" x2="14" y1="4" y2="4"></line><line x1="10" x2="3" y1="4" y2="4"></line><line x1="21" x2="12" y1="12" y2="12"></line><line x1="8" x2="3" y1="12" y2="12"></line><line x1="21" x2="16" y1="20" y2="20"></line><line x1="12" x2="3" y1="20" y2="20"></line><line x1="14" x2="14" y1="2" y2="6"></line><line x1="8" x2="8" y1="10" y2="14"></line><line x1="16" x2="16" y1="18" y2="22"></line></svg>`,
+};
+
+/// Own (owner request 2026-11-27, BUGS #336): who runs in a terminal, by its icon: Claude Code, Codex, a shell.
+// Own (owner request 2026-11-27, BUGS #342): Claude Code, Codex and Antigravity by their own logos, in the terminal's
+// colour (each agent's own when it has none); a shell keeps its prompt.
+const AGENT = {
+  claude: (c) => `<svg class="agent" viewBox="0 0 24 24" fill="${c}" aria-label="Claude Code"><path fill-rule="evenodd" d="M4 5h16v10H4zM6 7h2v3H6zM16 7h2v3h-2zM0 9h4v3H0zM20 9h4v3h-4zM5 15h2v4H5zM9 15h2v4H9zM13 15h2v4h-2zM17 15h2v4h-2z"></path></svg>`,
+  codex: (c) => `<svg class="agent" viewBox="0 0 24 24" fill="${c}" aria-label="Codex"><path fill-rule="evenodd" d="M8.086.457a6.105 6.105 0 013.046-.415c1.333.153 2.521.72 3.564 1.7a.117.117 0 00.107.029c1.408-.346 2.762-.224 4.061.366l.063.03.154.076c1.357.703 2.33 1.77 2.918 3.198.278.679.418 1.388.421 2.126a5.655 5.655 0 01-.18 1.631.167.167 0 00.04.155 5.982 5.982 0 011.578 2.891c.385 1.901-.01 3.615-1.183 5.14l-.182.22a6.063 6.063 0 01-2.934 1.851.162.162 0 00-.108.102c-.255.736-.511 1.364-.987 1.992-1.199 1.582-2.962 2.462-4.948 2.451-1.583-.008-2.986-.587-4.21-1.736a.145.145 0 00-.14-.032c-.518.167-1.04.191-1.604.185a5.924 5.924 0 01-2.595-.622 6.058 6.058 0 01-2.146-1.781c-.203-.269-.404-.522-.551-.821a7.74 7.74 0 01-.495-1.283 6.11 6.11 0 01-.017-3.064.166.166 0 00.008-.074.115.115 0 00-.037-.064 5.958 5.958 0 01-1.38-2.202 5.196 5.196 0 01-.333-1.589 6.915 6.915 0 01.188-2.132c.45-1.484 1.309-2.648 2.577-3.493.282-.188.55-.334.802-.438.286-.12.573-.22.861-.304a.129.129 0 00.087-.087A6.016 6.016 0 015.635 2.31C6.315 1.464 7.132.846 8.086.457zm-.804 7.85a.848.848 0 00-1.473.842l1.694 2.965-1.688 2.848a.849.849 0 001.46.864l1.94-3.272a.849.849 0 00.007-.854l-1.94-3.393zm5.446 6.24a.849.849 0 000 1.695h4.848a.849.849 0 000-1.696h-4.848z"></path></svg>`,
+  antigravity: (c) => `<svg class="agent" viewBox="0 0 24 24" fill="${c}" aria-label="Antigravity"><path fill-rule="evenodd" d="M21.751 22.607c1.34 1.005 3.35.335 1.508-1.508C17.73 15.74 18.904 1 12.037 1 5.17 1 6.342 15.74.815 21.1c-2.01 2.009.167 2.511 1.507 1.506 5.192-3.517 4.857-9.714 9.715-9.714 4.857 0 4.522 6.197 9.714 9.715z"></path></svg>`,
+  shell: (c) => `<svg class="agent" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-label="Shell"><path d="m7 11 2-2-2-2"></path><path d="M11 13h4"></path><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg>`,
+};
+const AGENT_INK = { claude: "#d97757", codex: "#e9e3ef", antigravity: "#7aa7ff", shell: "#e6874f" };
+const agentIcon = (a, color) => { const k = AGENT[a] ? a : "shell"; return AGENT[k](/^#[0-9a-f]{3,8}$/i.test(color || "") ? color : AGENT_INK[k]); };
+const agentOfPreset = (p) => (AGENT[p.agent] ? p.agent : p.agent === "claudeCode" ? "claude" : p.agent === "codex" ? "codex" : p.agent === "antigravityCLI" ? "antigravity" : "shell");
+
+// ---- A sheet of choices (or a name to type) --------------------------------------------------------------------------
+let sheetOpts = [];
+function openSheet(title, opts, input) {
+  sheetOpts = opts;
+  $("#sheetTitle").textContent = title;
+  $("#sheetBody").innerHTML = (input ? `<label><span class="sr">${esc(title)}</span><input id="sheetInput" placeholder="${esc(input.placeholder || "")}" value="${esc(input.value || "")}" maxlength="60" enterkeyhint="done" autocomplete="off"></label>` : "") +
+    opts.map((o, i) => `<button class="opt ${o.danger ? "danger" : ""}" data-act="sheetPick" data-i="${i}">${o.icon ? `<span class="i">${o.icon}</span>` : ""}<span>${esc(o.label)}${o.sub ? `<small>${esc(o.sub)}</small>` : ""}</span></button>`).join("");
+  const box = $("#sheet");
+  box.hidden = false;
+  anim(box.querySelector(".shade"), [{ opacity: 0 }, { opacity: 1 }], { duration: 240 });
+  anim(box.querySelector(".sheet"), [{ transform: "translateY(100%)" }, { transform: "none" }], { duration: 420, easing: "cubic-bezier(.2,1.18,.35,1)" });
+  buzz(6);
+  const field = $("#sheetInput");
+  if (field) { setTimeout(() => field.focus(), 60); field.addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); pickSheet(0); } }); }
+}
+function closeSheet() {
+  const box = $("#sheet");
+  if (box.hidden) return;
+  anim(box.querySelector(".shade"), [{ opacity: 1 }, { opacity: 0 }], { duration: 200 });
+  const a = anim(box.querySelector(".sheet"), [{ transform: "none" }, { transform: "translateY(100%)" }], { duration: 220, easing: "cubic-bezier(.4,0,1,1)" });
+  a ? (a.onfinish = () => (box.hidden = true)) : (box.hidden = true);
+}
+function pickSheet(i) {
+  const o = sheetOpts[i], field = $("#sheetInput"), value = field ? field.value.trim() : "";
+  if (!o || (o.needs && !value)) return;
+  closeSheet(); buzz(8);
+  o.run(value);
+}
+
+// ---- Screens and their bar ------------------------------------------------------------------------------------------
+const TABS = [["terms", "Terminais"], ["canvas", "Canvas"], ["lead", "Lead"], ["settings", "Ajustes"]];
+const TAB_OF = { terms: "terms", chat: "terms", canvas: "canvas", note: "canvas", list: "canvas", card: "canvas", lead: "lead", settings: "settings" };
+const DEEP = ["chat", "note", "list", "card"];
+
+function show(next) {
+  const prev = S.screen;
+  if (prev === next) { render(); return; }
+  S.screen = next;
+  const a = $("#s-" + prev), b = $("#s-" + next);
+  const paired = next !== "pair";
+  $("#bar").hidden = !paired; $("#stage").hidden = !paired; $("#s-pair").hidden = paired;
+  b.hidden = false;
+  if (prev === "chat") S.raw = false;
+  if (next === "canvas") { renderCanvas(); if (S.fitted !== S.ws && S.base) fit(false); }
+  render();
+  if (a && prev !== "pair" && paired) {
+    // Deeper slides in from the right, back to the left; a tab swaps with a short slide and a fade.
+    const dir = DEEP.includes(next) && !DEEP.includes(prev) ? 1 : DEEP.includes(prev) && !DEEP.includes(next) ? -1 : 0;
+    const dx = dir ? 32 * dir : 6;
+    anim(b, [{ transform: `translateX(${dx}%)`, opacity: 0 }, { transform: "none", opacity: 1 }], { duration: dir ? 340 : 240 });
+    const out = anim(a, [{ transform: "none", opacity: 1 }, { transform: `translateX(${dir ? -14 * dir : -4}%)`, opacity: 0 }], { duration: dir ? 300 : 200 });
+    if (out) out.onfinish = () => { if (S.screen !== prev) a.hidden = true; }; else a.hidden = true;
+  } else if (a) a.hidden = true;
+  poll(true);
+}
+function deeper(next) { S.stack.push(S.screen); show(next); }
+function back() { show(S.stack.pop() || "terms"); }
+function tab(name) { if (S.screen !== name) buzz("tick"); S.stack = []; S.selected = null; S.bar = false; S.connectFrom = null; show(name); }
+
+function wsName(id) { return (S.wsList.find((w) => w.id === id) || {}).name || ""; }
+function cardOf(id) { return S.view.cards.find((c) => c.id === id); }
+function neighbours(id) { return S.view.links.filter((l) => l.a === id || l.b === id).map((l) => cardOf(l.a === id ? l.b : l.a)).filter(Boolean); }
+function termCard(termId) { return S.view.cards.find((c) => c.kind === "terminal" && c.term && c.term.id === termId); }
+
+function render() {
+  renderBar(); renderTabs();
+  ({ terms: renderTerms, chat: renderChat, canvas: renderCanvas, note: renderNote, list: renderList, card: renderCard, lead: renderLead, settings: renderSettings }[S.screen] || (() => {}))();
+}
+
+function renderBar() {
+  const s = S.screen, t = S.terms.find((x) => x.id === S.term), open = cardOf(S.open);
+  const inWs = S.terms.filter((x) => x.workspaceId === S.ws);
+  const titles = { terms: wsName(S.ws) || "Orkestri", chat: t ? t.name : "Terminal", canvas: wsName(S.ws) || "Canvas", note: titleOf(open), list: titleOf(open), card: titleOf(open), lead: "Lead", settings: "Ajustes" };
+  const hint = S.selected && !S.bar ? "toque de novo para abrir · arraste pelo título · bordas mudam o tamanho · segure para ações" : `${S.view.cards.length} cards · toque num card ou numa linha`;
+  const subs = { terms: `${inWs.length} terminais · ${inWs.filter((x) => x.maestro).length} Maestros`, chat: t ? `${stateWord(t)} · ${t.workspace}` : "", canvas: hint,
+    note: "Nota", list: "Checklist", card: open ? kindName(open.kind) : "", lead: "Vê todos os terminais", settings: `Orkestri ${S.version}` };
+  const title = $("#title");
+  if (title.contentEditable !== "true") title.textContent = titles[s] || "";
+  title.style.cursor = ["note", "list", "card"].includes(s) && open && open.kind !== "textBlock" ? "text" : "";
+  $("#subText").textContent = subs[s] || "";
+  $("#subDot").style.background = s === "chat" && t ? DOT[t.state] : S.online ? "#4fd08a" : "#6b5a73";
+  $("#backBtn").hidden = !DEEP.includes(s);
+  $("#rawBtn").hidden = s !== "chat";
+  $("#rawBtn").textContent = S.raw ? "Conversa" : "Tela";
+  const sync = $("#sync");
+  sync.hidden = !["canvas", "note", "list", "card"].includes(s);
+  const text = S.inflight.length ? "Enviando…" : S.pending.length ? `${S.pending.length} no celular` : "No PC";
+  if ($("#syncText").textContent !== text) { $("#syncText").textContent = text; anim(sync, [{ opacity: .4 }, { opacity: 1 }], { duration: 220 }); }
+  sync.classList.toggle("busy", !!(S.inflight.length || S.pending.length));
+}
+
+// Own (owner request 2026-11-27, BUGS #336): the tab's mark flows to the next one like a drop of liquid: it stretches to
+// reach it, thins in the middle, then gathers there with a little wobble.
+let blobAt = null;
+function moveBlob() {
+  const on = $("#tabBtns .on"), blob = $("#tabBlob");
+  if (!on || $("#tabs").hidden) return;
+  const to = { l: on.offsetLeft + on.parentNode.offsetLeft, w: on.offsetWidth };
+  const from = blobAt;
+  blobAt = to;
+  blob.style.left = to.l + "px"; blob.style.width = to.w + "px";
+  if (!from || from.l === to.l) return;
+  const l = Math.min(from.l, to.l), w = Math.max(from.l + from.w, to.l + to.w) - l, right = to.l > from.l;
+  anim(blob, [
+    { left: from.l + "px", width: from.w + "px", transform: "none", borderRadius: "18px" },
+    { left: (right ? from.l : l) + "px", width: (right ? w : from.l + from.w - l) + "px", transform: "scaleY(.72)", borderRadius: "24px", offset: .42 },
+    { left: to.l + "px", width: to.w + "px", transform: "scaleY(1.08) scaleX(.94)", borderRadius: "16px", offset: .78 },
+    { left: to.l + "px", width: to.w + "px", transform: "none", borderRadius: "18px" },
+  ], { duration: 560, easing: "cubic-bezier(.3,.7,.2,1)" });
+}
+addEventListener("resize", () => { blobAt = null; moveBlob(); });
+function renderTabs() {
+  const asks = S.terms.filter((t) => t.state === "ask").length;
+  const was = $("#tabs").hidden;
+  $("#tabs").hidden = S.screen === "pair" || DEEP.includes(S.screen);
+  if (was && !$("#tabs").hidden) blobAt = null;
+  keyed($("#tabBtns"), TABS, (b) => b[0], (b) => `<button data-act="tab" data-tab="${b[0]}" class="${TAB_OF[S.screen] === b[0] ? "on" : ""}">${ICON[b[0]]}${b[1]}${b[0] === "terms" && asks ? `<span class="badge">${asks}</span>` : ""}</button>`);
+  moveBlob();
+}
+
+// ---- Terminais ------------------------------------------------------------------------------------------------------
+function renderTerms() {
+  keyed($("#spaces"), S.wsList, (w) => w.id, (w) => `<button class="wchip ${w.id === S.ws ? "on" : ""}" data-act="pickWs" data-id="${esc(w.id)}">${esc(w.name)}</button>`);
+  const ask = S.terms.find((t) => t.state === "ask");
+  keyed($("#waitingBox"), ask ? [ask] : [], (t) => t.id, (t) => `<button class="waiting" data-act="openTerm" data-id="${esc(t.id)}"><span class="ic">${ICON.ask}</span>
+    <span style="flex-grow:1;min-width:0"><b>${esc(t.name)} está esperando você</b><small>${t.question ? esc(t.question) + " " : ""}Toque para responder.</small></span></button>`,
+    (n, old) => !old && anim(n, [{ opacity: 0, transform: "translateY(-8px) scale(.98)" }, { opacity: 1, transform: "none" }], { duration: 360, easing: "cubic-bezier(.2,1.3,.35,1)" }));
+  const list = S.terms.filter((t) => t.workspaceId === S.ws);
+  const box = $("#termList");
+  if (!list.length) { box.innerHTML = `<p class="muted">${S.terms.length ? "Nenhum terminal neste workspace." : "Nenhum terminal aberto."}</p>`; return; }
+  // Own (owner request 2026-11-27, BUGS #336): the phone's own groups, the canvas untouched: each group (open or folded)
+  // with its terminals of this workspace, the others after; an empty group shows so a terminal can be put in it.
+  const ids = new Set(list.map((t) => t.id)), placed = new Set();
+  const rows = [];
+  for (const gr of S.groups.filter((g) => !g.ws || g.ws === S.ws)) {
+    const mine = gr.terms.filter((id) => ids.has(id) && !placed.has(id));
+    if (gr.terms.length && !mine.length) continue;
+    mine.forEach((id) => placed.add(id));
+    rows.push({ k: "g:" + gr.id, group: gr, n: mine.length });
+    if (gr.open) mine.forEach((id) => rows.push({ k: "t:" + id, t: list.find((t) => t.id === id) }));
+  }
+  const loose = list.filter((t) => !placed.has(t.id));
+  if (S.groups.some((g) => !g.ws || g.ws === S.ws) && loose.length) rows.push({ k: "g:none", group: { id: "", name: "Sem grupo", open: true }, n: loose.length });
+  loose.forEach((t) => rows.push({ k: "t:" + t.id, t }));
+  rows.push({ k: "new", add: true });
+  keyed(box, rows, (r) => r.k, (r) => {
+    if (r.add) return `<button class="newgroup" data-act="newGroup">+ Novo grupo <small style="color:var(--mute)">· segure um terminal para pôr num grupo</small></button>`;
+    if (r.group) return `<div class="ghead ${r.group.open ? "open" : ""}"><button class="ghead ${r.group.open ? "open" : ""}" style="padding:0" data-act="foldGroup" data-id="${esc(r.group.id)}">${r.group.id ? ICON.chev("#c4afcf").replace("<svg", '<svg class="chev"') : ""}<span class="n">${esc(r.group.name)}</span><span style="color:var(--mute)">${r.n}</span></button>${r.group.id ? `<button class="more" data-act="groupMenu" data-id="${esc(r.group.id)}" aria-label="Grupo">⋯</button>` : ""}</div>`;
+    const t = r.t;
+    const [l1, l2] = lastTwo(t.tail), [fill, ink] = CHIP[t.state] || CHIP.idle;
+    return `<button class="term" data-act="openTerm" data-id="${esc(t.id)}"><span class="h">${agentIcon(t.agent, t.color)}<span class="n">${esc(t.name || "Terminal")}</span>${t.maestro ? `<span class="maestro">MAESTRO</span>` : ""}
+      <span class="state" data-l="${esc(t.state)}" style="background:${fill};color:${ink}">${esc(stateWord(t))}</span></span>
+      <span class="b mono"><span>${esc(l1) || "&nbsp;"}</span><span>${esc(l2) || "&nbsp;"}</span></span></button>`;
+  }, (n, old) => {
+    // A state that changed cross-fades its chip; a new terminal slides in.
+    if (!n.classList.contains("term")) return;
+    if (!old) return anim(n, [{ opacity: 0, transform: "translateY(10px)" }, { opacity: 1, transform: "none" }], { duration: 320 });
+    const a = old.querySelector(".state"), b = n.querySelector(".state");
+    if (a && b && a.dataset.l !== b.dataset.l) anim(b, [{ opacity: 0, transform: "scale(.8)" }, { opacity: 1, transform: "none" }], { duration: 300, easing: "cubic-bezier(.2,1.3,.35,1)" });
+  });
+}
+
+// ---- Conversa -------------------------------------------------------------------------------------------------------
+const openedTools = new Set();
+function renderChat() {
+  const id = S.term, s = S.scr && S.scr.id === id ? S.scr : null;
+  const tc = termCard(id);
+  keyed($("#linked"), tc ? neighbours(tc.id) : [], (c) => c.id, (c) => `<button class="lchip" data-act="openCard" data-id="${esc(c.id)}"><span class="sq" style="background:${TINT[c.kind] || "#cdb9d8"}"></span>${esc(titleOf(c))}</button>`);
+  const t = S.terms.find((x) => x.id === id);
+  // The words of a "Type something" choice (BUGS #346) wait while that question is still on screen.
+  if (S.typing && (S.typing.term !== S.term || !(S.scr && S.scr.menu))) S.typing = null;
+  if (!rec && !hearing) $("#chatInput").placeholder = S.typing ? "Sua resposta para a pergunta…" : `Mensagem para ${t ? t.name : "o terminal"}… (@ menciona)`;
+  keyed($("#attached"), S.attach[id] || [], (a) => a.key, (a) => `<span class="att ${a.path ? "" : "busy"}">${a.image ? "📷" : "📄"}<span>${esc(a.path ? a.name : "enviando " + a.name)}</span><button data-act="unattach" data-key="${esc(a.key)}" aria-label="Tirar">×</button></span>`,
+    (n, old) => !old && anim(n, [{ opacity: 0, transform: "scale(.8)" }, { opacity: 1, transform: "none" }], { duration: 260 }));
+  $("#rawWrap").hidden = !S.raw; $("#msgs").hidden = S.raw;
+  if (!s) return;
+  const sc = $("#chatScroll"), atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 60;
+  if (S.raw) { $("#rawText").textContent = s.lines.join("\n"); if (atEnd) sc.scrollTop = sc.scrollHeight; return; }
+  const list = blocks(s.lines).map((b) => ({ k: b.kind === "user" ? "me" : b.kind, text: b.kind === "tool" ? b.title : b.body.join("\n"), body: b.body }));
+  // What was sent from here shows until the screen has it.
+  const sent = (S.sent[id] || []).filter((m) => Date.now() - m.at < 8000 && !list.some((b) => b.k === "me" && b.text.includes(m.text.slice(0, 40))));
+  S.sent[id] = sent;
+  sent.forEach((m) => list.push({ k: "me", text: m.text, local: true }));
+  const lastTool = list.map((b) => b.k).lastIndexOf("tool");
+  const items = foldTools(list.map((b, i) => Object.assign(b, { key: `${i}:${b.k}:${b.text.slice(0, 60)}`, live: i === lastTool && (s.menu || s.working) })));
+  const answered = S.answered[id];
+  if (s.menu) items.push({ k: "ask", key: "ask:" + s.menu.question.join("|") + s.menu.choices.map((c) => c.label).join("|"), menu: s.menu });
+  else if (answered && Date.now() - answered.at < 30000) items.push({ k: "answer", key: "answer:" + answered.at, text: "Você respondeu: " + answered.label });
+  if (s.working && !s.menu) items.push({ k: "working", key: "working", text: list.length && list[list.length - 1].k === "me" ? "pensando" : `${t ? t.name : "O agente"} está trabalhando` });
+  const first = !$("#msgs").children.length;
+  keyed($("#msgs"), items, (m) => m.key, (m) => {
+    if (m.k === "me") return `<div class="me">${esc(m.text)}</div>`;
+    if (m.k === "say") return `<div class="say">${said(m.text)}</div>`;
+    const tool = (m) => {
+      const color = m.live ? "#f0b44c" : "#4fd08a", note = m.live ? (s.menu ? "esperando" : "rodando") : m.body.length ? "ok" : "";
+      const open = openedTools.has(m.key) && m.body.length;
+      return `<button class="tool mono ${open ? "open" : ""}" data-act="tool" data-key="${esc(m.key)}"><span class="r">${ICON.chev(color)}<span class="t">${esc(m.text)}</span><span style="color:${color}">${note}</span></span>${open ? `<pre>${esc(m.body.join("\n"))}</pre>` : ""}</button>`;
+    };
+    if (m.k === "tool") return tool(m);
+    if (m.k === "tools") {
+      const live = m.list.some((x) => x.live), color = live ? "#f0b44c" : "#4fd08a", open = openedTools.has(m.key);
+      return `<div class="tool mono group ${open ? "open" : ""}"><button class="r" data-act="tool" data-key="${esc(m.key)}">${ICON.chev(color)}<span class="t">${esc(m.name)} ×${m.list.length}</span><span style="color:${color}">${live ? (s.menu ? "esperando" : "rodando") : "ok"}</span></button>${open ? `<div class="sub">${m.list.map(tool).join("")}</div>` : ""}</div>`;
+    }
+    if (m.k === "ask") {
+      const q = m.menu.question.filter((l) => l.trim()), title = q.length ? q[q.length - 1] : "Escolha uma opção", code = q.slice(-5, -1).join("\n");
+      return `<div class="ask"><span class="k">Pergunta</span><span class="q">${esc(title)}</span>${code ? `<code class="mono">${esc(code)}</code>` : ""}` +
+        m.menu.choices.map((c, i) => `<button class="choice ${i === m.menu.at ? "on" : ""} ${S.typing && S.typing.term === S.term && S.typing.pick === i ? "on" : ""}" data-act="${WORDS.test(c.label) ? "chooseWords" : "choose"}" data-pick="${i}"><b>${i + 1}.</b><span>${esc(c.label)}${c.detail ? `<small>${esc(c.detail)}</small>` : ""}</span></button>`).join("") + `</div>`;
+    }
+    if (m.k === "answer") return `<div class="answered">${ICON.check("#4fd08a")}${esc(m.text)}</div>`;
+    return `<div class="working"><i></i><i></i><i></i><span>${esc(m.text)}</span></div>`;
+  }, (n, old) => !old && !first && anim(n, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 280 }));
+  if (atEnd || first) sc.scrollTop = sc.scrollHeight;
+}
+/// Own (owner request 2026-11-27, BUGS #336): what is typed as the desktop composer's parts: text, each "@name" picked
+/// from the linked cards as its mention, each attachment by its path on the PC (a picture as a picture).
+function partsOf(text, mentions, files) {
+  const parts = [];
+  let rest = text;
+  while (rest) {
+    let hit = null;
+    for (const m of mentions) { const i = rest.indexOf("@" + m.name); if (i >= 0 && (!hit || i < hit.i)) hit = { i, m }; }
+    if (!hit) { parts.push({ kind: "text", text: rest }); break; }
+    if (hit.i) parts.push({ kind: "text", text: rest.slice(0, hit.i) });
+    parts.push({ kind: hit.m.kind, name: hit.m.name });
+    rest = rest.slice(hit.i + hit.m.name.length + 1);
+  }
+  for (const a of files) parts.push({ kind: "text", text: " " }, { kind: a.image ? "image" : "file", path: a.path });
+  return parts;
+}
+/// Own (owner request 2026-11-27, BUGS #338): the same tool run again and again in a row ("Bash(...)" ×4) as one row.
+const toolName = (t) => (t.match(/^([A-Za-z_]+)/) || [])[1] || "";
+function foldTools(items) {
+  const out = [];
+  for (const m of items) {
+    const prev = out[out.length - 1], name = m.k === "tool" && toolName(m.text);
+    if (name && prev && prev.k === "tools" && prev.name === name) { prev.list.push(m); continue; }
+    if (name && prev && prev.k === "tool" && toolName(prev.text) === name) { out[out.length - 1] = { k: "tools", key: "g:" + prev.key, name, list: [prev, m] }; continue; }
+    out.push(m);
+  }
+  return out;
+}
+// Own (owner report 2026-11-27, BUGS #346): a choice that takes words (Claude Code's "Type something.", "Other"): the
+// field asks for them, and sending answers the question with them (the PC picks the choice and types the words).
+const WORDS = /^(type something|other|outro|digite|something else)/i;
+function chooseWords(pick) {
+  const m = S.scr && S.scr.menu;
+  if (!m) return;
+  S.typing = { term: S.term, pick, at: m.at };
+  buzz("click");
+  const input = $("#chatInput");
+  input.placeholder = "Sua resposta para a pergunta…";
+  renderChat();
+  input.focus();
+}
+async function sendChat() {
+  const input = $("#chatInput"), text = input.value.trim(), files = S.attach[S.term] || [];
+  if (S.typing && S.typing.term === S.term && text) {
+    const t = S.typing;
+    S.typing = null; input.value = ""; buzz("send");
+    S.answered[S.term] = { label: text, at: Date.now() };
+    renderChat();
+    try { await api("/api/choose", { id: t.term, pick: t.pick, text }); } catch (e) { toast("A pergunta já mudou."); input.value = text; }
+    setTimeout(() => poll(true), 400);
+    return;
+  }
+  if (files.some((a) => !a.path)) { toast("Espere o arquivo chegar no PC."); return; }
+  if ((!text && !files.length) || !S.term) return;
+  const parts = partsOf(text, S.mentions[S.term] || [], files);
+  input.value = ""; S.attach[S.term] = []; S.mentions[S.term] = [];
+  (S.sent[S.term] ||= []).push({ text: text || files.map((a) => a.name).join(" "), at: Date.now() });
+  buzz(8); renderChat();
+  const sc = $("#chatScroll"); sc.scrollTop = sc.scrollHeight;
+  try { await api("/api/send", { id: S.term, text, parts }); } catch (e) { toast("Não foi: " + e.message); input.value = text; }
+  setTimeout(() => poll(true), 400);
+}
+/// Own (owner request 2026-11-27, BUGS #336): "@" in the field offers what is linked to the terminal, as on the desktop.
+const MENTION = (kind) => (kind === "terminal" ? "agent" : kind === "stickyNote" ? "note" : kind === "portal" ? "portal" : "item");
+$("#chatInput").addEventListener("input", (e) => {
+  const f = e.target, at = f.selectionStart || f.value.length;
+  if (e.inputType !== "insertText" || f.value[at - 1] !== "@" || (at > 1 && !/\s/.test(f.value[at - 2]))) return;
+  const tc = termCard(S.term), linked = tc ? neighbours(tc.id) : [];
+  if (!linked.length) { toast("Nada conectado a este terminal para mencionar."); return; }
+  openSheet("Mencionar", linked.map((c) => ({ label: titleOf(c), sub: kindName(c.kind), icon: c.kind === "terminal" && c.term ? agentIcon(c.term.agent, c.term.color) : `<span class="sq" style="width:12px;height:12px;background:${TINT[c.kind] || "#cdb9d8"}"></span>`,
+    run: () => {
+      const name = c.kind === "terminal" && c.term ? c.term.name : titleOf(c);
+      f.value = f.value.slice(0, at) + name + " " + f.value.slice(at);
+      (S.mentions[S.term] ||= []).push({ kind: MENTION(c.kind), name });
+      f.focus(); f.setSelectionRange(at + name.length + 1, at + name.length + 1);
+    } })));
+});
+// Own (owner request 2026-11-27, BUGS #336): a photo (taken now or from the gallery) or a file, sent to the PC and attached.
+function clip() {
+  openSheet("Anexar", [
+    { label: "Tirar foto", sub: "Abre a câmera", icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff8fb1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"></path><circle cx="12" cy="13" r="3"></circle></svg>`, run: () => $("#photoIn").click() },
+    { label: "Enviar foto", sub: "Da galeria", icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2ab3c0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"></path></svg>`, run: () => $("#galleryIn").click() },
+    { label: "Arquivo", sub: "Qualquer arquivo do celular", icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#7aa7ff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"></path><path d="M14 2v4a2 2 0 0 0 2 2h4"></path></svg>`, run: () => $("#fileIn").click() },
+  ]);
+}
+async function post(path, body) {
+  const r = await fetch(path, { method: "POST", body, cache: "no-store" });
+  if (r.status === 401) { toPair(); throw new Error("code"); }
+  if (r.status === 409) { toPair(); $("#pairErr").textContent = FULL; throw new Error("code"); }
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+async function attach(files) {
+  const id = S.term;
+  for (const f of files) {
+    if (f.size > 30 * 1024 * 1024) { toast(`${f.name}: mais de 30 MB.`); continue; }
+    const a = { key: uuid(), name: f.name || "foto.jpg", image: /^image\//.test(f.type), path: null };
+    (S.attach[id] ||= []).push(a);
+    renderChat(); buzz(8);
+    try { a.path = (await post("/api/upload?name=" + encodeURIComponent(a.name), f)).path; buzz(5); }
+    catch (e) { S.attach[id] = (S.attach[id] || []).filter((x) => x !== a); if (e.message !== "code") toast("Não foi: " + e.message); }
+    if (S.screen === "chat") renderChat();
+  }
+}
+for (const sel of ["#photoIn", "#galleryIn", "#fileIn"]) $(sel).addEventListener("change", (e) => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) attach(fs); });
+
+// Own (owner request 2026-11-27, BUGS #336): the microphone records here and the PC's own dictation (the voice pack of
+// Configurações › Voz) hears it; the text goes into the field, not sent. Without a microphone the page may use (a page
+// of the home network is not https), the phone's recorder records it.
+let rec = null, hearing = false;
+async function record(btn) {
+  if (hearing) return;
+  if (rec) { rec.stop(); return; }
+  if (app) {
+    if (!app.recStart()) { toast("Permita o microfone e toque de novo."); return; }
+    rec = { stop: () => { rec = null; btn.classList.remove("on"); app.recStop(); } };
+    btn.classList.add("on"); buzz("rise");
+    $("#chatInput").placeholder = "Gravando… toque no microfone para parar";
+    return;
+  }
+  let stream = null;
+  try { if (navigator.mediaDevices && window.MediaRecorder) stream = await navigator.mediaDevices.getUserMedia({ audio: true }); } catch (e) {}
+  if (!stream) { $("#audioIn").click(); return; }
+  const chunks = [], r = new MediaRecorder(stream);
+  r.ondataavailable = (e) => e.data.size && chunks.push(e.data);
+  r.onstop = () => { stream.getTracks().forEach((t) => t.stop()); rec = null; btn.classList.remove("on"); hear(new Blob(chunks, { type: (chunks[0] && chunks[0].type) || "audio/webm" })); };
+  rec = r; r.start(); btn.classList.add("on"); buzz("rise");
+  $("#chatInput").placeholder = "Gravando… toque no microfone para parar";
+}
+window.wireAudio = (b64) => hear(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))], { type: "audio/wav" }));
+$("#audioIn").addEventListener("change", (e) => { const f = e.target.files[0]; e.target.value = ""; if (f) hear(f); });
+/// The recording as the PC's dictation reads it: WAV, 16 kHz, mono, 16 bit.
+async function wav16(blob) {
+  const A = window.AudioContext || window.webkitAudioContext, ctx = new A();
+  const audio = await new Promise(async (ok, no) => ctx.decodeAudioData(await blob.arrayBuffer(), ok, no));
+  if (ctx.close) ctx.close();
+  const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(audio.duration * 16000)), 16000);
+  const src = off.createBufferSource(); src.buffer = audio; src.connect(off.destination); src.start();
+  const pcm = (await off.startRendering()).getChannelData(0);
+  const v = new DataView(new ArrayBuffer(44 + pcm.length * 2));
+  const str = (o, t) => [...t].forEach((c, i) => v.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); v.setUint32(4, 36 + pcm.length * 2, true); str(8, "WAVEfmt "); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, 16000, true); v.setUint32(28, 32000, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true); str(36, "data"); v.setUint32(40, pcm.length * 2, true);
+  for (let i = 0; i < pcm.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, pcm[i])) * 0x7fff, true);
+  return v.buffer;
+}
+async function hear(blob) {
+  const input = $("#chatInput");
+  hearing = true; input.placeholder = "O PC está ouvindo…";
+  try {
+    const r = await post("/api/voice", await wav16(blob));
+    if (r.text) { input.value = (input.value.trim() ? input.value.trim() + " " : "") + r.text; buzz("success"); input.focus(); }
+    else toast("Nada foi ouvido.");
+  } catch (e) { if (e.message !== "code") toast(e.message && e.message.length < 140 ? e.message : "Não deu para ouvir o áudio."); }
+  hearing = false; renderChat();
+}
+
+// ---- Canvas: the page's own copy ------------------------------------------------------------------------------------
+// The view is what the PC sent (`base`) with the edits not yet in it applied on top, in order: those on their way
+// (`inflight`) and those waiting (`pending`). A poll replaces `base` and the edits are applied again, so nothing typed
+// or moved here is lost while the PC catches up.
+function applyOp(v, op) {
+  const c = v.cards.find((x) => x.id === op.id);
+  const linked = (a, b) => v.links.some((l) => (l.a === a && l.b === b) || (l.a === b && l.b === a));
+  switch (op.op) {
+    case "create": if (!c) { const k = S.kinds.find((x) => x.kind === op.kind) || { w: 400, h: 300 }; v.cards.push({ id: op.id, kind: op.kind, x: op.x, y: op.y, w: k.w, h: k.h, title: op.label || "", text: "", items: op.kind === "checklist" ? [] : undefined, z: 1e6 }); } break;
+    case "move": if (c) { c.x = op.x; c.y = op.y; } break;
+    case "resize": if (c) { c.w = op.w; c.h = op.h; } break;
+    case "delete": v.cards = v.cards.filter((x) => x.id !== op.id); v.links = v.links.filter((l) => l.a !== op.id && l.b !== op.id); break;
+    case "duplicate": if (c && !v.cards.some((x) => x.id === op.temp)) v.cards.push(Object.assign(JSON.parse(JSON.stringify(c)), { id: op.temp, x: op.x, y: op.y, z: 1e6 })); break;
+    case "link": if (!linked(op.a, op.b)) v.links.push({ id: "new:" + op.a + op.b, a: op.a, b: op.b }); break;
+    case "unlink": v.links = v.links.filter((l) => !((l.a === op.a && l.b === op.b) || (l.a === op.b && l.b === op.a))); break;
+    case "rename": if (c) c.title = op.name; break;
+    case "note": if (c) c.text = op.text; break;
+    case "items": if (c) c.items = op.items; break;
+    case "draw": if (!v.drawings.some((d) => d.id === op.temp)) v.drawings.push(penDrawing(op)); break;
+    case "undraw": v.drawings = v.drawings.filter((d) => !op.ids.includes(d.id)); break;
+  }
+}
+function recompute() {
+  const v = S.base && S.base.id === S.ws ? JSON.parse(JSON.stringify({ cards: S.base.cards, links: S.base.links, drawings: S.base.drawings || [] })) : { cards: [], links: [], drawings: [] };
+  for (const op of S.inflight.concat(S.pending)) if (op.ws === S.ws) applyOp(v, op);
+  S.view = v;
+}
+let sendTimer = 0;
+/// An edit: shown at once, sent half a second after the last one (a note's typing, a checklist's ticks and a card's moves
+/// fold into their latest).
+function edit(op) {
+  op.ws = S.ws;
+  if (["note", "items", "move", "resize", "rename"].includes(op.op)) S.pending = S.pending.filter((p) => !(p.op === op.op && p.id === op.id && p.ws === op.ws));
+  S.pending.push(op);
+  recompute(); render();
+  clearTimeout(sendTimer);
+  sendTimer = setTimeout(flush, 500);
+}
+async function flush() {
+  if (S.inflight.length || !S.pending.length) return;
+  const ws = S.pending[0].ws;
+  S.inflight = S.pending.filter((p) => p.ws === ws);
+  S.pending = S.pending.filter((p) => p.ws !== ws);
+  renderBar();
+  try {
+    const r = await api("/api/ops", { workspace: ws, ops: S.inflight.map(({ ws, label, ...op }) => op) });
+    S.seq++;
+    // A copy made here takes the id the PC gave it.
+    const re = (x) => (x && r.ids[x]) || x;
+    for (const p of S.pending) { p.id = re(p.id); p.a = re(p.a); p.b = re(p.b); }
+    S.selected = re(S.selected); S.open = re(S.open); S.connectFrom = re(S.connectFrom); S.drawn = S.drawn.map(re);
+    for (const [temp, real] of Object.entries(r.ids)) { const el = cardEls.get(temp); if (el) { cardEls.delete(temp); el.dataset.id = real; cardEls.set(real, el); } }
+    if (r.snapshot.id === S.ws) { S.base = r.snapshot; S.etag = r.snapshot.etag; }
+    S.inflight = [];
+    if (r.errors.length) toast("O PC não fez: " + r.errors[0].error);
+    else buzz(5);
+  } catch (e) {
+    S.pending = S.inflight.concat(S.pending); S.inflight = [];
+    if (e.message !== "code") { S.online = false; setTimeout(flush, 2000); }
+  }
+  recompute(); render();
+  if (S.pending.length) sendTimer = setTimeout(flush, 500);
+}
+
+const cv = $("#cv"), world = $("#world"), linkG = $("#linkG");
+const cardEls = new Map(), linkEls = new Map();
+let drawn = false, raf = 0, g = null;
+const ptrs = new Map();
+/// Where a card is drawn: where a finger holds it while it is dragged.
+const at = (c) => (g && g.type === "card" && g.moved && g.id === c.id ? { x: g.nx, y: g.ny } : c);
+// Own (owner request 2026-11-27, BUGS #348): a link as the desktop's hanging rope (canvas/rope.rs, the same numbers): 21
+// points between the facing sides' middles of the two cards, gravity pulls them down, they swing when a card moves and
+// settle. In the desktop's units; drawn at U. Off in Ajustes: a straight line between the centres, as before.
+const ROPE = { n: 20, gravity: 1600 / 3600, damping: 0.965, slack: 1.05, iter: 8, quiet: 0.005 };
+const ropes = new Map();
+let ropeRaf = 0;
+function ends(a, b) {
+  const p = at(a), q = at(b), side = (c, f) => [[f.x + c.w / 2, f.y], [f.x + c.w, f.y + c.h / 2], [f.x + c.w / 2, f.y + c.h], [f.x, f.y + c.h / 2]];
+  let best = null;
+  for (const u of side(a, p)) for (const v of side(b, q)) { const d = Math.hypot(v[0] - u[0], v[1] - u[1]); if (!best || d < best[2]) best = [u, v, d]; }
+  return best;
+}
+function ropeStep(r, A, B) {
+  const pts = r.pts, prev = r.prev, last = pts.length - 1, rest = Math.hypot(B[0] - A[0], B[1] - A[1]) * ROPE.slack / last;
+  for (let i = 1; i < last; i++) {
+    const [x, y] = pts[i], [bx, by] = prev[i];
+    pts[i] = [x + (x - bx) * ROPE.damping, y + (y - by) * ROPE.damping + ROPE.gravity];
+    prev[i] = [x, y];
+  }
+  pts[0] = A; pts[last] = B;
+  for (let k = 0; k < ROPE.iter; k++) for (let i = 0; i < last; i++) {
+    const p = pts[i], q = pts[i + 1], dx = q[0] - p[0], dy = q[1] - p[1], len = Math.hypot(dx, dy) || 1e-6, pull = (len - rest) / len / 2;
+    if (i > 0) pts[i] = [p[0] + dx * pull, p[1] + dy * pull];
+    if (i + 1 < last) pts[i + 1] = [q[0] - dx * pull, q[1] - dy * pull];
+  }
+  let moved = 0;
+  for (let i = 1; i < last; i++) moved = Math.max(moved, Math.abs(pts[i][0] - prev[i][0]), Math.abs(pts[i][1] - prev[i][1]));
+  return moved;
+}
+/// A link's rope, made settled the first time it is seen (as the desktop's `settled`).
+function ropeOf(l, a, b) {
+  const k = linkKey(l);
+  let r = ropes.get(k);
+  if (!r) {
+    const [A, B] = ends(a, b);
+    const pts = Array.from({ length: ROPE.n + 1 }, (_, i) => [A[0] + (B[0] - A[0]) * i / ROPE.n, A[1] + (B[1] - A[1]) * i / ROPE.n]);
+    r = { pts, prev: pts.map((p) => p.slice()) };
+    for (let i = 0; i < 600 && ropeStep(r, A, B) >= ROPE.quiet; i++);
+    ropes.set(k, r);
+  }
+  return r;
+}
+/// The rope as a smooth path: through the middles of its pieces.
+function ropeD(r) {
+  const p = r.pts.map(([x, y]) => [x * U, y * U]);
+  let d = `M${p[0][0].toFixed(1)} ${p[0][1].toFixed(1)}`;
+  for (let i = 1; i < p.length - 1; i++) d += `Q${p[i][0].toFixed(1)} ${p[i][1].toFixed(1)} ${((p[i][0] + p[i + 1][0]) / 2).toFixed(1)} ${((p[i][1] + p[i + 1][1]) / 2).toFixed(1)}`;
+  return d + `L${p[p.length - 1][0].toFixed(1)} ${p[p.length - 1][1].toFixed(1)}`;
+}
+/// The ropes swing a frame (60 a second) while any of them still moves.
+function ropeTick() {
+  ropeRaf = 0;
+  if (!flags.rope || S.screen !== "canvas") return;
+  let moving = false;
+  for (const l of S.view.links) {
+    const a = cardOf(l.a), b = cardOf(l.b), el = linkEls.get(linkKey(l));
+    if (!a || !b || !el) continue;
+    const r = ropeOf(l, a, b), [A, B] = ends(a, b);
+    if (ropeStep(r, A, B) >= ROPE.quiet) moving = true;
+    el.setAttribute("d", ropeD(r));
+  }
+  if (moving) ropeRaf = requestAnimationFrame(ropeTick);
+}
+function ropeWake() { if (flags.rope && !ropeRaf) ropeRaf = requestAnimationFrame(ropeTick); }
+function linkPath(l) {
+  const a = cardOf(l.a), b = cardOf(l.b);
+  if (!a || !b) return "";
+  if (flags.rope) return ropeD(ropeOf(l, a, b));
+  const p = at(a), q = at(b);
+  return `M${(p.x + a.w / 2) * U} ${(p.y + a.h / 2) * U}L${(q.x + b.w / 2) * U} ${(q.y + b.h / 2) * U}`;
+}
+const linkKey = (l) => [l.a, l.b].sort().join("|");
+function cardInner(c) {
+  const head = `<span class="ch">${c.kind === "terminal" && c.term ? agentIcon(c.term.agent, c.term.color) : `<i class="sq" style="background:${TINT[c.kind] || "#cdb9d8"}"></i>`}<span>${esc(titleOf(c))}</span></span>`;
+  if (c.kind === "terminal") return head + termBody(c.term);
+  // Own (owner request 2026-11-27, BUGS #338): the whole text, scrolled inside the chosen card.
+  if (c.kind === "stickyNote" || c.kind === "textBlock") return head + `<span class="nb">${esc((c.text || "").slice(0, 20000))}</span>`;
+  if (c.kind === "checklist") return head + `<span class="lb">${(c.items || []).map((i) => `<span class="li ${i.done ? "done" : ""}"><i></i><span>${esc(i.text)}</span></span>`).join("")}</span>`;
+  // Any other kind, an extension's too: its kind's name and its text.
+  return head + `<span class="ob">${esc(kindName(c.kind))}${c.text ? `<small>${esc(c.text.split("\n").slice(0, 4).join("\n"))}</small>` : ""}</span>`;
+}
+/// Own (owner request 2026-11-27, BUGS #379): what a terminal's card shows on the canvas: its conversation as the chat
+/// reads it (what was asked, what the agent said, its tools folded), a question or the work going on at the end.
+function termBody(t) {
+  const items = foldTools(blocks((t && t.tail) || []).map((b) => ({ k: b.kind === "user" ? "me" : b.kind, text: b.kind === "tool" ? b.title : b.body.join("\n") })));
+  if (!items.length) { const [a, b] = lastTwo(t && t.tail); return `<span class="tb mono"><span>${esc(a) || "&nbsp;"}</span><span>${esc(b) || "&nbsp;"}</span></span>`; }
+  const rows = items.slice(-30).map((m) => m.k === "me" ? `<span class="m">${esc(m.text)}</span>` : m.k === "tool" ? `<span class="t mono">› ${esc(m.text)}</span>`
+    : m.k === "tools" ? `<span class="t mono">› ${esc(m.name)} ×${m.list.length}</span>` : `<span class="s">${esc(m.text)}</span>`);
+  if (t.state === "ask") rows.push(`<span class="q">${esc(t.question || "Esperando sua resposta")}</span>`);
+  else if (t.state === "working") rows.push(`<span class="w">trabalhando…</span>`);
+  return `<span class="tc">${rows.join("")}</span>`;
+}
+/// Own (owner request 2026-11-27, BUGS #380): a drawing as the phone draws it: its points scaled to its box (a line,
+/// an arrow and a pen stroke), else its box (a shape).
+function penDrawing(op) {
+  const xs = op.points.map((p) => p[0]), ys = op.points.map((p) => p[1]);
+  const o = [Math.min(...xs), Math.min(...ys)], s = [Math.max(1, Math.max(...xs) - o[0]), Math.max(1, Math.max(...ys) - o[1])];
+  return { id: op.temp, tool: "pen", color: op.color, w: op.width, o, s, os: s, p: op.points.map((p) => [p[0] - o[0], p[1] - o[1]]), a: 1, r: 0 };
+}
+const LINES = ["pen", "brush", "highlighter", "line", "arrow"];
+function drawingSvg(d) {
+  const o = d.o || [0, 0], s = d.s || [1, 1], os = d.os || s, k = [s[0] / (os[0] || s[0] || 1), s[1] / (os[1] || s[1] || 1)];
+  const width = Math.max(1, (d.w || 3) * (d.tool === "brush" ? 2 : d.tool === "highlighter" ? 4 : 1)) * U;
+  const style = `stroke="${esc(d.color || "#fff")}" stroke-width="${width.toFixed(2)}" opacity="${d.tool === "highlighter" ? 0.4 : d.a ?? 1}"`;
+  const rot = d.r ? ` transform="rotate(${(d.r * 180 / Math.PI).toFixed(2)} ${((o[0] + s[0] / 2) * U).toFixed(1)} ${((o[1] + s[1] / 2) * U).toFixed(1)})"` : "";
+  if (LINES.includes(d.tool) && (d.p || []).length > 1) {
+    const pts = d.p.map((p) => `${((o[0] + p[0] * k[0]) * U).toFixed(1)},${((o[1] + p[1] * k[1]) * U).toFixed(1)}`).join(" ");
+    return `<polyline points="${pts}" ${style}${rot}></polyline>`;
+  }
+  const [x, y, w, h] = [o[0] * U, o[1] * U, s[0] * U, s[1] * U];
+  if (/ellipse|circle/i.test(d.tool || "")) return `<ellipse cx="${(x + w / 2).toFixed(1)}" cy="${(y + h / 2).toFixed(1)}" rx="${(w / 2).toFixed(1)}" ry="${(h / 2).toFixed(1)}" ${style}${rot}></ellipse>`;
+  return `<rect x="${x.toFixed(1)}" y="${y.toFixed(1)}" width="${w.toFixed(1)}" height="${h.toFixed(1)}" rx="${(4 * U).toFixed(1)}" ${style}${rot}></rect>`;
+}
+const penWidth = () => Math.min(40, Math.max(2, Math.round(3 / (S.zoom * U))));
+let drawsHtml = "";
+function renderDrawings() {
+  const html = (S.view.drawings || []).slice().sort((a, b) => (a.z || 0) - (b.z || 0)).map(drawingSvg).join("");
+  if (html !== drawsHtml) { $("#drawG").innerHTML = html; drawsHtml = html; }
+}
+function applyView() {
+  world.style.transform = `translate3d(${S.panX}px, ${S.panY}px, 0) scale(${S.zoom})`;
+  world.style.setProperty("--hz", (1 / S.zoom).toFixed(4));
+  linkG.setAttribute("stroke-width", (2 / S.zoom).toFixed(2));
+}
+function frame() {
+  raf = 0;
+  applyView();
+  if (g && g.type === "card" && g.moved) {
+    const el = cardEls.get(g.id);
+    if (el) el.style.transform = `translate3d(${g.nx * U}px, ${g.ny * U}px, 0)`;
+    if (flags.rope) ropeWake();
+    else for (const l of S.view.links) if (l.a === g.id || l.b === g.id) { const p = linkEls.get(linkKey(l)); if (p) p.setAttribute("d", linkPath(l)); }
+  }
+}
+const tick = () => { if (!raf) raf = requestAnimationFrame(frame); };
+
+const HANDLES = ["tl", "t", "tr", "r", "br", "b", "bl", "l"].map((e) => `<i class="rh" data-e="${e}"></i>`).join("");
+function renderCanvas() {
+  const seen = new Set();
+  for (const c of S.view.cards) {
+    seen.add(c.id);
+    let el = cardEls.get(c.id);
+    if (!el) {
+      el = document.createElement("div");
+      el.className = "c"; el.dataset.id = c.id; el.setAttribute("role", "button");
+      el.style.transform = `translate3d(${c.x * U}px, ${c.y * U}px, 0)`;
+      world.appendChild(el); cardEls.set(c.id, el);
+      if (drawn) anim(el, [{ opacity: 0, scale: ".6" }, { opacity: 1, scale: "1" }], { duration: 420, easing: "cubic-bezier(.2,1.4,.4,1)" });
+    }
+    const html = cardInner(c) + (S.selected === c.id && !S.connectFrom ? HANDLES : "");
+    const changed = el._h !== html, was = changed && el.querySelector(".tc"), fromEnd = was ? was.scrollHeight - was.scrollTop - was.clientHeight : 0;
+    if (changed) { el.innerHTML = html; el._h = html; }
+    el.setAttribute("aria-label", titleOf(c));
+    el.style.width = c.w * U + "px"; el.style.height = c.h * U + "px";
+    // A terminal's conversation stays at its end, or where the finger left it.
+    const tc = changed && el.querySelector(".tc");
+    if (tc) { tc.scrollTop = tc.scrollHeight - tc.clientHeight - fromEnd; tc._seen = tc.clientHeight > 0; }
+    el.style.zIndex = Math.min(99990, Math.max(1, Math.round(c.z || 1)));
+    if (!(g && g.type === "card" && g.id === c.id)) el.style.transform = `translate3d(${c.x * U}px, ${c.y * U}px, 0)`;
+    el.classList.toggle("sel", S.selected === c.id);
+    el.classList.toggle("from", S.connectFrom === c.id);
+  }
+  // One drawn while the canvas was hidden (no size yet) goes to its end once it shows.
+  for (const tc of world.querySelectorAll(".tc")) if (!tc._seen && tc.clientHeight) { tc.scrollTop = tc.scrollHeight; tc._seen = true; }
+  renderDrawings();
+  $("#drawBtn").classList.toggle("on", S.draw);
+  if ($("#drawBar").hidden === S.draw) $("#drawBar").hidden = !S.draw;
+  for (const [id, el] of cardEls) if (!seen.has(id)) {
+    cardEls.delete(id);
+    const a = anim(el, [{ opacity: 1, scale: "1" }, { opacity: 0, scale: ".8" }], { duration: 200 });
+    a ? (a.onfinish = () => el.remove()) : el.remove();
+  }
+  const lseen = new Set();
+  for (const l of S.view.links) {
+    const k = linkKey(l);
+    lseen.add(k);
+    let p = linkEls.get(k);
+    if (!p) {
+      p = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      p.setAttribute("pathLength", "1");
+      linkG.appendChild(p); linkEls.set(k, p);
+      // A new link draws itself from one card to the other.
+      if (drawn && !calm.matches) { p.style.strokeDasharray = "1"; p.style.strokeDashoffset = "1"; anim(p, [{ strokeDashoffset: 1 }, { strokeDashoffset: 0 }], { duration: 520 }).onfinish = () => { p.style.strokeDasharray = ""; p.style.strokeDashoffset = ""; }; }
+    }
+    p.setAttribute("d", linkPath(l));
+    p.classList.toggle("on", S.link === k);
+  }
+  for (const [k, p] of linkEls) if (!lseen.has(k)) { linkEls.delete(k); const a = anim(p, [{ opacity: .85 }, { opacity: 0 }], { duration: 200 }); a ? (a.onfinish = () => p.remove()) : p.remove(); }
+  if (S.base && S.base.id === S.ws) drawn = true;
+  for (const k of ropes.keys()) if (!lseen.has(k)) ropes.delete(k);
+  ropeWake();
+  applyView();
+  // Own (owner request 2026-11-27, BUGS #336): the workspaces here too, not only in Terminais.
+  keyed($("#cvSpaces"), S.wsList, (w) => w.id, (w) => `<button class="wchip ${w.id === S.ws ? "on" : ""}" data-act="pickWs" data-id="${esc(w.id)}">${esc(w.name)}</button>`);
+  $("#cvSpaces").hidden = !!S.connectFrom;
+  const ln = S.link && S.view.links.find((l) => linkKey(l) === S.link);
+  if (S.link && !ln) S.link = null;
+  if ($("#linkBar").hidden === !!ln) { $("#linkBar").hidden = !ln; if (ln) anim($("#linkBar"), [{ transform: "translateY(20px)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 300, easing: "cubic-bezier(.2,1.25,.35,1)" }); }
+  if (ln) $("#linkText").textContent = `${titleOf(cardOf(ln.a))} ↔ ${titleOf(cardOf(ln.b))}`;
+  $("#connecting").hidden = !S.connectFrom;
+  $("#connectText").textContent = S.connectFrom ? `Toque no card para conectar a ${titleOf(cardOf(S.connectFrom))}` : "";
+  const bar = !!(S.selected && S.bar && !S.connectFrom);
+  // As on the desktop (node.duplicate): a note or a terminal.
+  $('[data-act="duplicate"]').disabled = !["stickyNote", "terminal"].includes((cardOf(S.selected) || {}).kind);
+  if ($("#actions").hidden === bar) {
+    $("#actions").hidden = !bar;
+    if (bar) anim($("#actions"), [{ transform: "translateY(110%)", opacity: 0 }, { transform: "none", opacity: 1 }], { duration: 380, easing: "cubic-bezier(.2,1.25,.35,1)" });
+  }
+  const fab = !S.bar && !S.connectFrom && !ln && !S.draw;
+  if ($("#fab").hidden === fab) { $("#fab").hidden = !fab; if (fab) anim($("#fab"), [{ scale: ".4", opacity: 0 }, { scale: "1", opacity: 1 }], { duration: 320, easing: "cubic-bezier(.2,1.4,.4,1)" }); }
+}
+/// The canvas framed: every card on screen, centred.
+function fit(ease) {
+  const r = cv.getBoundingClientRect(), cs = S.view.cards;
+  if (!r.width) return;
+  // Framed for good only once its cards are in (a first fit before the snapshot arrives would stick).
+  if (!cs.length) { S.zoom = 1; S.panX = r.width / 2; S.panY = r.height / 3; } else {
+    S.fitted = S.ws;
+    const x0 = Math.min(...cs.map((c) => c.x)) * U, y0 = Math.min(...cs.map((c) => c.y)) * U;
+    const x1 = Math.max(...cs.map((c) => c.x + c.w)) * U, y1 = Math.max(...cs.map((c) => c.y + c.h)) * U;
+    const room = { w: r.width - 40, h: r.height - 130 };
+    S.zoom = Math.min(1.6, Math.max(0.12, Math.min(room.w / (x1 - x0), room.h / (y1 - y0))));
+    S.panX = (r.width - (x1 - x0) * S.zoom) / 2 - x0 * S.zoom;
+    S.panY = 50 + (room.h - (y1 - y0) * S.zoom) / 2 - y0 * S.zoom;
+  }
+  if (ease) { world.classList.add("ease"); setTimeout(() => world.classList.remove("ease"), 420); }
+  applyView();
+}
+function zoomBy(f) {
+  const r = cv.getBoundingClientRect(), mx = r.width / 2, my = r.height / 2;
+  const z = Math.min(3, Math.max(0.1, S.zoom * f));
+  S.panX = mx - (mx - S.panX) * (z / S.zoom); S.panY = my - (my - S.panY) * (z / S.zoom); S.zoom = z;
+  world.classList.add("ease"); setTimeout(() => world.classList.remove("ease"), 420);
+  applyView();
+}
+function select(id, bar) {
+  S.selected = id; S.bar = !!(id && bar); S.link = null;
+  $("#delBtn").classList.remove("sure"); $("#delBtn").querySelector("span").textContent = "Apagar";
+  render();
+}
+const linkable = (a, b) => a.kind === "terminal" || b.kind === "terminal" || (a.kind === b.kind && ["stickyNote", "portal", "notebookCell", "serviceBlock"].includes(a.kind));
+function tapCard(id) {
+  if (S.connectFrom) {
+    const from = S.connectFrom, a = cardOf(from), b = cardOf(id);
+    if (id === from || !a || !b) { S.connectFrom = null; render(); return; }
+    const exists = S.view.links.some((l) => (l.a === from && l.b === id) || (l.a === id && l.b === from));
+    if (!exists && !linkable(a, b)) { toast("Esses dois cards não se conectam: um precisa ser terminal."); return; }
+    S.connectFrom = null; S.selected = id; S.bar = false;
+    edit({ op: exists ? "unlink" : "link", a: from, b: id });
+    buzz(exists ? "snap" : "connect");
+    toast(exists ? "Desconectados." : `Conectado a ${titleOf(b)}.`);
+    return;
+  }
+  if (S.selected === id && !S.bar) { openCard(id); return; }
+  buzz(8);
+  select(id, false);
+}
+function openCard(id) {
+  const c = cardOf(id);
+  if (!c) return;
+  if (c.kind === "terminal" && c.term) { openTerm(c.term.id); return; }
+  S.open = id;
+  deeper(c.kind === "stickyNote" ? "note" : c.kind === "checklist" ? "list" : "card");
+}
+function local(e) { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; }
+/// Own (owner request 2026-11-27, BUGS #336): the link a tap on the empty canvas hits (18 px round its line), to disconnect it.
+function linkAt(p) {
+  const sc = (c) => ({ x: S.panX + (c.x + c.w / 2) * U * S.zoom, y: S.panY + (c.y + c.h / 2) * U * S.zoom });
+  let best = null, dist = 18;
+  const near = (m, n) => {
+    const dx = n.x - m.x, dy = n.y - m.y, len = dx * dx + dy * dy || 1;
+    const t = Math.max(0, Math.min(1, ((p.x - m.x) * dx + (p.y - m.y) * dy) / len));
+    return Math.hypot(p.x - (m.x + t * dx), p.y - (m.y + t * dy));
+  };
+  const scr = ([x, y]) => ({ x: S.panX + x * U * S.zoom, y: S.panY + y * U * S.zoom });
+  for (const l of S.view.links) {
+    const a = cardOf(l.a), b = cardOf(l.b);
+    if (!a || !b) continue;
+    let d = Infinity;
+    if (flags.rope) { const pts = ropeOf(l, a, b).pts.map(scr); for (let i = 0; i + 1 < pts.length; i++) d = Math.min(d, near(pts[i], pts[i + 1])); }
+    else d = near(sc(a), sc(b));
+    if (d < dist) { dist = d; best = l; }
+  }
+  return best;
+}
+cv.addEventListener("contextmenu", (e) => e.preventDefault());
+function down(e) {
+  if (e.target.closest(".float")) return;
+  // Own (owner report 2026-11-27, BUGS #336): a first finger down means no other is: a lift the page missed (the
+  // system took the touch) must not leave a ghost finger that turns every drag into a pinch.
+  if (e.isPrimary) { ptrs.clear(); g = null; }
+  if (e.pointerType !== "touch") { try { cv.setPointerCapture(e.pointerId); } catch (err) {} }
+  ptrs.set(e.pointerId, local(e));
+  if (ptrs.size === 2) {
+    const [p, q] = [...ptrs.values()];
+    // Two fingers: pinch and pan the canvas; a card held by the first finger stays where it is.
+    if (g && g.type === "resize") { resized(); }
+    if (g && g.type === "draw") $("#drawLive").setAttribute("d", "");
+    if (g && g.type === "card") { clearTimeout(g.timer); if (g.moved) drop(); }
+    const m = { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 };
+    g = { type: "pinch", d0: Math.hypot(p.x - q.x, p.y - q.y) || 1, z0: S.zoom, wx: (m.x - S.panX) / S.zoom, wy: (m.y - S.panY) / S.zoom };
+    return;
+  }
+  if (ptrs.size > 2) return;
+  if (S.draw) {
+    const p = local(e), w = { x: (p.x - S.panX) / (S.zoom * U), y: (p.y - S.panY) / (S.zoom * U) };
+    g = { type: "draw", pts: [[Math.round(w.x), Math.round(w.y)]] };
+    const live = $("#drawLive");
+    g.width = penWidth();
+    live.setAttribute("stroke", S.pen); live.setAttribute("stroke-width", (g.width * U).toFixed(2)); live.setAttribute("d", "");
+    return;
+  }
+  const p = local(e), el = e.target.closest(".c");
+  const c = el && cardOf(el.dataset.id);
+  // Own (owner request 2026-11-27, BUGS #373): an edge or a corner of the chosen card resizes it.
+  const handle = c && S.selected === c.id && e.target.closest(".rh");
+  if (handle) {
+    g = { type: "resize", id: c.id, e: handle.dataset.e, x0: p.x, y0: p.y, cx: c.x, cy: c.y, w0: c.w, h0: c.h, nx: c.x, ny: c.y, nw: c.w, nh: c.h };
+    buzz(8);
+    return;
+  }
+  // Own (owner report 2026-11-27, BUGS #336): a finger on a card not chosen pans the canvas (zoomed in, cards cover it
+  // all); the chosen card, or one held down, moves.
+  // Own (owner report 2026-11-27, BUGS #367): the chosen card moves by its title row (or held down); a finger on its
+  // body (a terminal's lines) pans as on any card, the window staying where it is.
+  const head = !!e.target.closest(".ch");
+  g = c ? { type: "card", id: c.id, x0: p.x, y0: p.y, cx: c.x, cy: c.y, nx: c.x, ny: c.y, moved: false, move: S.selected === c.id && head } : { type: "pan", x0: p.x, y0: p.y, px: S.panX, py: S.panY, moved: false };
+  const body = c && S.selected === c.id && e.target.closest(".nb, .lb, .tc");
+  if (body && body.scrollHeight > body.clientHeight + 2) g.body = body;
+  if (c) g.timer = setTimeout(() => { if (g && g.id === c.id && !g.moved) { g.long = true; g.move = true; buzz("lift"); S.connectFrom = null; select(c.id, true); } }, 460);
+}
+function move(e) {
+  if (!ptrs.has(e.pointerId)) return;
+  const p = local(e);
+  ptrs.set(e.pointerId, p);
+  if (!g) return;
+  if (g.type === "resize") {
+    const dx = (p.x - g.x0) / (S.zoom * U), dy = (p.y - g.y0) / (S.zoom * U), E = g.e;
+    const clampW = (w) => Math.min(4000, Math.max(160, w)), clampH = (h) => Math.min(3000, Math.max(100, h));
+    if (E.includes("r")) g.nw = Math.round(clampW(g.w0 + dx));
+    if (E.includes("l")) { g.nw = Math.round(clampW(g.w0 - dx)); g.nx = Math.round(g.cx + g.w0 - g.nw); }
+    if (E.includes("b")) g.nh = Math.round(clampH(g.h0 + dy));
+    if (E.includes("t")) { g.nh = Math.round(clampH(g.h0 - dy)); g.ny = Math.round(g.cy + g.h0 - g.nh); }
+    const el = cardEls.get(g.id);
+    if (el) { el.style.width = g.nw * U + "px"; el.style.height = g.nh * U + "px"; el.style.transform = `translate3d(${g.nx * U}px, ${g.ny * U}px, 0)`; }
+    return;
+  }
+  if (g.type === "draw") {
+    const w = [Math.round((p.x - S.panX) / (S.zoom * U)), Math.round((p.y - S.panY) / (S.zoom * U))], last = g.pts[g.pts.length - 1];
+    if (Math.hypot(w[0] - last[0], w[1] - last[1]) * S.zoom * U < 2) return;
+    g.pts.push(w);
+    $("#drawLive").setAttribute("d", "M" + g.pts.map((q) => `${(q[0] * U).toFixed(1)} ${(q[1] * U).toFixed(1)}`).join("L"));
+    return;
+  }
+  if (g.type === "pinch" && ptrs.size === 2) {
+    const [a, b] = [...ptrs.values()];
+    const m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+    const was = S.zoom;
+    S.zoom = Math.min(3, Math.max(0.1, g.z0 * Math.hypot(a.x - b.x, a.y - b.y) / g.d0));
+    if ((S.zoom === 3 || S.zoom === 0.1) && was !== S.zoom) setTimeout(() => buzz("tick"), 0);
+    S.panX = m.x - g.wx * S.zoom; S.panY = m.y - g.wy * S.zoom;
+    return tick();
+  }
+  const dx = p.x - g.x0, dy = p.y - g.y0;
+  if (!g.moved && Math.hypot(dx, dy) < 6) return;
+  if (g.type === "card" && !g.move && !g.moved) { clearTimeout(g.timer); g = { type: "pan", x0: g.x0, y0: g.y0, px: S.panX, py: S.panY, moved: false }; }
+  if (g.type === "card" && !g.moved && !g.long && g.body && Math.abs(dy) > Math.abs(dx)) { clearTimeout(g.timer); g = { type: "scroll", el: g.body, y0: g.y0, st: g.body.scrollTop, moved: true }; }
+  if (g.type === "scroll") { g.el.scrollTop = g.st - (p.y - g.y0); return; }
+  if (!g.moved) { g.moved = true; clearTimeout(g.timer); if (g.type === "card") { const el = cardEls.get(g.id); if (el) el.classList.add("drag"); } }
+  if (g.type === "card") { g.nx = g.cx + dx / (S.zoom * U); g.ny = g.cy + dy / (S.zoom * U); }
+  else { S.panX = g.px + dx; S.panY = g.py + dy; }
+  tick();
+}
+/// A resize ended: its place and size sent, as the desktop's card takes them.
+function resized() {
+  const r = g;
+  g = null;
+  if (!r || r.type !== "resize") return;
+  if (r.nx !== r.cx || r.ny !== r.cy) edit({ op: "move", id: r.id, x: r.nx, y: r.ny });
+  if (r.nw !== r.w0 || r.nh !== r.h0) { edit({ op: "resize", id: r.id, w: r.nw, h: r.nh }); buzz("drop"); }
+}
+function drop() {
+  const el = cardEls.get(g.id);
+  if (el) el.classList.remove("drag");
+  edit({ op: "move", id: g.id, x: Math.round(g.nx), y: Math.round(g.ny) });
+  buzz("drop");
+}
+function release(e) {
+  if (!ptrs.delete(e.pointerId) || !g) return;
+  if (g.type === "pinch") { if (ptrs.size === 0) g = null; return; }
+  if (g.type === "resize") { resized(); return; }
+  if (g.type === "scroll") { g = null; return; }
+  if (g.type === "draw") {
+    const was = g, pts = g.pts;
+    g = null;
+    $("#drawLive").setAttribute("d", "");
+    if (pts.length > 1) { const temp = uuid(); S.drawn.push(temp); edit({ op: "draw", temp, points: pts, color: S.pen, width: was.width }); buzz(5); }
+    return;
+  }
+  clearTimeout(g.timer);
+  const was = g;
+  if (was.type === "card") {
+    if (was.moved) drop();
+    g = null;
+    if (!was.moved && !was.long && e.type === "pointerup") tapCard(was.id);
+    else if (was.moved) renderCanvas();
+  } else {
+    g = null;
+    if (was.moved || e.type !== "pointerup") return;
+    const l = !S.connectFrom && linkAt(local(e));
+    if (l) { S.selected = null; S.bar = false; S.link = linkKey(l); buzz(10); render(); return; }
+    if (S.selected || S.connectFrom || S.link) { S.connectFrom = null; select(null); }
+  }
+}
+// Own (owner report 2026-11-27, BUGS #350): on a phone the fingers come as touch events, each move kept from the
+// browser (preventDefault): on the owner's phone the WebView took the drags and pinches for its own gestures and cancelled
+// the pointers, so the canvas neither moved nor zoomed while taps still worked. A mouse keeps the pointer events.
+const TOUCH = "ontouchstart" in window;
+const finger = (t, type, primary) => ({ pointerId: "t" + t.identifier, clientX: t.clientX, clientY: t.clientY, isPrimary: primary, target: t.target instanceof Element ? t.target : cv, type, pointerType: "touch" });
+cv.addEventListener("pointerdown", (e) => { if (!(TOUCH && e.pointerType === "touch")) down(e); });
+cv.addEventListener("pointermove", (e) => { if (!(TOUCH && e.pointerType === "touch")) move(e); });
+cv.addEventListener("pointerup", (e) => { if (!(TOUCH && e.pointerType === "touch")) release(e); });
+cv.addEventListener("pointercancel", (e) => { if (!(TOUCH && e.pointerType === "touch")) release(e); });
+// Own (owner report 2026-11-27, BUGS #352): the fingers the page holds are only those the system still has down (a lift
+// it never told, in the app's WebView, left one that froze the canvas until a button was pressed).
+function sync(e) {
+  const down = new Set([...e.touches].map((t) => "t" + t.identifier));
+  for (const id of [...ptrs.keys()]) if (String(id).startsWith("t") && !down.has(id)) ptrs.delete(id);
+  if (g && g.type === "pinch" && ptrs.size < 2) g = null;
+  if (g && g.type === "resize" && ptrs.size === 0) resized();
+}
+/// The last touches, sent to the PC (wire/diag.log) when a zoom button is pressed soon after a gesture: what froze.
+const DIAG = [];
+let lastTouch = 0;
+function note(kind, e) {
+  lastTouch = Date.now();
+  DIAG.push(`${lastTouch % 100000} ${kind} t=${e.touches.length} c=${[...e.changedTouches].map((t) => t.identifier).join(",")} p=${[...ptrs.keys()].join(",")} g=${g ? g.type : "-"} z=${S.zoom.toFixed(3)} x=${Math.round(S.panX)} y=${Math.round(S.panY)}`);
+  if (DIAG.length > 160) DIAG.splice(0, DIAG.length - 160);
+}
+function report(why) {
+  if (Date.now() - lastTouch > 20000 || !DIAG.length) return;
+  const lines = DIAG.splice(0);
+  fetch("/api/diag", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ why, ua: navigator.userAgent, app: !!app, lines }) }).catch(() => {});
+}
+cv.addEventListener("touchstart", (e) => {
+  sync(e); note("start", e);
+  const first = e.touches.length === e.changedTouches.length;
+  [...e.changedTouches].forEach((t, i) => down(finger(t, "pointerdown", first && i === 0)));
+}, { passive: false });
+cv.addEventListener("touchmove", (e) => {
+  if ([...e.changedTouches].some((t) => ptrs.has("t" + t.identifier))) e.preventDefault();
+  if (DIAG.length < 2 || !/ move /.test(DIAG[DIAG.length - 1])) note("move", e);
+  for (const t of e.changedTouches) move(finger(t, "pointermove", false));
+}, { passive: false });
+cv.addEventListener("touchend", (e) => { for (const t of e.changedTouches) release(finger(t, "pointerup", false)); sync(e); note("end", e); }, { passive: false });
+cv.addEventListener("touchcancel", (e) => { for (const t of e.changedTouches) release(finger(t, "pointercancel", false)); sync(e); note("cancel", e); }, { passive: false });
+cv.addEventListener("wheel", (e) => {
+  e.preventDefault();
+  const p = local(e), z = Math.min(3, Math.max(0.1, S.zoom * Math.exp(-e.deltaY / 400)));
+  S.panX = p.x - (p.x - S.panX) * (z / S.zoom); S.panY = p.y - (p.y - S.panY) * (z / S.zoom); S.zoom = z;
+  tick();
+}, { passive: false });
+
+function renderKinds() {
+  keyed($("#kinds"), S.kinds, (k) => k.kind, (k) => `<button class="kind" data-act="make" data-kind="${esc(k.kind)}"><span style="background:${TINT[k.kind] || "#cdb9d8"}">${esc(MARK[k.kind] || k.name.slice(0, 2))}</span><em>${esc(k.name)}</em></button>`);
+}
+function openCreate() {
+  renderKinds();
+  const box = $("#create");
+  box.hidden = false;
+  anim(box.querySelector(".shade"), [{ opacity: 0 }, { opacity: 1 }], { duration: 240 });
+  anim(box.querySelector(".sheet"), [{ transform: "translateY(100%)" }, { transform: "none" }], { duration: 460, easing: "cubic-bezier(.2,1.18,.35,1)" });
+  buzz(6);
+}
+function closeCreate() {
+  const box = $("#create");
+  anim(box.querySelector(".shade"), [{ opacity: 1 }, { opacity: 0 }], { duration: 200 });
+  const a = anim(box.querySelector(".sheet"), [{ transform: "none" }, { transform: "translateY(100%)" }], { duration: 220, easing: "cubic-bezier(.4,0,1,1)" });
+  a ? (a.onfinish = () => (box.hidden = true)) : (box.hidden = true);
+}
+function make(kind, preset) {
+  const k = S.kinds.find((x) => x.kind === kind);
+  if (!k || !S.ws) return;
+  // Own (owner request 2026-11-27, BUGS #336): a terminal starts as an agent or the shell, from the desktop's presets.
+  if (kind === "terminal" && preset === undefined && S.presets.length > 1) {
+    closeCreate();
+    return setTimeout(() => openSheet("Novo terminal", S.presets.map((p) => ({ label: p.name, sub: { claude: "Claude Code", codex: "Codex", antigravity: "Antigravity", shell: "Terminal" }[agentOfPreset(p)], icon: agentIcon(agentOfPreset(p)), run: () => make("terminal", p.id) }))), 180);
+  }
+  const r = cv.getBoundingClientRect();
+  const cx = (r.width / 2 - S.panX) / S.zoom / U, cy = (r.height / 2 - S.panY) / S.zoom / U;
+  const id = uuid();
+  closeCreate();
+  const p = S.presets.find((x) => x.id === preset) || (kind === "terminal" && S.presets[0]);
+  edit(Object.assign({ op: "create", id, kind, x: Math.round(cx - k.w / 2), y: Math.round(cy - k.h / 2) }, p ? { preset: p.id, label: p.name } : {}));
+  buzz([8, 30, 12]);
+  select(id, false);
+}
+
+// ---- Nota, Checklist, any card --------------------------------------------------------------------------------------
+const linksText = (id) => neighbours(id).map(titleOf).join(", ") || "nada";
+function gone() { toast("Este card não existe mais."); back(); }
+function renderNote() {
+  const c = cardOf(S.open);
+  if (!c) return S.base && S.base.id === S.ws ? gone() : null;
+  $("#noteLinks").textContent = "Ligada a: " + linksText(c.id);
+  const ta = $("#noteText");
+  if (document.activeElement !== ta && ta.value !== (c.text || "")) ta.value = c.text || "";
+}
+function renderList() {
+  const c = cardOf(S.open);
+  if (!c) return S.base && S.base.id === S.ws ? gone() : null;
+  const items = c.items || [];
+  $("#listLinks").textContent = `Ligado a: ${linksText(c.id)} · ${items.filter((i) => i.done).length} de ${items.length} feitos`;
+  keyed($("#items"), items, (i) => i.id, (i) => `<button class="item ${i.done ? "done" : ""}" data-act="toggleItem" data-id="${esc(i.id)}"><span class="box">${ICON.check("#ffffff", 14, 3)}</span><span class="t">${esc(i.text)}</span></button>`,
+    (n, old) => !old && anim(n, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 280 }));
+}
+function renderCard() {
+  const c = cardOf(S.open);
+  if (!c) return S.base && S.base.id === S.ws ? gone() : null;
+  $("#cardHead").textContent = `${kindName(c.kind)} · ligado a: ${linksText(c.id)}`;
+  const text = c.text || "Nada para ler aqui; abra no PC.";
+  if ($("#cardText").textContent !== text) $("#cardText").textContent = text;
+  const portal = c.kind === "portal";
+  $("#portalBox").hidden = !portal;
+  $("#s-card .paper").hidden = portal;
+  $("#cardHint").textContent = portal ? `${c.text || ""} · ligado a: ${linksText(c.id)}. A página como está agora no PC, atualizada a cada poucos segundos.` : "Este card se mexe no canvas; o conteúdo dele você vê aqui.";
+  if (portal && portalFor !== c.id) { portalFor = c.id; $("#portalImg").removeAttribute("src"); $("#portalNote").textContent = "Carregando a página do PC…"; }
+  if (portal && !portalLoop) { portalLoop = true; portalShot(); }
+}
+/// Own (owner request 2026-11-27, BUGS #378): the open portal's picture, asked of the PC every 2.5 s while it is shown.
+let portalLoop = false, portalFor = null;
+async function portalShot() {
+  const c = cardOf(S.open);
+  if (S.screen !== "card" || !c || c.kind !== "portal") { portalLoop = false; return; }
+  if (!document.hidden) {
+    try {
+      const r = await fetch("/api/portal-shot?id=" + encodeURIComponent(c.id), { cache: "no-store" });
+      if (r.ok && portalFor === c.id) {
+        const img = $("#portalImg"), old = img.src;
+        img.src = URL.createObjectURL(await r.blob());
+        if (old.startsWith("blob:")) URL.revokeObjectURL(old);
+        $("#portalNote").textContent = "";
+      } else if (!r.ok && portalFor === c.id) {
+        $("#portalNote").textContent = r.status === 404 ? "O portal não está aberto no PC agora: deixe o card na tela do PC, ou ligue \"Manter em segundo plano\" nele, para vê-lo aqui." : "O PC não mandou a imagem.";
+      }
+    } catch (e) {}
+  }
+  setTimeout(portalShot, 2500);
+}
+function addItem() {
+  const input = $("#itemInput"), text = input.value.trim(), c = cardOf(S.open);
+  if (!text || !c) return;
+  input.value = "";
+  edit({ op: "items", id: c.id, items: (c.items || []).concat([{ id: uuid(), text, done: false }]) });
+  buzz(8);
+}
+$("#noteText").addEventListener("input", (e) => { if (S.open) edit({ op: "note", id: S.open, text: e.target.value }); });
+
+// ---- Grupos (the phone's own, kept on the PC) -----------------------------------------------------------------------
+function saveGroups() {
+  api("/api/groups", S.groups).then((g) => { S.groups = g; }).catch((e) => { if (e.message !== "code") toast("Não salvou o grupo: " + e.message); });
+  renderTerms();
+}
+// Own (BUGS #364): a group is the canvas's, so it is made with a terminal of this workspace in it (an empty one would
+// not stay): from a terminal's menu it takes that one, from "+ Novo grupo" the one picked next.
+function newGroup(then) {
+  openSheet("Novo grupo", [{ label: "Criar grupo", needs: true, run: (name) => {
+    const gr = { id: uuid(), name, ws: S.ws, terms: [], open: true };
+    if (then) { S.groups.push(gr); return then(gr); }
+    const here = S.terms.filter((t) => t.workspaceId === S.ws);
+    if (!here.length) return toast("Nenhum terminal neste workspace para pôr no grupo.");
+    setTimeout(() => openSheet(`${name}: escolha um terminal`, here.map((t) => ({ label: t.name, icon: agentIcon(t.agent, t.color), run: () => {
+      S.groups.forEach((x) => (x.terms = x.terms.filter((i) => i !== t.id)));
+      gr.terms.push(t.id); S.groups.push(gr); saveGroups(); toast(`${t.name} em ${name}.`);
+    } }))), 240);
+  } }], { placeholder: "Nome do grupo" });
+}
+function groupMenu(id) {
+  const gr = S.groups.find((x) => x.id === id);
+  if (!gr) return;
+  openSheet(gr.name, [
+    { label: "Renomear", needs: true, run: (name) => { gr.name = name; saveGroups(); } },
+    { label: "Desagrupar", sub: "Os terminais ficam; só saem do grupo (no PC também)", danger: true, run: () => { gr.terms = []; saveGroups(); } },
+  ], { placeholder: "Nome do grupo", value: gr.name });
+}
+function termMenu(termId) {
+  const t = S.terms.find((x) => x.id === termId);
+  if (!t) return;
+  const now = S.groups.find((gr) => gr.terms.includes(termId));
+  const put = (gr) => { S.groups.forEach((x) => (x.terms = x.terms.filter((i) => i !== termId))); if (gr) { gr.terms.push(termId); gr.open = true; } saveGroups(); toast(gr ? `${t.name} em ${gr.name}.` : `${t.name} saiu do grupo.`); };
+  openSheet(`${t.name}: grupo`, S.groups.filter((gr) => gr !== now && (!gr.ws || gr.ws === t.workspaceId)).map((gr) => ({ label: gr.name, sub: `${gr.terms.length} terminais`, run: () => put(gr) }))
+    .concat([{ label: "Novo grupo…", run: () => setTimeout(() => newGroup(put), 240) }], now ? [{ label: `Tirar de ${now.name}`, danger: true, run: () => put(null) }] : []));
+}
+// A terminal held down in the list: its group.
+{
+  let held = null;
+  const list = $("#termList");
+  list.addEventListener("pointerdown", (e) => {
+    const b = e.target.closest(".term");
+    if (!b) return;
+    const h = { at: { x: e.clientX, y: e.clientY }, fired: false };
+    h.timer = setTimeout(() => { h.fired = true; buzz(18); termMenu(b.dataset.id); }, 480);
+    held = h;
+  });
+  const off = (e) => { if (held && (e.type !== "pointermove" || Math.hypot(e.clientX - held.at.x, e.clientY - held.at.y) > 8)) clearTimeout(held.timer); };
+  ["pointermove", "pointerup", "pointercancel"].forEach((t) => list.addEventListener(t, off));
+  list.addEventListener("contextmenu", (e) => e.preventDefault());
+  // The tap that ends a hold does not also open the terminal.
+  list.addEventListener("click", (e) => { if (held && held.fired) { e.stopPropagation(); e.preventDefault(); } held = null; }, true);
+}
+
+// ---- Lead -----------------------------------------------------------------------------------------------------------
+function renderLead() {
+  try { if (localStorage.getItem("leadIntroClosed")) $("#leadIntro").hidden = true; } catch (e) {}
+  const maestros = S.terms.filter((t) => t.maestro);
+  keyed($("#marks"), maestros.length ? maestros : [{ none: true }], (m) => m.id || "none", (m) => m.none ? `<span style="font-size:13px;color:var(--mute)">Nenhum Maestro aberto.</span>` :
+    `<button class="mchip ${S.marks.has(m.id) ? "on" : ""}" data-act="mark" data-id="${esc(m.id)}"><span class="dot" style="background:${DOT[m.state] || "#6b5a73"}"></span>${esc(m.name)}</button>`);
+  const names = maestros.filter((m) => S.marks.has(m.id)).map((m) => m.name);
+  $("#leadInput").placeholder = names.length ? `Sobre ${names.join(", ")}…` : "Fale com o Lead…";
+  const sc = $("#leadScroll"), atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 60;
+  keyed($("#rounds"), S.rounds.map((r, i) => Object.assign({ i }, r)), (r) => r.i + "|" + r.asked, (r) => `<div class="round-of"><div class="me">${esc(r.asked)}</div><span class="to">→ Lead${r.names ? " · olhando " + esc(r.names) : ""}</span>` +
+    (r.phase === "off" ? "" : `<div class="say" style="white-space:pre-line">${r.phase === "done" ? esc(r.answer) : r.phase === "failed" ? "A IA do Lead falhou: " + esc(r.answer) : `<span class="working" style="padding:0"><i></i><i></i><i></i><span>pensando</span></span>`}</div>`) +
+    (r.sent && r.sent.length ? `<span class="sent">Enviado para ${esc(r.sent.join(", "))}</span>` : "") + `</div>`,
+    (n, old) => !old && anim(n, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 300 }));
+  if (atEnd) sc.scrollTop = sc.scrollHeight;
+}
+// Own (owner checklist 2026-11-27, BUGS #341): "@" in the Lead's field opens a tree, as on the PC: the two groups, each
+// workspace, its terminals and, unfolded with the arrow, what each is connected to. A choice goes into the field.
+let leadTree = [], treeOpen = new Set();
+const CHEV = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>`;
+async function openLeadTree() {
+  try { leadTree = await api("/api/tree"); } catch (e) { return; }
+  if (!treeOpen.size) leadTree.filter((r) => r.depth === 0 && r.kids).slice(0, 1).forEach((r) => treeOpen.add(r.key));
+  $("#leadInput").blur();
+  openSheet("Mencionar", []);
+  renderLeadTree();
+}
+function renderLeadTree() {
+  const out = [];
+  let hideBelow = Infinity;
+  leadTree.forEach((r, i) => {
+    if (r.depth > hideBelow) return;
+    hideBelow = Infinity;
+    const open = treeOpen.has(r.key);
+    if (r.kids && !open) hideBelow = r.depth;
+    const icon = r.agent ? agentIcon(r.agent, r.color) : r.depth === 2 ? `<span class="sq" style="width:12px;height:12px;background:#cdb9d8"></span>` : "";
+    out.push(`<button class="trow ${r.tag ? "" : "ws"}" style="padding-left:${10 + r.depth * 18}px" data-act="treePick" data-i="${i}">` +
+      `<span class="chev ${open ? "open" : ""}" ${r.kids ? `data-act="treeFold" data-i="${i}"` : `style="visibility:hidden"`}>${CHEV}</span>` +
+      (icon ? `<span class="i">${icon}</span>` : "") + `<span class="nm">${r.tag ? "@" : ""}${esc(r.label)}</span>${r.side ? `<small>${esc(r.side)}</small>` : ""}</button>`);
+  });
+  $("#sheetBody").innerHTML = `<div class="tree">${out.join("")}</div>`;
+}
+function treeFold(i) {
+  const r = leadTree[i];
+  if (!r) return;
+  treeOpen.has(r.key) ? treeOpen.delete(r.key) : treeOpen.add(r.key);
+  buzz(6); renderLeadTree();
+}
+function treePick(i) {
+  const r = leadTree[i];
+  if (!r) return;
+  if (!r.tag) { treeFold(i); return; }
+  const input = $("#leadInput"), v = input.value.replace(/@$/, "");
+  input.value = (v && !v.endsWith(" ") ? v + " " : v) + "@" + r.tag + " ";
+  closeSheet(); buzz(8); setTimeout(() => input.focus(), 240);
+}
+$("#leadInput").addEventListener("input", (e) => { if (e.target.value.endsWith("@")) openLeadTree(); });
+async function sendLead() {
+  const input = $("#leadInput"), text = input.value;
+  if (!text.trim()) return;
+  input.value = ""; buzz("send");
+  try { await api("/api/lead", { text, to: [...S.marks] }); } catch (e) { toast("Não foi: " + e.message); input.value = text; }
+  setTimeout(() => poll(true), 300);
+}
+
+// ---- Ajustes --------------------------------------------------------------------------------------------------------
+const SWITCHES = [["asks", "Avisar quando um agente perguntar", "A notificação já traz os botões da pergunta"], ["done", "Avisar quando terminar", "Um terminal parou de trabalhar"], ["vibrate", "Vibrar", "Junto com os avisos e os toques"], ["rope", "Conexões como corda", "Penduram e balançam com física, como no PC"]];
+// Own (owner request 2026-11-28, BUGS #383): a theme for the phone, chosen in Ajustes; "Igual ao PC" (the default)
+// follows the PC's. Its colours come from /api/themes and set the page's colour variables; Orkestri keeps the page's own.
+let themes = null, themesAt = 0;
+let themePick = (() => { try { return localStorage.getItem("wireTheme") || ""; } catch (e) { return ""; } })();
+const THEME_VARS = ["--ground", "--glass", "--glass2", "--glass3", "--accent", "--accent-rgb", "--sel", "--accent-text", "--ink", "--ink2", "--soft", "--soft2", "--mute", "--mute2", "--card", "--card2", "--deep", "--head", "--head2", "--line", "--line2", "--glow1", "--glow2"];
+const rgbOf = (h) => { h = String(h || "").replace("#", ""); if (h.length < 6) h = h.split("").map((c) => c + c).join(""); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) || 0); };
+async function loadThemes() {
+  themesAt = Date.now();
+  try { themes = await api("/api/themes"); } catch (e) { return; }
+  applyTheme();
+  if (S.screen === "settings") renderSettings();
+}
+function applyTheme() {
+  const key = themePick || (themes && themes.current) || "orkestri";
+  const th = themes && themes.list.find((t) => t.key === key);
+  const st = document.documentElement.style;
+  THEME_VARS.forEach((v) => st.removeProperty(v));
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (!th || key === "orkestri") { meta.content = "#12051a"; return; }
+  const c = th.colors, a = c.accent, g = rgbOf(c.background), ar = rgbOf(a), glass = rgbOf(c.glass_rgb).join(" ");
+  const set = { "--ground": c.background, "--glass": glass, "--glass2": glass, "--glass3": glass, "--accent": a, "--accent-rgb": ar.join(" "),
+    "--sel": ar.map((v, i) => Math.round(v * 0.45 + g[i] * 0.55)).join(" "), "--accent-text": c.accent_text || a, "--ink": c.fg, "--ink2": c.fg,
+    "--soft": c.fg_muted, "--soft2": c.fg_muted, "--mute": c.fg_subtle, "--mute2": c.fg_subtle, "--card": c.bg, "--card2": c.bg, "--deep": c.background,
+    "--head": c.bg_elevated, "--head2": c.bg_elevated, "--line": c.border, "--line2": c.border_strong,
+    "--glow1": `color-mix(in srgb, ${a} 38%, transparent)`, "--glow2": `color-mix(in srgb, ${c.link_active || a} 28%, transparent)` };
+  for (const k in set) st.setProperty(k, set[k]);
+  meta.content = c.background.slice(0, 7);
+}
+function pickTheme(key) {
+  themePick = key;
+  try { localStorage.setItem("wireTheme", key); } catch (e) {}
+  applyTheme(); buzz(6); renderSettings();
+}
+function renderThemes() {
+  const box = $("#themes");
+  if (!themes) { box.innerHTML = `<div class="muted">Carregando os temas do PC…</div>`; return; }
+  const pc = themes.list.find((t) => t.key === themes.current);
+  const rows = [["", "Igual ao PC", pc ? pc.label : "", pc]].concat(themes.list.map((t) => [t.key, t.label, t.dark ? "Escuro" : "Claro", t]));
+  const html = rows.map(([key, name, sub, t]) => `<button class="sw" data-act="theme" data-key="${esc(key)}"><span class="sw3">${t ? [t.colors.background, t.colors.accent, t.colors.fg].map((c) => `<i style="background:${esc(c)}"></i>`).join("") : ""}</span><span class="w"><b>${esc(name)}</b><small>${esc(sub)}</small></span><span class="chk">${key === themePick ? "✓" : ""}</span></button>`).join("");
+  if (box._h !== html) { box.innerHTML = html; box._h = html; }
+}
+function renderSettings() {
+  if (Date.now() - themesAt > 30000) loadThemes();
+  renderThemes();
+  $("#pcState").textContent = S.online ? `${away ? "Fora de casa" : "Rede local"} · Conectado${S.ms != null ? " · " + S.ms + " ms" : ""}` : "Sem conexão";
+  $("#pcIcon").setAttribute("stroke", S.online ? "#4fd08a" : "#6b5a73");
+  keyed($("#switches"), SWITCHES, (s) => s[0], (s) => `<button class="sw ${flags[s[0]] ? "on" : ""}" data-act="flip" data-key="${s[0]}"><span class="w"><b>${s[1]}</b><small>${s[2]}</small></span><span class="track"><i></i></span></button>`);
+}
+function flip(key) {
+  flags[key] = !flags[key];
+  try { localStorage.setItem("wireFlags", JSON.stringify(flags)); } catch (e) {}
+  if (app) app.flags(JSON.stringify(flags));
+  if (key === "rope") { ropes.clear(); renderCanvas(); }
+  if (flags[key] && !["vibrate", "rope"].includes(key) && window.Notification && Notification.permission === "default") Notification.requestPermission().catch(() => {});
+  buzz(10);
+  // Flipped in place, so the knob slides.
+  const el = document.querySelector(`.sw[data-key="${key}"]`);
+  if (el) { el.classList.toggle("on", flags[key]); el._h = null; }
+}
+/// A terminal that started asking, or stopped working: a notice (system notification when the page is not in front).
+function notice(title, body) {
+  buzz("alert");
+  if (document.hidden && window.Notification && Notification.permission === "granted") { try { new Notification(title, { body, icon: "/icon.png", tag: title }); } catch (e) {} }
+}
+
+// ---- Pairing --------------------------------------------------------------------------------------------------------
+function toPair() {
+  if (S.screen !== "pair") $("#s-" + S.screen).hidden = true;
+  S.screen = "pair";
+  $("#bar").hidden = true; $("#stage").hidden = true; $("#tabs").hidden = true; $("#s-pair").hidden = false;
+}
+// Own (owner request 2026-11-27, BUGS #366): two devices at most; a third is told how to make room.
+const FULL = "Já há 2 aparelhos conectados a este PC. Desconecte um no Orkestri do PC (Configurações › Wire).";
+async function login(k) {
+  k = (k || "").trim().toUpperCase();
+  if (!k) return;
+  try {
+    const r = await fetch("/api/ping?k=" + encodeURIComponent(k), { cache: "no-store" });
+    if (r.ok) { $("#pairErr").textContent = ""; buzz("success"); start(); } else { $("#pairErr").textContent = r.status === 409 ? FULL : "Código errado."; buzz("error"); anim($("#code"), [{ transform: "translateX(-8px)" }, { transform: "translateX(8px)" }, { transform: "none" }], { duration: 240 }); }
+  } catch (e) { $("#pairErr").textContent = "O PC não respondeu."; }
+}
+$("#code").addEventListener("keydown", (e) => { if (e.key === "Enter") login(e.target.value); });
+$("#qrFile").addEventListener("change", async (e) => {
+  const file = e.target.files[0];
+  e.target.value = "";
+  if (!file) return;
+  try {
+    const found = await new BarcodeDetector({ formats: ["qr_code"] }).detect(await createImageBitmap(file));
+    const v = found[0] && found[0].rawValue, k = v && (v.match(/[?&]k=([^&]+)/) || [])[1];
+    if (!k) { $("#pairErr").textContent = "Não achei o QR na foto."; return; }
+    const url = new URL(v, location.href);
+    if (url.host === location.host) login(decodeURIComponent(k)); else location.href = v;
+  } catch (err) { $("#pairErr").textContent = "Não consegui ler a foto."; }
+});
+
+// ---- Taps -----------------------------------------------------------------------------------------------------------
+const ACT = {
+  drawMode: () => { S.draw = !S.draw; if (S.draw) { S.selected = null; S.bar = false; S.connectFrom = null; S.link = null; } buzz(8); render(); },
+  drawColor: (t) => { S.pen = t.dataset.c; document.querySelectorAll("#drawBar .dot").forEach((d) => d.classList.toggle("on", d === t)); buzz(5); },
+  drawUndo: () => {
+    const id = S.drawn.pop();
+    if (!id) return toast("Nada desenhado daqui para desfazer.");
+    const waiting = S.pending.findIndex((p) => p.op === "draw" && p.temp === id);
+    if (waiting >= 0) { S.pending.splice(waiting, 1); recompute(); render(); } else edit({ op: "undraw", ids: [id] });
+    buzz(8);
+  },
+  portalReload: async () => { const c = cardOf(S.open); if (!c) return; try { await api("/api/portal-reload", { id: c.id }); toast("Recarregando no PC."); } catch (e) { toast("O portal não está aberto no PC."); } },
+  portalOpen: () => { const c = cardOf(S.open); if (c && /^https?:/.test(c.text || "")) window.open(c.text, "_blank"); },
+  tab: (t) => tab(t.dataset.tab), back, raw: () => { S.raw = !S.raw; renderBar(); renderChat(); },
+  pickWs: (t) => { if (S.ws !== t.dataset.id) { pickWs(t.dataset.id); buzz(6); } },
+  openTerm: (t) => openTerm(t.dataset.id), openCard: (t) => openCard(t.dataset.id),
+  tool: (t) => { const k = t.dataset.key; openedTools.has(k) ? openedTools.delete(k) : openedTools.add(k); renderChat(); },
+  choose: async (t) => {
+    const pick = +t.dataset.pick, m = S.scr && S.scr.menu;
+    if (!m) return;
+    buzz("heavy");
+    S.answered[S.term] = { label: m.choices[pick].label, at: Date.now() };
+    try { await api("/api/choose", { id: S.term, pick }); } catch (e) { toast("A pergunta já mudou."); }
+    setTimeout(() => poll(true), 350);
+  },
+  sendChat, mic: (t) => record(t), clip, sendLead, chooseWords: (t) => chooseWords(+t.dataset.pick),
+  unattach: (t) => { S.attach[S.term] = (S.attach[S.term] || []).filter((a) => a.key !== t.dataset.key); renderChat(); },
+  closeSheet, sheetPick: (t) => pickSheet(+t.dataset.i),
+  treePick: (t) => treePick(+t.dataset.i), treeFold: (t) => treeFold(+t.dataset.i),
+  closeIntro: () => { try { localStorage.setItem("leadIntroClosed", "1"); } catch (e) {} const el = $("#leadIntro"); const a = anim(el, [{ opacity: 1, transform: "none" }, { opacity: 0, transform: "scale(.96)" }], { duration: 200 }); a ? (a.onfinish = () => (el.hidden = true)) : (el.hidden = true); },
+  newGroup: () => newGroup(), groupMenu: (t) => groupMenu(t.dataset.id),
+  foldGroup: (t) => { const gr = S.groups.find((x) => x.id === t.dataset.id); if (!gr) return; gr.open = !gr.open; buzz(6); saveGroups(); },
+  cancelLink: () => { S.link = null; render(); },
+  unlinkSel: () => { const l = S.view.links.find((x) => linkKey(x) === S.link); S.link = null; if (l) { edit({ op: "unlink", a: l.a, b: l.b }); buzz("snap"); toast("Desconectados."); } },
+  mark: (t) => { const id = t.dataset.id; S.marks.has(id) ? S.marks.delete(id) : S.marks.add(id); buzz(6); renderLead(); },
+  zoomIn: () => { report("zoomIn"); zoomBy(1.25); }, zoomOut: () => { report("zoomOut"); zoomBy(1 / 1.25); }, fit: () => { report("fit"); fit(true); },
+  openCreate, closeCreate, make: (t) => make(t.dataset.kind),
+  openSel: () => S.selected && openCard(S.selected),
+  connect: () => { S.connectFrom = S.selected; S.selected = null; S.bar = false; buzz("heavy"); render(); },
+  cancelConnect: () => { S.connectFrom = null; render(); },
+  duplicate: () => {
+    const c = cardOf(S.selected);
+    if (!c) return;
+    const temp = uuid();
+    edit({ op: "duplicate", id: c.id, temp, x: Math.round(c.x + 40), y: Math.round(c.y + 40) });
+    buzz("success"); select(temp, false);
+  },
+  remove: (t) => {
+    // A second tap deletes, as the desktop asks before it does.
+    if (!t.classList.contains("sure")) { t.classList.add("sure"); t.querySelector("span").textContent = "Confirmar"; buzz(12); setTimeout(() => { t.classList.remove("sure"); t.querySelector("span").textContent = "Apagar"; }, 2500); return; }
+    const id = S.selected;
+    S.selected = null; S.bar = false;
+    edit({ op: "delete", id }); buzz("delete");
+  },
+  toggleItem: (t) => {
+    const c = cardOf(S.open);
+    if (!c) return;
+    buzz(8);
+    edit({ op: "items", id: c.id, items: (c.items || []).map((i) => (i.id === t.dataset.id ? Object.assign({}, i, { done: !i.done }) : i)) });
+  },
+  addItem, flip: (t) => flip(t.dataset.key), theme: (t) => pickTheme(t.dataset.key),
+  leave: async () => { try { await fetch("/api/logout", { method: "POST" }); } catch (e) {} if (app) app.forget(); else toPair(); },
+  scan: () => { if (app) { app.scan(); return; } if (window.BarcodeDetector) $("#qrFile").click(); else { $("#pairErr").textContent = "Abra a câmera do celular e aponte para o QR do PC."; } },
+  typeCode: () => {
+    if ($("#codeRow").hidden) { $("#codeRow").hidden = false; $("#qrbox").hidden = true; $("#typeBtn").textContent = "Entrar"; $("#code").focus(); anim($("#codeRow"), [{ opacity: 0, transform: "scale(.96)" }, { opacity: 1, transform: "none" }]); }
+    else login($("#code").value);
+  },
+  rename: (t) => {
+    const c = cardOf(S.open);
+    if (!["note", "list", "card"].includes(S.screen) || !c || c.kind === "textBlock" || t.contentEditable === "true") return;
+    t.contentEditable = "true"; t.focus();
+    document.getSelection().selectAllChildren(t);
+  },
+};
+document.addEventListener("click", (e) => {
+  const t = e.target.closest("[data-act]");
+  if (t && ACT[t.dataset.act]) ACT[t.dataset.act](t, e);
+});
+for (const [input, go] of [["#chatInput", sendChat], ["#leadInput", sendLead], ["#itemInput", addItem]]) $(input).addEventListener("keydown", (e) => { if (e.key === "Enter" && !e.isComposing) { e.preventDefault(); go(); } });
+$("#title").addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } if (e.key === "Escape") { e.target.textContent = titleOf(cardOf(S.open)); e.target.blur(); } });
+$("#title").addEventListener("blur", (e) => {
+  const t = e.target;
+  if (t.contentEditable !== "true") return;
+  t.contentEditable = "false";
+  const name = t.textContent.trim(), c = cardOf(S.open);
+  if (c && name && name !== titleOf(c)) { edit({ op: "rename", id: c.id, name }); buzz(8); }
+  renderBar();
+});
+
+function openTerm(id) {
+  const t = S.terms.find((x) => x.id === id);
+  S.term = id; S.scr = null;
+  $("#msgs").innerHTML = "";
+  if (t && t.workspaceId !== S.ws) pickWs(t.workspaceId);
+  buzz(6);
+  deeper("chat");
+}
+function pickWs(id) {
+  S.ws = id; S.base = null; S.etag = ""; S.selected = null; S.bar = false; S.connectFrom = null; S.fitted = null; drawn = false;
+  for (const el of cardEls.values()) el.remove();
+  for (const p of linkEls.values()) p.remove();
+  cardEls.clear(); linkEls.clear();
+  recompute(); render(); poll(true);
+}
+
+// ---- Polling: the screen shown, every 2 s ---------------------------------------------------------------------------
+let busy = {}, lastWsList = 0;
+async function once(name, f) { if (busy[name]) return; busy[name] = true; try { await f(); S.online = true; } catch (e) { if (e.message !== "code") S.online = false; } finally { busy[name] = false; } }
+async function loadWorkspaces() {
+  const r = await api("/api/workspaces");
+  S.wsList = r.workspaces; S.kinds = r.kinds; S.presets = r.presets || []; S.version = r.version; lastWsList = Date.now();
+  S.groups = await api("/api/groups").catch(() => S.groups);
+  if (!S.ws || !S.wsList.some((w) => w.id === S.ws)) S.ws = (S.wsList.find((w) => w.active) || S.wsList[0] || {}).id || null;
+}
+async function pollTerms() {
+  const list = await api("/api/terminals");
+  for (const t of list) t.name = t.name || "Terminal";
+  const before = new Map(S.terms.map((t) => [t.id, t.state]));
+  for (const t of list) {
+    const was = before.get(t.id);
+    if (was === undefined) continue;
+    if (t.state === "ask" && was !== "ask" && flags.asks) notice(`${t.name} está esperando você`, t.question || "Toque para responder.");
+    else if (was === "working" && !["working", "ask"].includes(t.state) && flags.done) notice(`${t.name} terminou`, lastTwo(t.tail)[1]);
+  }
+  S.terms = list;
+  // Own (BUGS #364): the groups are the canvas's: what the PC grouped since shows here too.
+  S.groups = await api("/api/groups").catch(() => S.groups);
+}
+async function pollWs() {
+  if (!S.ws) return;
+  const seq = S.seq, ws = S.ws;
+  const r = await api(`/api/workspace?id=${encodeURIComponent(ws)}&etag=${encodeURIComponent(S.etag)}`);
+  // An answer that left before the last edits were applied there is older than what we hold.
+  if (r.unchanged || seq !== S.seq || ws !== S.ws || S.inflight.length) return;
+  const first = !S.base;
+  S.base = r; S.etag = r.etag;
+  recompute();
+  if (first && S.screen === "canvas") { renderCanvas(); fit(false); }
+}
+async function poll(now) {
+  if (S.screen === "pair") return;
+  const s = S.screen, jobs = [once("terms", pollTerms)];
+  if (Date.now() - lastWsList > 15000) jobs.push(once("wsList", loadWorkspaces));
+  if (["canvas", "note", "list", "card", "chat"].includes(s) || !S.base) jobs.push(once("ws", pollWs));
+  if (s === "chat" && S.term) jobs.push(once("screen", async () => { const id = S.term, r = await api("/api/screen?id=" + encodeURIComponent(id)); r.id = id; S.scr = r; }));
+  if (s === "lead") jobs.push(once("lead", async () => { S.rounds = await api("/api/lead"); }));
+  if (s === "settings") jobs.push(once("ping", async () => { const t0 = performance.now(); await api("/api/ping?t=" + Date.now()); S.ms = Math.round(performance.now() - t0); }));
+  await Promise.all(jobs);
+  if (!g && S.screen === s) render();
+}
+let pollTimer = 0;
+async function start() {
+  if (location.search) history.replaceState(null, "", "/" + location.hash);
+  if (app) app.flags(JSON.stringify(flags));
+  // Own (BUGS #339): a phone browser on Android is offered the app.
+  $("#getApp").hidden = !!app || !/Android/i.test(navigator.userAgent);
+  try { await loadWorkspaces(); } catch (e) { return; }
+  loadThemes();
+  $("#tabs").hidden = false;
+  S.screen = "pair";
+  // A tab by its name after # (an installed shortcut, a test).
+  const want = location.hash.slice(1);
+  show(TABS.some((t) => t[0] === want) ? want : "terms");
+  clearInterval(pollTimer);
+  pollTimer = setInterval(() => { if (!document.hidden || flags.asks || flags.done) poll(); }, 2000);
+}
+/// The phone's back button in the app: a sheet closes, a screen goes back; false leaves the app.
+window.wireBack = () => {
+  if (!$("#sheet").hidden) { closeSheet(); return true; }
+  if (!$("#create").hidden) { closeCreate(); return true; }
+  if (S.screen === "pair" || (S.screen === "terms" && !S.stack.length)) return false;
+  back(); return true;
+};
+document.addEventListener("visibilitychange", () => { if (!document.hidden) poll(true); });
+fetch("/api/ping", { cache: "no-store" }).then((r) => (r.ok ? start() : toPair())).catch(toPair);
+</script>
+</body>
+</html>

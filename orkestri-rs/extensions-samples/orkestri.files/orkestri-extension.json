@@ -1,0 +1,27 @@
+{
+  "id": "orkestri.files",
+  "name": "Orkestri Files",
+  "version": "1.0.1",
+  "publisher": "orkestri",
+  "description": "A local web app in a card: Python's http.server, a stand-in for VSCodium's serve-web.",
+  "minAppVersion": "0.1.0",
+  "icon": "icon.png",
+  "kinds": ["app"],
+  "permissions": ["process", "localhost"],
+  "agents": false,
+  "contributes": {
+    "apps": [
+      {
+        "id": "server",
+        "name": "Files",
+        "icon": "folder-open",
+        "command": "python",
+        "args": ["-m", "http.server", "${port}", "--bind", "127.0.0.1", "--directory", "${extensionPath}/www"],
+        "port": "auto",
+        "health": "/",
+        "path": "/",
+        "startTimeoutMs": 15000
+      }
+    ]
+  }
+}

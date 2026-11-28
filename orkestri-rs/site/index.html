@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Orkestri: o canvas onde seus agentes tocam juntos</title>
+<meta name="description" content="Orkestri é um canvas infinito para orquestrar agentes de código: terminais, notas, portais e conexões, no Windows, no Linux e no celular.">
+<meta name="theme-color" content="#130013">
+<link rel="icon" href="icon.png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500&display=swap">
+<!-- The site of Orkestri: the brand's plum-black ground and neon (crates/app/src/brand.rs); the videos are the scenes of
+scenes.html recorded by record.js, in the style of the app's introduction. -->
+<style>
+  :root {
+    --ground: #130013; --plum: #340121; --shell: #18162c; --rim: #766cc4; --crimson: #c9024f; --violet: #8109ca; --magenta: #f83abd; --pink: #f753ef;
+    --lav: #c4bdea; --ink: #f6eefc; --soft: rgba(196, 189, 234, .78); --mute: rgba(196, 189, 234, .52); --line: rgba(196, 189, 234, .14);
+    --card: rgba(28, 16, 44, .62); --ease: cubic-bezier(.2, .8, .2, 1);
+    /* A spring (overshoot, settle) for things that land. */
+    --spring: linear(0, .009, .035 2.1%, .141 4.4%, .723 12.9%, .938 16.7%, 1.017 20.4%, 1.041 24.2%, 1.035 28.3%, 1.007 40.8%, .998 54.9%, 1);
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--ground); color: var(--ink); font-family: Geist, system-ui, -apple-system, 'Segoe UI', sans-serif; -webkit-font-smoothing: antialiased; overflow-x: hidden; }
+  a { color: inherit; text-decoration: none; }
+  img, video { display: block; max-width: 100%; }
+  .wrap { width: min(1152px, calc(100% - 32px)); margin: 0 auto; }
+  .center { text-align: center; }
+
+  /* ---- the floating pill nav; the section in view is lit ---- */
+  nav { position: fixed; top: 18px; left: 50%; transform: translateX(-50%); z-index: 50; display: flex; align-items: center; gap: 2px; padding: 6px;
+    border-radius: 999px; background: rgba(24, 12, 34, .72); border: 1px solid var(--line); backdrop-filter: blur(18px) saturate(1.4); -webkit-backdrop-filter: blur(18px) saturate(1.4);
+    box-shadow: 0 10px 40px -14px rgba(0, 0, 0, .8); max-width: calc(100% - 24px); }
+  nav .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; padding: 0 14px 0 8px; font-size: 15px; flex-shrink: 0; white-space: nowrap; }
+  nav .brand img { width: 24px; height: 24px; }
+  nav .links { position: relative; display: flex; }
+  nav .links a { position: relative; z-index: 1; padding: 8px 13px; font-size: 13.5px; color: var(--soft); border-radius: 999px; transition: color .25s; white-space: nowrap; }
+  nav .links a.on, nav .links a:hover { color: #fff; }
+  nav .blob { position: absolute; top: 0; height: 100%; border-radius: 999px; background: rgba(248, 58, 189, .16); border: 1px solid rgba(248, 58, 189, .28);
+    transition: left .45s var(--spring), width .45s var(--spring), opacity .3s; opacity: 0; }
+  .btn-dl { display: inline-flex; align-items: center; gap: 8px; padding: 9px 16px; border-radius: 999px; font-weight: 600; font-size: 14px; color: #fff;
+    background: linear-gradient(90deg, var(--crimson), #c8249e); box-shadow: 0 6px 24px -8px var(--crimson); transition: transform .2s var(--ease), box-shadow .2s; }
+  .btn-dl:hover { transform: translateY(-1px); box-shadow: 0 10px 30px -8px var(--magenta); }
+  .btn-dl svg { width: 16px; height: 16px; }
+  @media (max-width: 860px) { nav .links { display: none; } }
+
+  /* ---- hero ---- */
+  .hero { position: relative; padding: 150px 0 40px; overflow: hidden; }
+  #matrix { position: absolute; inset: 0; width: 100%; height: 100%; -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 45%, transparent 92%); mask-image: linear-gradient(180deg, #000 0%, #000 45%, transparent 92%); }
+  .hero .glow { position: absolute; border-radius: 50%; filter: blur(10px); pointer-events: none; }
+  .mascot { width: 168px; margin: 0 auto 26px; filter: drop-shadow(0 18px 40px rgba(201, 2, 79, .45)); animation: bob 6s ease-in-out infinite; }
+  @keyframes bob { 50% { transform: translateY(-10px) rotate(-1.5deg); } }
+  h1 { font-size: clamp(32px, 5.4vw, 64px); line-height: 1.08; letter-spacing: -.035em; margin: 0; font-weight: 800; }
+  h1 .w { display: inline-block; opacity: 0; transform: translateY(28px); filter: blur(10px); animation: word .9s var(--ease) forwards; }
+  @keyframes word { to { opacity: 1; transform: none; filter: none; } }
+  .grad, .grad .w { background: linear-gradient(90deg, #ff5fa8, var(--pink) 45%, #a46bff); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .lede { font-size: clamp(17px, 2vw, 21px); line-height: 1.55; color: var(--soft); max-width: 640px; margin: 22px auto 0; }
+  .cta-row { display: flex; flex-direction: column; align-items: center; gap: 14px; margin-top: 34px; }
+  /* The main button: a dark pill inside a turning neon ring. */
+  .cta { position: relative; display: inline-flex; align-items: center; gap: 10px; padding: 18px 30px; border-radius: 999px; font-size: 18px; font-weight: 600; color: #fff; background: #1a0820; isolation: isolate; transition: transform .25s var(--ease); }
+  .cta::before { content: ""; position: absolute; inset: -3px; border-radius: inherit; z-index: -2;
+    background: conic-gradient(from var(--a, 0deg), var(--crimson), var(--violet), var(--magenta), var(--crimson)); animation: ring 4s linear infinite; }
+  .cta::after { content: ""; position: absolute; inset: 0; border-radius: inherit; background: #1a0820; z-index: -1; }
+  .cta:hover { transform: scale(1.03); }
+  .cta svg { width: 19px; height: 19px; }
+  @property --a { syntax: "<angle>"; inherits: false; initial-value: 0deg; }
+  @keyframes ring { to { --a: 360deg; } }
+  .small { font-size: 13.5px; color: var(--mute); }
+  .alt { font-size: 14px; color: var(--soft); border-bottom: 1px dashed var(--mute); }
+
+  /* The demo video tilts back and straightens as it scrolls in. */
+  .stage3d { perspective: 1600px; margin-top: 64px; }
+  .demo { transform-origin: 50% 0; will-change: transform; border-radius: 28px; overflow: hidden; border: 1px solid rgba(248, 58, 189, .3);
+    box-shadow: 0 50px 120px -40px rgba(201, 2, 79, .55), 0 0 0 1px rgba(255, 255, 255, .03); background: var(--ground); }
+  .demo video { width: 100%; aspect-ratio: 16 / 10; }
+
+  /* ---- shared section parts ---- */
+  section { padding: 110px 0; position: relative; }
+  .label { display: inline-block; padding: 6px 14px; border-radius: 999px; background: rgba(248, 58, 189, .1); border: 1px solid rgba(248, 58, 189, .25); color: #ffb3e6;
+    font: 600 12px 'Geist Mono', monospace; letter-spacing: .12em; text-transform: uppercase; }
+  h2 { font-size: clamp(34px, 5vw, 58px); line-height: 1.06; letter-spacing: -.03em; margin: 18px 0 0; font-weight: 800; }
+  h2 .dim { color: rgba(196, 189, 234, .45); display: block; }
+  .sub { font-size: 18px; line-height: 1.6; color: var(--soft); max-width: 620px; margin: 18px auto 0; }
+  /* Revealed once in view: up, unblurred. */
+  .rv { opacity: 0; transform: translateY(36px); filter: blur(6px); transition: opacity .9s var(--ease), transform .9s var(--ease), filter .9s var(--ease); transition-delay: var(--d, 0s); }
+  .rv.in { opacity: 1; transform: none; filter: none; }
+  @media (prefers-reduced-motion: reduce) { .rv { opacity: 1; transform: none; filter: none; transition: none; } h1 .w { animation: none; opacity: 1; transform: none; filter: none; } .mascot, .marquee .track, .cta::before { animation: none !important; } }
+
+  /* ---- also on ---- */
+  .wave { display: flex; align-items: center; gap: 18px; color: var(--mute); font: 500 12.5px 'Geist Mono', monospace; letter-spacing: .14em; text-transform: uppercase; }
+  .wave::before, .wave::after { content: ""; flex-grow: 1; height: 10px; background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='20' height='10'%3E%3Cpath d='M0 5 Q5 0 10 5 T20 5' fill='none' stroke='%23c4bdea' stroke-opacity='.35'/%3E%3C/svg%3E") repeat-x center; }
+  .platforms { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 38px; }
+  .plat { display: flex; align-items: center; gap: 14px; padding: 16px; border-radius: 18px; border: 1px solid var(--line); background: var(--card); transition: transform .3s var(--ease), border-color .3s; }
+  .plat:hover { transform: translateY(-3px); border-color: rgba(248, 58, 189, .4); }
+  .plat .ic { width: 48px; height: 48px; border-radius: 14px; background: rgba(255, 255, 255, .06); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .plat .ic svg { width: 24px; height: 24px; }
+  .plat b { display: block; font-size: 16px; } .plat span { font-size: 13.5px; color: var(--soft); }
+  @media (max-width: 860px) { .platforms { grid-template-columns: 1fr 1fr; } }
+
+  /* ---- with and without ---- */
+  .vs { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; margin-top: 56px; }
+  .vs > div { border-radius: 26px; padding: 34px; border: 1px solid var(--line); background: var(--card); }
+  .vs .with { background: linear-gradient(160deg, rgba(201, 2, 79, .28), rgba(129, 9, 202, .22)); border-color: rgba(248, 58, 189, .35); }
+  .vs h3 { margin: 0; font-size: 22px; } .vs small { color: var(--mute); font-size: 14px; }
+  .vs ul { list-style: none; padding: 0; margin: 22px 0 0; display: flex; flex-direction: column; gap: 14px; }
+  .vs li { display: flex; gap: 12px; font-size: 16px; line-height: 1.45; color: var(--soft); }
+  .vs li i { flex-shrink: 0; width: 22px; height: 22px; border-radius: 50%; display: flex; align-items: center; justify-content: center; font-style: normal; font-size: 12px; }
+  .vs .without li i { background: rgba(255, 255, 255, .07); color: var(--mute); }
+  .vs .with li { color: var(--ink); } .vs .with li i { background: rgba(95, 224, 160, .16); color: #5fe0a0; }
+  @media (max-width: 760px) { .vs { grid-template-columns: 1fr; } }
+
+  /* ---- marquee ---- */
+  .marquee { overflow: hidden; -webkit-mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); mask-image: linear-gradient(90deg, transparent, #000 12%, #000 88%, transparent); margin-top: 44px; }
+  .marquee .track { display: flex; gap: 14px; width: max-content; animation: slide 38s linear infinite; }
+  .marquee:hover .track { animation-play-state: paused; }
+  @keyframes slide { to { transform: translateX(-50%); } }
+  .pill { display: inline-flex; align-items: center; gap: 10px; padding: 12px 18px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-weight: 500; white-space: nowrap; }
+  .pill svg { width: 20px; height: 20px; }
+
+  /* ---- bento ---- */
+  .bento { display: grid; grid-template-columns: repeat(6, 1fr); gap: 16px; margin-top: 56px; }
+  .tile { position: relative; border-radius: 28px; border: 1px solid var(--line); background: var(--card); overflow: hidden; display: flex; flex-direction: column; }
+  .tile .txt { padding: 32px 32px 0; }
+  .tile h3 { margin: 0; font-size: 27px; letter-spacing: -.02em; line-height: 1.15; }
+  .tile p { color: var(--soft); font-size: 16px; line-height: 1.6; margin: 12px 0 0; }
+  .tile .media { margin-top: 26px; flex-grow: 1; display: flex; align-items: flex-end; }
+  .tile video { width: 100%; aspect-ratio: 16 / 10; object-fit: cover; }
+  .tile.dark { background: linear-gradient(170deg, rgba(52, 1, 33, .9), rgba(24, 22, 44, .9)); border-color: rgba(248, 58, 189, .28); }
+  .s4 { grid-column: span 4; } .s2 { grid-column: span 2; } .s3 { grid-column: span 3; }
+  @media (max-width: 900px) { .bento { grid-template-columns: 1fr; } .s4, .s2, .s3 { grid-column: auto; } }
+  .new { display: inline-block; font-size: 12px; font-weight: 600; padding: 3px 10px; border-radius: 999px; background: rgba(122, 167, 255, .15); color: #9fc0ff; margin-bottom: 12px; }
+  /* Roles fly in on a spring and land tilted. */
+  .roles { position: relative; height: 230px; margin: 10px 20px 26px; }
+  .role { position: absolute; display: inline-flex; align-items: center; gap: 7px; padding: 8px 14px; border-radius: 999px; font-weight: 600; font-size: 14.5px; border: 1px solid;
+    opacity: 0; transform: translateY(200px) scale(.5); transition: transform 1.1s var(--spring), opacity .5s var(--ease); transition-delay: var(--d); white-space: nowrap; }
+  .in .role { opacity: 1; transform: translate(0, 0) rotate(var(--r)); }
+
+  .chips { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; margin-top: 26px; }
+  .chips span { padding: 9px 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-weight: 500; font-size: 15px; }
+  .exts { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 40px; }
+  .ext { display: flex; gap: 14px; align-items: flex-start; padding: 18px; border-radius: 20px; border: 1px solid var(--line); background: var(--card); transition: transform .3s var(--ease), border-color .3s; }
+  .ext:hover { transform: translateY(-3px); border-color: rgba(248, 58, 189, .4); }
+  .ext img { width: 46px; height: 46px; border-radius: 12px; flex-shrink: 0; }
+  .ext b { display: block; font-size: 16px; } .ext span { font-size: 13.5px; line-height: 1.45; color: var(--soft); }
+  @media (max-width: 900px) { .exts { grid-template-columns: 1fr 1fr; } }
+  @media (max-width: 560px) { .exts { grid-template-columns: 1fr; } }
+  /* Phones: every video in its 2:3 version (videos/<name>-v.mp4, a camera following the action), standing. */
+  @media (max-width: 700px) {
+    .demo video, .tile video, .vid video { aspect-ratio: 2 / 3; object-fit: cover; }
+    .demo, .vid { border-radius: 22px; }
+    .stage3d { margin-top: 44px; }
+  }
+  /* ---- big feature rows ---- */
+  .feature { display: grid; grid-template-columns: 1fr 1.25fr; gap: 56px; align-items: center; }
+  .feature.flip { grid-template-columns: 1.25fr 1fr; } .feature.flip .copy { order: 2; }
+  .feature .copy h2 { font-size: clamp(32px, 4vw, 48px); margin-top: 16px; }
+  .feature .copy .sub { margin: 16px 0 0; }
+  .feature ul { list-style: none; padding: 0; margin: 24px 0 0; display: flex; flex-direction: column; gap: 10px; color: var(--soft); }
+  .feature li::before { content: "✦"; color: var(--magenta); margin-right: 10px; }
+  .vid { border-radius: 26px; overflow: hidden; border: 1px solid rgba(248, 58, 189, .25); box-shadow: 0 40px 90px -40px rgba(129, 9, 202, .7); }
+  .vid video { width: 100%; aspect-ratio: 16 / 10; }
+  @media (max-width: 900px) { .feature, .feature.flip { grid-template-columns: 1fr; } .feature.flip .copy { order: 0; } }
+
+  /* ---- numbers / promises ---- */
+  .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 56px; }
+  .box { border-radius: 24px; border: 1px solid var(--line); background: var(--card); padding: 28px; }
+  .box .big { font-size: 40px; font-weight: 800; letter-spacing: -.03em; }
+  .box h3 { margin: 14px 0 0; font-size: 19px; } .box p { margin: 8px 0 0; color: var(--soft); font-size: 15px; line-height: 1.55; }
+  .box .ic { width: 44px; height: 44px; border-radius: 13px; display: flex; align-items: center; justify-content: center; background: rgba(248, 58, 189, .12); }
+  .box .ic svg { width: 22px; height: 22px; }
+  @media (max-width: 900px) { .grid4 { grid-template-columns: 1fr 1fr; } }
+
+  /* ---- final call ---- */
+  .final { text-align: center; padding: 140px 0 120px; overflow: hidden; }
+  .final .glow { position: absolute; left: 50%; top: 50%; width: 900px; height: 600px; transform: translate(-50%, -50%); background: radial-gradient(ellipse, rgba(201, 2, 79, .35), transparent 65%); pointer-events: none; }
+  .final h2 { font-size: clamp(40px, 6vw, 76px); }
+  .dls { display: flex; gap: 12px; justify-content: center; flex-wrap: wrap; margin-top: 36px; }
+  .ghost { display: inline-flex; align-items: center; gap: 8px; padding: 14px 22px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); font-weight: 600; transition: border-color .25s, transform .25s var(--ease); }
+  .ghost:hover { border-color: rgba(248, 58, 189, .5); transform: translateY(-2px); }
+  footer { border-top: 1px solid var(--line); padding: 40px 0 60px; color: var(--mute); font-size: 14px; }
+  footer .wrap { display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; align-items: center; }
+  footer .brand { display: flex; align-items: center; gap: 10px; color: var(--ink); font-weight: 700; }
+  footer .brand img { width: 28px; }
+  footer nav { all: unset; display: flex; gap: 22px; flex-wrap: wrap; }
+</style>
+</head>
+<body>
+
+<nav aria-label="Principal">
+  <a class="brand" href="#top"><img src="icon.png" alt="">Orkestri</a>
+  <div class="links"><span class="blob"></span>
+    <a href="#recursos">Recursos</a><a href="#conexoes">Conexões</a><a href="#ferramentas">Ferramentas</a><a href="#simples">Modo UI</a><a href="#celular">Celular</a><a href="#loja">Loja</a><a href="#temas">Temas</a>
+  </div>
+  <a class="btn-dl" href="#baixar">Baixar <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg></a>
+</nav>
+
+<header class="hero" id="top">
+  <canvas id="matrix" aria-hidden="true"></canvas>
+  <div class="glow" style="left:-12%;top:30%;width:620px;height:620px;background:radial-gradient(circle,rgba(201,2,79,.32),transparent 65%)"></div>
+  <div class="glow" style="right:-10%;top:-12%;width:680px;height:680px;background:radial-gradient(circle,rgba(129,9,202,.34),transparent 65%)"></div>
+  <div class="wrap center" style="position:relative">
+    <img class="mascot" src="mascot.png" alt="O mascote do Orkestri">
+    <h1 id="headline">Por que ser um maestro<br><span class="grad">se você pode ter uma orquestra?</span></h1>
+    <p class="lede rv" style="--d:.5s">Orkestri é um canvas infinito para orquestrar agentes de código. Cada terminal ganha um lugar, os agentes conversam entre si e você vê o projeto inteiro de uma vez.</p>
+    <div class="cta-row rv" style="--d:.7s">
+      <a class="cta" href="#baixar">Baixe grátis <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg></a>
+      <span class="small">Windows 10+ · Linux (AppImage) · Android · Grátis</span>
+    </div>
+    <div class="stage3d"><div class="demo" id="demo"><video data-src="videos/canvas.mp4" poster="videos/canvas.jpg" muted loop playsinline autoplay></video></div></div>
+  </div>
+</header>
+
+<section style="padding-top:60px">
+  <div class="wrap">
+    <div class="wave rv">Também no</div>
+    <div class="platforms">
+      <a class="plat rv" style="--d:.05s" href="https://github.com/MatheusSMA/orkestri-releases/releases/latest/download/OrkestriSetup.exe"><span class="ic"><svg viewBox="0 0 24 24" fill="#fff"><path d="M3 5.5 10.5 4.4v7.1H3zm8.4-1.2L21 3v8.5h-9.6zM3 12.5h7.5v7.1L3 18.5zm8.4 0H21V21l-9.6-1.3z"/></svg></span><span><b>Windows</b><span>Baixar instalador →</span></span></a>
+      <a class="plat rv" style="--d:.1s" href="https://github.com/MatheusSMA/orkestri-releases/releases/latest/download/Orkestri-x86_64.AppImage"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3c-2.5 0-3.5 2-3.5 4.5 0 1.5-.5 3-1.8 4.6C5 14 4.5 16 5 18c.8 2.3 3.6 3 7 3s6.2-.7 7-3c.5-2-.1-4-1.7-5.9-1.3-1.6-1.8-3.1-1.8-4.6C15.5 5 14.5 3 12 3z"/><circle cx="10.3" cy="8" r=".6" fill="#fff"/><circle cx="13.7" cy="8" r=".6" fill="#fff"/><path d="M10.8 10.2 12 11l1.2-.8"/></svg></span><span><b>Linux</b><span>AppImage →</span></span></a>
+      <a class="plat rv" style="--d:.15s" href="#celular"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round"><rect x="6" y="2" width="12" height="20" rx="3"/><path d="M11 18h2"/></svg></span><span><b>Celular</b><span>Wire, Android e navegador →</span></span></a>
+      <a class="plat rv" style="--d:.2s" href="#loja"><span class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9h18l-1.5-5h-15zM4 9v11h16V9M9 20v-6h6v6"/></svg></span><span><b>Loja</b><span>Extensões e temas →</span></span></a>
+    </div>
+  </div>
+</section>
+
+<section>
+  <div class="wrap center">
+    <h2 class="rv">Uma orquestra precisa<span class="dim">de partitura, não de abas.</span></h2>
+    <p class="sub rv" style="--d:.1s">Com vários agentes rodando, cada um vive numa aba e só você sabe o que cada um está fazendo. No Orkestri o canvas guarda esse mapa: quem fala com quem, o que já foi feito, o que falta. Você volta e já sabe onde tudo está.</p>
+    <div class="vs">
+      <div class="without rv"><h3>Sem o Orkestri</h3><small>Você copia e cola entre agentes</small>
+        <ul><li><i>✕</i>Dez abas de terminal e nenhuma visão do todo</li><li><i>✕</i>Você repassa à mão o que um agente disse ao outro</li><li><i>✕</i>Anotações espalhadas, perdidas no histórico</li><li><i>✕</i>Longe do PC, nada anda</li></ul></div>
+      <div class="with rv" style="--d:.12s"><h3>Com o Orkestri</h3><small>Você rege</small>
+        <ul><li><i>✓</i>Todos os agentes num canvas, cada um no seu lugar</li><li><i>✓</i>Agentes ligados se perguntam e respondem sozinhos</li><li><i>✓</i>Notas que os próprios agentes escrevem</li><li><i>✓</i>O canvas inteiro no celular, com avisos</li></ul></div>
+    </div>
+  </div>
+</section>
+
+<section style="padding-top:20px" id="agentes">
+  <div class="wrap center">
+    <span class="label rv">Seus agentes de sempre</span>
+    <h2 class="rv" style="--d:.05s">Traga quem você já usa.</h2>
+    <p class="sub rv" style="--d:.1s">Qualquer CLI vira um terminal no canvas. Claude Code, Codex e Antigravity com os logos de verdade, e as ferramentas que você liga a eles.</p>
+  </div>
+  <div class="marquee rv" style="--d:.15s"><div class="track" id="track"></div></div>
+</section>
+
+<section id="recursos">
+  <div class="wrap">
+    <div class="center"><span class="label rv">Recursos</span><h2 class="rv" style="--d:.05s">Tudo num canvas.<span class="dim">Nada fora do lugar.</span></h2></div>
+    <div class="bento">
+      <article class="tile dark s4 rv"><div class="txt"><h3>Agentes que conversam entre si.</h3><p>Ligue terminais com uma corda. Um agente pergunta, delega e recebe a resposta sem você mover um dedo; o Maestro manda para todos de uma vez.</p></div><div class="media"><video data-src="videos/talk.mp4" poster="videos/talk.jpg" muted loop playsinline></video></div></article>
+      <article class="tile s2 rv" style="--d:.08s"><div class="txt"><h3>Dê a cada agente um papel.</h3><p>Instruções que você reaproveita: um lidera, um programa, um revisa, um testa.</p></div>
+        <div class="roles" id="roles"></div></article>
+      <article class="tile s3 rv"><div class="txt"><h3>Notas escritas pelos agentes.</h3><p>Ligue um terminal a uma nota e o agente anota progresso, decisões e o que falta, enquanto você cuida do que importa.</p></div><div class="media"><video data-src="videos/notes.mp4" poster="videos/notes.jpg" muted loop playsinline></video></div></article>
+      <article class="tile s3 rv" style="--d:.08s"><div class="txt"><h3>Um navegador para os agentes.</h3><p>Portais são páginas dentro do canvas. O agente ligado clica, digita, lê e tira print, testando o que acabou de fazer.</p></div><div class="media"><video data-src="videos/portal.mp4" poster="videos/portal.jpg" muted loop playsinline></video></div></article>
+      <article class="tile dark s4 rv"><div class="txt"><span class="new">Novo</span><h3>O Lead fala com todo mundo.</h3><p>Digite @ e escolha: um workspace, um terminal ou o que está ligado a ele. O Lead manda, acompanha e te conta o resultado.</p></div><div class="media"><video data-src="videos/lead.mp4" poster="videos/lead.jpg" muted loop playsinline></video></div></article>
+      <article class="tile s2 rv" style="--d:.08s"><div class="txt"><h3>Um canvas por projeto.</h3><p>Workspaces, andares e grupos. Cada um lembra onde você parou, e a busca leva a qualquer card.</p></div>
+        <div class="media" style="padding:26px 26px 30px"><svg viewBox="0 0 300 170" width="100%" aria-hidden="true">
+          <g opacity=".95"><rect x="8" y="30" width="120" height="110" rx="14" fill="#1d1430" stroke="#766cc4" stroke-width="2" transform="rotate(-6 68 85)"/><rect x="92" y="18" width="120" height="120" rx="14" fill="#1d1430" stroke="#8109ca" stroke-width="2"/><rect x="176" y="30" width="120" height="110" rx="14" fill="#1d1430" stroke="#c9024f" stroke-width="2" transform="rotate(6 236 85)"/>
+          <rect x="108" y="36" width="44" height="30" rx="6" fill="#c9024f"/><rect x="158" y="36" width="38" height="56" rx="6" fill="#f83abd" opacity=".8"/><rect x="108" y="72" width="44" height="50" rx="6" fill="#8109ca"/></g></svg></div></article>
+    </div>
+  </div>
+</section>
+
+<section id="conexoes">
+  <div class="wrap">
+    <div class="center"><span class="label rv">Conexões</span><h2 class="rv" style="--d:.05s">Conecte em tudo.<span class="dim">Não só em terminais.</span></h2>
+      <p class="sub rv" style="--d:.1s">Uma corda leva o agente a qualquer coisa do canvas: um desenho, uma imagem, um anexo, uma extensão da Loja, uma região inteira ou um grupo de terminais. O que está ligado entra no contexto dele.</p></div>
+    <div class="vid rv" style="--d:.12s;margin-top:48px"><video data-src="videos/connect.mp4" poster="videos/connect.jpg" muted loop playsinline></video></div>
+    <div class="chips rv" style="--d:.16s"><span>✎ Desenho</span><span>🖼 Imagem</span><span>📎 Anexo</span><span>⬡ Extensões</span><span>▭ Região</span><span>▦ Grupos</span><span>☑ Checklist</span><span>🌐 Portal</span></div>
+  </div>
+</section>
+
+<section id="ferramentas" style="padding-top:40px">
+  <div class="wrap">
+    <div class="center"><span class="label rv">Ferramentas no canvas</span><h2 class="rv" style="--d:.05s">O agente usa.<span class="dim">Você vê acontecer.</span></h2></div>
+    <div class="bento">
+      <article class="tile dark s3 rv"><div class="txt"><h3>Emulador de celular.</h3><p>Um Android ou emulador vira um card. O agente toca, digita e lê a tela, testando o app que acabou de fazer.</p></div><div class="media"><video data-src="videos/device.mp4" poster="videos/device.jpg" muted loop playsinline></video></div></article>
+      <article class="tile s3 rv" style="--d:.08s"><div class="txt"><h3>Kanban que anda sozinho.</h3><p>Colunas e tarefas no canvas. O agente ligado move o card de "A fazer" até "Feito" enquanto trabalha.</p></div><div class="media"><video data-src="videos/kanban.mp4" poster="videos/kanban.jpg" muted loop playsinline></video></div></article>
+      <article class="tile s3 rv"><div class="txt"><h3>Cliente de API.</h3><p>Requisições salvas, coleções do Postman e OpenAPI. O agente monta, envia e lê a resposta.</p></div><div class="media"><video data-src="videos/api.mp4" poster="videos/api.jpg" muted loop playsinline></video></div></article>
+      <article class="tile dark s3 rv" style="--d:.08s"><div class="txt"><h3>Git à vista.</h3><p>Branch, arquivos alterados, commit e push num card. Você acompanha cada mudança que o agente faz.</p></div><div class="media"><video data-src="videos/git.mp4" poster="videos/git.jpg" muted loop playsinline></video></div></article>
+    </div>
+  </div>
+</section>
+
+<section id="simples">
+  <div class="wrap feature flip">
+    <div class="copy"><span class="label rv">Modo UI</span><h2 class="rv" style="--d:.05s">Não curte canvas?<span class="dim">Tem modo simples.</span></h2>
+      <p class="sub rv" style="--d:.1s">Um clique e os mesmos cards viram abas e painéis lado a lado, com todos os agentes listados e o que cada um está fazendo: trabalhando, parado ou esperando você.</p>
+      <ul class="rv" style="--d:.15s"><li>Divida painéis como num editor</li><li>Conversa limpa, comandos repetidos agrupados</li><li>As conexões continuam valendo</li></ul></div>
+    <div class="vid rv" style="--d:.1s"><video data-src="videos/simple.mp4" poster="videos/simple.jpg" muted loop playsinline></video></div>
+  </div>
+</section>
+
+<section id="celular">
+  <div class="wrap feature">
+    <div class="copy"><span class="label rv">Wire</span><h2 class="rv" style="--d:.05s">Saiu do PC?<span class="dim">A orquestra vai junto.</span></h2>
+      <p class="sub rv" style="--d:.1s">Leia o QR code e o celular vira o seu Orkestri: terminais como conversa, o canvas com seus cards e desenhos, e um aviso quando um agente pergunta ou termina.</p>
+      <ul class="rv" style="--d:.15s"><li>Responda perguntas pela própria notificação</li><li>Ditado por voz, com as suas palavras técnicas</li><li>Em casa pela rede local; fora, por um túnel seguro</li></ul></div>
+    <div class="vid rv" style="--d:.1s"><video data-src="videos/wire.mp4" poster="videos/wire.jpg" muted loop playsinline></video></div>
+  </div>
+</section>
+
+<section id="musica">
+  <div class="wrap feature flip">
+    <div class="copy"><span class="label rv">Música</span><h2 class="rv" style="--d:.05s">Trilha sonora<span class="dim">no mesmo canvas.</span></h2>
+      <p class="sub rv" style="--d:.1s">O card Música toca Spotify ou YouTube Music: o que está tocando, busca, suas playlists. Até um agente pode pular a faixa quando você pedir.</p></div>
+    <div class="vid rv" style="--d:.1s"><video data-src="videos/music.mp4" poster="videos/music.jpg" muted loop playsinline></video></div>
+  </div>
+</section>
+
+<section id="temas">
+  <div class="wrap feature">
+    <div class="copy"><span class="label rv">Temas</span><h2 class="rv" style="--d:.05s">Do seu jeito,<span class="dim">até o fundo do canvas.</span></h2>
+      <p class="sub rv" style="--d:.1s">Temas trocam todas as cores do app de uma vez e podem trazer um fundo animado, como o Neon Sunset. Na Loja, extensões assinadas adicionam cards, apps e ferramentas.</p>
+      <ul class="rv" style="--d:.15s"><li>Central de temas com editor de cores</li><li>Fundos animados leves, que pausam fora de foco</li><li>Na Loja: Neon Sunset, Lucid Volcano, Duck Mode, Sépia</li></ul></div>
+    <div class="vid rv" style="--d:.1s"><video data-src="videos/themes.mp4" poster="videos/themes.jpg" muted loop playsinline></video></div>
+  </div>
+</section>
+
+<section id="loja">
+  <div class="wrap">
+    <div class="center"><span class="label rv">Loja de extensões</span><h2 class="rv" style="--d:.05s">Monte a sua orquestra.<span class="dim">Peça por peça.</span></h2>
+      <p class="sub rv" style="--d:.1s">Extensões assinadas que viram cards no canvas, e os agentes usam todas juntas: um notebook que alimenta uma automação, que entra no diagrama do projeto.</p></div>
+    <div class="vid rv" style="--d:.12s;margin-top:48px"><video data-src="videos/extensions.mp4" poster="videos/extensions.jpg" muted loop playsinline></video></div>
+    <div class="exts" id="exts"></div>
+  </div>
+</section>
+
+<section id="leve">
+  <div class="wrap">
+    <div class="center"><span class="label rv">Nativo</span><h2 class="rv" style="--d:.05s">Feito em Rust.<span class="dim">Leve como deve ser.</span></h2>
+      <p class="sub rv" style="--d:.1s">Sem Electron e sem navegador embutido por baixo de tudo: o Orkestri desenha o canvas ele mesmo, abre rápido e sobra memória para os seus agentes.</p></div>
+    <div class="grid4">
+      <div class="box rv"><div class="big grad">Rust</div><h3>Nativo de verdade</h3><p>Uma janela, uma GPU, nenhum runtime web.</p></div>
+      <div class="box rv" style="--d:.06s"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#f83abd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="10" width="16" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg></div><h3>Tudo local</h3><p>Seus workspaces e notas ficam no seu PC. Sem conta.</p></div>
+      <div class="box rv" style="--d:.12s"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#f83abd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg></div><h3>Atualiza sozinho</h3><p>Versões assinadas, com o que há de novo a cada uma.</p></div>
+      <div class="box rv" style="--d:.18s"><div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="#f83abd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div><h3>Modo UI</h3><p>Prefere lista a canvas? Os mesmos agentes, numa visão simples.</p></div>
+    </div>
+  </div>
+</section>
+
+<section class="final" id="baixar">
+  <div class="glow"></div>
+  <div class="wrap" style="position:relative">
+    <img class="mascot" src="mascot.png" alt="" style="width:120px">
+    <h2 class="rv">Afine a orquestra.</h2>
+    <p class="sub rv" style="--d:.08s">Grátis. Instale, abra um terminal e chame o primeiro agente.</p>
+    <div class="dls rv" style="--d:.16s">
+      <a class="cta" href="https://github.com/MatheusSMA/orkestri-releases/releases/latest/download/OrkestriSetup.exe">Baixar para Windows <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M5 21h14"/></svg></a>
+      <a class="ghost" href="https://github.com/MatheusSMA/orkestri-releases/releases/latest/download/Orkestri-x86_64.AppImage">Linux (AppImage)</a>
+      <a class="ghost" href="https://github.com/MatheusSMA/orkestri-releases/releases/latest/download/OrkestriWire.apk">Android (Wire)</a>
+    </div>
+    <p class="small rv" style="--d:.2s;margin-top:22px">O Orkestri assume que as CLIs dos seus agentes já estão instaladas, com assinatura ou chave de API.</p>
+  </div>
+</section>
+
+<footer><div class="wrap"><span class="brand"><img src="icon.png" alt="">Orkestri</span><nav><a href="#recursos">Recursos</a><a href="#celular">Celular</a><a href="#temas">Temas</a><a href="https://github.com/MatheusSMA/orkestri-releases/releases">Versões</a></nav><span>© 2026 Orkestri</span></div></footer>
+
+<script src="agents.js"></script>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const calm = matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+// The headline's words rise one after the other.
+(() => {
+  const h = $("#headline"); let i = 0;
+  const wrap = (node) => [...node.childNodes].forEach((n) => {
+    if (n.nodeType === 3) { const f = document.createDocumentFragment(); n.textContent.split(/(\s+)/).forEach((w) => { if (!w.trim()) { f.append(w); return; } const s = document.createElement("span"); s.className = "w"; s.style.animationDelay = (0.08 + i++ * 0.09) + "s"; s.textContent = w; f.append(s); }); n.replaceWith(f); }
+    else wrap(n);
+  });
+  wrap(h);
+})();
+
+// The hero's character field: ">", "o", "-" and "_" on a grid, a slow wave of light running through it.
+(() => {
+  const c = $("#matrix"), g = c.getContext("2d"), CH = [">", "o", "-", "_", "·"];
+  let w, h, cols, rows, seed = [];
+  const fit = () => { const r = devicePixelRatio || 1; w = c.clientWidth; h = c.clientHeight; c.width = w * r; c.height = h * r; g.setTransform(r, 0, 0, r, 0, 0);
+    cols = Math.ceil(w / 18); rows = Math.ceil(h / 18); seed = Array.from({ length: cols * rows }, () => Math.random()); };
+  fit(); addEventListener("resize", fit);
+  let on = true; new IntersectionObserver(([e]) => (on = e.isIntersecting)).observe(c);
+  const draw = (ms) => {
+    if (on) {
+      const t = ms / 1000; g.clearRect(0, 0, w, h); g.font = "500 12px 'Geist Mono', monospace"; g.textAlign = "center"; g.textBaseline = "middle";
+      for (let y = 0; y < rows; y++) for (let x = 0; x < cols; x++) {
+        const s = seed[y * cols + x], wave = Math.sin(x * 0.16 - y * 0.1 + t * 1.1) * 0.5 + 0.5, a = 0.05 + 0.32 * Math.pow(wave, 3) * (0.4 + s * 0.6);
+        const k = Math.floor((s * 7 + t * 0.35 + wave) % CH.length);
+        g.fillStyle = `rgba(${Math.round(196 + 52 * wave)}, ${Math.round(150 - 90 * wave)}, ${Math.round(234 - 40 * wave)}, ${a})`;
+        g.fillText(CH[k], x * 18 + 9, y * 18 + 9);
+      }
+    }
+    if (!calm) requestAnimationFrame(draw);
+  };
+  requestAnimationFrame(draw);
+})();
+
+// The demo tilts back (rotateX) and grows as the page scrolls it into place.
+(() => {
+  const d = $("#demo");
+  const tick = () => { const r = d.getBoundingClientRect(), vh = innerHeight; const p = Math.min(1, Math.max(0, (vh - r.top) / (vh * 0.85)));
+    d.style.transform = `rotateX(${(1 - p) * 24}deg) scale(${0.9 + p * 0.1})`; };
+  if (!calm) { addEventListener("scroll", () => requestAnimationFrame(tick), { passive: true }); tick(); }
+})();
+
+// Reveal on view; videos load when near and play only while seen.
+const seen = new IntersectionObserver((es) => es.forEach((e) => { if (e.isIntersecting) { e.target.classList.add("in"); seen.unobserve(e.target); } }), { threshold: 0.15, rootMargin: "0px 0px -6% 0px" });
+$$(".rv:not(.in)").forEach((el) => seen.observe(el));
+// On a phone each video and poster is its standing version (-v); turning the phone or resizing swaps them.
+const phone = matchMedia("(max-width: 700px)");
+const pick = (url) => (phone.matches ? url.replace(/(\.mp4|\.jpg)$/, "-v$1") : url);
+const dress = (v) => { if (!v.dataset.poster) v.dataset.poster = v.getAttribute("poster"); v.poster = pick(v.dataset.poster); };
+const player = new IntersectionObserver((es) => es.forEach((e) => { const v = e.target; if (e.isIntersecting) { const want = pick(v.dataset.src); if (v.getAttribute("src") !== want) v.src = want; v.play().catch(() => {}); } else v.pause(); }), { rootMargin: "200px 0px" });
+$$("video").forEach((v) => { dress(v); player.observe(v); });
+phone.addEventListener("change", () => $$("video").forEach((v) => { dress(v); if (v.getAttribute("src")) { v.src = pick(v.dataset.src); v.play().catch(() => {}); } }));
+
+// The marquee: the agents and the tools, twice so it loops.
+(() => {
+  const ink = { claude: "#d97757", codex: "#e9e3ef", antigravity: "#7aa7ff", shell: "#e6874f" };
+  const items = [["claude", "Claude Code"], ["codex", "Codex"], ["antigravity", "Antigravity"], ["shell", "OpenCode"], ["shell", "PowerShell"], [null, "Spotify", "♫"], [null, "YouTube Music", "▶"],
+    [null, "Docker", "⬡"], [null, "SSH", "⌁"], [null, "Jupyter", "◔"], [null, "draw.io", "◇"], [null, "Handy", "🎙"], [null, "VSCodium", "⟨⟩"], [null, "WezTerm", "▤"]];
+  const html = items.map(([a, n, g]) => `<span class="pill">${a ? window.AGENT[a](ink[a]) : `<span style="width:20px;text-align:center;color:#f83abd">${g}</span>`}${n}</span>`).join("");
+  $("#track").innerHTML = html + html;
+})();
+
+// Roles: chips that fly in on a spring when their tile is seen.
+(() => {
+  const roles = [["Maestro", "#ffb458", "♛", 6, 8, -4], ["Revisor", "#f83abd", "⌕", 52, 2, 3], ["Testador", "#5fe0a0", "✓", 18, 34, 2], ["Deploy", "#7aa7ff", "⇡", 62, 36, -3],
+    ["Designer", "#d6a8ff", "✎", 4, 62, -2], ["Docs", "#ffd166", "❏", 50, 66, 4], ["Caçador de bugs", "#ff6b8a", "✱", 14, 86, -3]];
+  $("#roles").innerHTML = roles.map(([n, c, g, x, y, r], i) => `<span class="role" style="left:${x}%;top:${y}%;--r:${r}deg;--d:${0.08 * i}s;color:${c};border-color:${c}55;background:${c}14">${g} ${n}</span>`).join("");
+  const tile = $("#roles").closest(".tile");
+  new IntersectionObserver(([e], o) => { if (e.isIntersecting) { $("#roles").classList.add("in"); o.disconnect(); } }, { threshold: .5 }).observe(tile);
+})();
+
+// The store's extensions, by their own icons.
+(() => {
+  const list = [["jupyter", "Jupyter", "Células de notebook em pipelines, num kernel de verdade."], ["n8n", "n8n", "Automações e workflows rodando no seu PC."],
+    ["drawio", "draw.io", "Diagramas num card, salvos na pasta do projeto."], ["docker", "Docker", "Containers, portas, saúde e logs num card."],
+    ["ssh", "SSH", "Um computador remoto num card, com terminal."], ["vscodium", "VSCodium", "O editor como janela dentro do card."],
+    ["zed", "Zed", "O editor em Rust, dentro do canvas."], ["wezterm", "WezTerm", "Seu terminal favorito, ligado aos agentes."],
+    ["alacritty", "Alacritty", "O terminal rápido, numa janela do canvas."], ["handy", "Handy", "Ditado por voz com Whisper, no seu PC."],
+    ["music", "Música", "Spotify e YouTube Music num card."], ["neon-sunset", "Neon Sunset", "Tema com fundo animado, entre outros temas."]];
+  $("#exts").innerHTML = list.map(([id, n, d], i) => `<div class="ext rv" style="--d:${(i % 4) * .06}s"><img src="ext/orkestri.${id}.png" alt=""><div><b>${n}</b><span>${d}</span></div></div>`).join("");
+  $$("#exts .rv").forEach((el) => seen.observe(el));
+})();
+
+// The nav lights the section in view, its blob gliding to the link.
+(() => {
+  const links = $$("nav .links a"), blob = $("nav .blob");
+  const light = (a) => { links.forEach((l) => l.classList.toggle("on", l === a)); if (!a) { blob.style.opacity = 0; return; } blob.style.opacity = 1; blob.style.left = a.offsetLeft + "px"; blob.style.width = a.offsetWidth + "px"; };
+  const tick = () => { let cur = null; for (const a of links) { const s = $(a.getAttribute("href")); if (s && s.getBoundingClientRect().top < innerHeight * 0.45) cur = a; } light(cur); };
+  addEventListener("scroll", () => requestAnimationFrame(tick), { passive: true }); tick();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Orkestri Files</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 0; padding: 32px; background: #f6f3ec; color: #2b2620; }
+  h1 { font-size: 22px; margin: 0 0 8px; }
+  code { background: #0000000d; padding: 1px 5px; border-radius: 4px; }
+</style>
+<h1>Orkestri Files</h1>
+<p>This page is served by <code>python -m http.server</code>, started by the extension <code>orkestri.files</code> on a free port of 127.0.0.1.</p>
+<p>It stands in for a real app such as VSCodium's <code>serve-web</code>: Orkestri starts the program, waits for its port to answer, and shows it in a portal card. The program ends when the extension is disabled, uninstalled, stopped, or when Orkestri closes.</p>
+<p id="time"></p>
+<script>document.getElementById('time').textContent = 'Loaded at ' + new Date().toLocaleTimeString();</script>
+</html>

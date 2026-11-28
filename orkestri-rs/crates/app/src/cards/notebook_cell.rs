@@ -1,0 +1,473 @@
+// Own (owner request 2026-11-19, BUGS #75): a Jupyter notebook cell on the canvas, kind `notebookCell`
+// { name, code, outputs, executionCount } (ork_core::cells). The header: its glyph, execution count ([*] while it runs),
+// name, place in its pipeline and a Run button; the body: its code (the app's monospace font; Shift+Enter runs it) over
+// its outputs (streams, results, errors with their traceback, PNG pictures; scrolled inside the card). Linking cells
+// (the canvas's Conectar) makes a pipeline: its cells share one kernel (notebook.rs) and run in link order. Tools: Run,
+// Run pipeline, Interrupt, Restart kernel, Export pipeline (.ipynb), the link tools, Delete. A `.ipynb` is imported as a
+// chain of cells from the canvas's Adicionar menu (`import`). The cells exist while the Jupyter extension is installed
+// and enabled (BUGS #86); the header's glyph opens the menu of the Python its kernel runs on: the extension's own, or a
+// Python of the computer that already has ipykernel (`notebook::choose`).
+// Own (owner request 2026-11-19, BUGS #90): a "+" on the bottom edge while the pointer is over a cell, the header
+// menu's first row and Alt+Enter (which runs the cell first, as in Jupyter) add the next cell: under it, linked after
+// it, in the middle of a pipeline between it and the next one (`add_after`), its code field focused.
+use super::tools::{self, Bar};
+use super::{Ask, Card, Link};
+use crate::draw::{self, sans};
+use crate::notebook::{self, Status};
+use crate::{App, editor};
+use eframe::egui::{self, Align2, Color32, Id, Key, Modifiers, Pos2, Rect, Sense, Ui, Vec2, text::LayoutJob};
+use ork_core::cells::{self, KIND};
+use serde_json::{Value, json};
+
+const HEADER: f32 = 28.0;
+const PAD: f32 = 8.0;
+const CODE_LINE: f32 = 1.45;
+/// Characters of one output a card shows (the end of it).
+const SHOWN: usize = 20_000;
+
+pub fn create(app: &App, fields: &Value) -> ((f64, f64), Value) {
+    let ws = app.store.state.workspaces.iter().find(|w| w["id"].as_str() == app.active_id());
+    let name = fields["name"].as_str().map_or_else(|| free_name(app, ws), str::to_owned);
+    ((520.0, 320.0), json!({ "name": name, "code": fields["code"].as_str().unwrap_or(""), "outputs": [] }))
+}
+
+/// "Célula N" (Cell N) with the first N no cell of `ws` goes by.
+fn free_name(app: &App, ws: Option<&Value>) -> String {
+    let taken: Vec<String> = ws.map(cells::names).unwrap_or_default().into_iter().map(|(_, n)| n.to_lowercase()).collect();
+    let base = app.texts.get("notebook.cellName");
+    (1..).map(|n| format!("{base} {n}")).find(|n| !taken.contains(&n.to_lowercase())).unwrap_or_default()
+}
+
+/// Own (owner request 2026-11-20, BUGS #114): the size of the cells' text, code and outputs (the preference
+/// `notebookFontSize`, the profile's; at zoom 1).
+fn font_size(app: &App) -> f32 {
+    app.store.state.preferences["notebookFontSize"].as_f64().unwrap_or(14.0) as f32
+}
+
+/// `size` moved `by` steps of a point, kept readable.
+fn stepped(size: f32, by: f32) -> f32 {
+    (size + by).clamp(8.0, 32.0)
+}
+
+fn set_font_size(app: &mut App, size: f32) {
+    let _ = app.store.set_preferences(json!({ "notebookFontSize": size }));
+}
+
+/// The height of the code (at zoom 1): as tall as its `lines` at text size `size`, at most 60 % of a body `body` tall.
+fn code_height(lines: f32, size: f32, body: f32) -> f32 {
+    (lines * size * CODE_LINE + 2.0 * PAD).clamp(44.0, (body * 0.6).max(44.0))
+}
+
+fn key(id: &str) -> String {
+    format!("cell:{id}")
+}
+
+fn workspace(app: &App, id: &str) -> Value {
+    app.store.state.workspaces.iter().find(|w| w["id"] == id).cloned().unwrap_or_default()
+}
+
+fn stored_code(ws: &Value, id: &str) -> String {
+    ws["nodes"].as_array().into_iter().flatten().find(|n| n["id"] == id).and_then(cells::fields).and_then(|f| f["code"].as_str()).unwrap_or("").to_owned()
+}
+
+/// The code typed in a cell's editor is kept in its card.
+fn save(app: &mut App, workspace: &str, id: &str, code: &str) {
+    if app.store.change("node.patch", workspace, vec![json!(id), json!({ "content": { "kind": KIND, "patch": { "code": code } } })]).is_ok()
+        && let Some(e) = app.editors.open.get_mut(&key(id))
+    {
+        e.unsaved = None;
+    }
+}
+
+/// Runs cell `id` (or its whole pipeline) on its pipeline's kernel, with the code its editor holds (kept first).
+fn run(app: &mut App, workspace_id: &str, id: &str, pipeline: bool) {
+    let ws = self::workspace(app, workspace_id);
+    let chain = cells::chain_of(&ws, id);
+    let ids = if pipeline { chain.clone() } else { vec![id.to_owned()] };
+    for c in &ids {
+        let typed = app.editors.open.get(&key(c)).filter(|e| e.loaded).map(|e| e.text.clone());
+        if let Some(code) = typed.filter(|t| *t != stored_code(&ws, c)) {
+            save(app, workspace_id, c, &code);
+        }
+    }
+    let editors = &app.editors.open;
+    let r = notebook::run_of(&ws, chain, &ids, |c, f| editors.get(&key(c)).filter(|e| e.loaded).map_or_else(|| f["code"].as_str().unwrap_or("").to_owned(), |e| e.text.clone()));
+    let _ = notebook::run(r);
+}
+
+pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
+    let (t, x) = (app.theme, app.texts);
+    let (z, r) = (card.zoom, card.rect);
+    notebook::set_ctx(ui.ctx());
+    let id = card.node["id"].as_str().unwrap_or_default().to_owned();
+    let f = card.node["content"][KIND].clone();
+    let ws = workspace(app, card.workspace_id);
+    let chain = cells::chain_of(&ws, &id);
+    let live = notebook::live(&id);
+    let ran = live.as_ref().filter(|l| l.running || l.count.is_some() || !l.outputs.is_empty());
+    let running = live.as_ref().is_some_and(|l| l.running);
+    let count = if running { "*".to_owned() } else { ran.and_then(|l| l.count).or(f["executionCount"].as_i64()).map_or(" ".into(), |n| n.to_string()) };
+
+    // The header: glyph, [count], name; at the right its place in the pipeline and Run.
+    let mid = r.top() + 14.0 * z;
+    let menu = Rect::from_min_size(Pos2::new(r.left() + 4.0 * z, r.top() + 4.0 * z), Vec2::splat(20.0 * z));
+    let pick = ui.interact(menu, Id::NULL.with(("cell-menu", id.as_str())), Sense::click()).on_hover_text(x.get("notebook.menu"));
+    if pick.hovered() {
+        draw::fill(ui, menu, 6.0 * z, t.bg_hover);
+    }
+    if pick.clicked() {
+        super::tools::open_menu(app, &format!("cell-menu:{id}"), Pos2::new(menu.left().round(), (menu.bottom() + 4.0).round()));
+    }
+    header_menu(app, ui, card.workspace_id, &id);
+    crate::ui::glyph(app, ui, "notebook-tabs", Pos2::new(r.left() + 8.0 * z, mid - 6.5 * z), 13.0 * z, if pick.hovered() { t.fg } else { t.fg_muted });
+    let mut left = r.left() + (8.0 + 13.0 + 6.0) * z;
+    left += draw::text(ui, left, mid - 7.7 * z, 15.4 * z, &format!("[{count}]"), draw::mono(11.0 * z), if running { t.accent_text() } else { t.fg_muted }, Align2::LEFT_TOP, None) + 6.0 * z;
+    // Own (owner request 2026-11-24, BUGS #214): the X at the right end, Run left of it.
+    let x_room = if super::shows_x(app) { 22.0 * z } else { 0.0 };
+    super::close_x(app, ui, Rect::from_min_size(Pos2::new(r.right() - 24.0 * z, r.top() + 4.0 * z), Vec2::splat(20.0 * z)), z, card.node["id"].as_str().unwrap_or_default());
+    let button = Rect::from_min_size(Pos2::new(r.right() - 24.0 * z - x_room, r.top() + 4.0 * z), Vec2::splat(20.0 * z));
+    let mut right = button.left() - 6.0 * z;
+    if chain.len() > 1 {
+        let at = chain.iter().position(|c| *c == id).map_or(0, |i| i + 1);
+        right -= draw::text(ui, right, mid - 7.7 * z, 15.4 * z, &x.call("notebook.place", &[&at.to_string(), &chain.len().to_string()]), sans(11.0 * z, 400.0), t.fg_muted, Align2::RIGHT_TOP, None) + 6.0 * z;
+    }
+    let name = cells::names(&ws).into_iter().find(|(c, _)| *c == id).map(|(_, n)| n).unwrap_or_default();
+    draw::text(ui, left, mid - 8.4 * z, 16.8 * z, &name, sans(12.0 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some((right - left).max(0.0)));
+    let press = ui.interact(button, Id::NULL.with(("cell-run", id.as_str())), Sense::click()).on_hover_text(x.get("notebook.run"));
+    if press.hovered() {
+        draw::fill(ui, button, 6.0 * z, t.bg_hover);
+    }
+    crate::ui::glyph(app, ui, "play", button.center() - Vec2::splat(6.0 * z), 12.0 * z, if press.hovered() { t.fg } else { t.fg_muted });
+    let mut go = press.clicked();
+
+    // The code, in the app's monospace font: as tall as its lines, at most 60 % of the body.
+    let k = key(&id);
+    let stored = f["code"].as_str().unwrap_or("").to_owned();
+    let field = Id::NULL.with(("editor", k.as_str()));
+    // Own (BUGS #90): a cell just added takes the keyboard.
+    if ui.ctx().data(|d| d.get_temp::<String>(Id::NULL.with(FOCUS))).as_deref() == Some(id.as_str()) {
+        ui.ctx().data_mut(|d| d.remove::<String>(Id::NULL.with(FOCUS)));
+        ui.ctx().memory_mut(|m| m.request_focus(field));
+    }
+    let focused = ui.ctx().memory(|m| m.has_focus(field));
+    let e = editor::open(app, &k);
+    if !e.loaded || (e.unsaved.is_none() && !focused && e.text != stored) {
+        // Its first paint, or the code changed elsewhere (`orkestri cell edit`).
+        e.text = stored.clone();
+        e.loaded = true;
+    }
+    let lines = e.text.split('\n').count().max(1) as f32;
+    let body = Rect::from_min_max(Pos2::new(r.left(), r.top() + HEADER * z), r.max);
+    // Own (BUGS #114): Ctrl+wheel over the body changes the text size (the canvas leaves a card's body its wheel).
+    // ponytail: a step per wheel event; a touchpad's many small ones go fast.
+    let mut size = font_size(app);
+    let notches: f32 = ui.input(|i| i.events.iter().filter_map(|e| match e { egui::Event::MouseWheel { delta, modifiers, .. } if modifiers.ctrl => Some(delta.y.signum()), _ => None }).sum());
+    if notches != 0.0 && ui.rect_contains_pointer(body) {
+        size = stepped(size, notches);
+        set_font_size(app, size);
+    }
+    let code_h = code_height(lines, size, body.height() / z) * z;
+    let code = Rect::from_min_size(body.min, Vec2::new(body.width(), code_h.min(body.height())));
+    ui.painter().with_clip_rect(ui.clip_rect()).rect_filled(code, 0.0, t.bg_elevated);
+    if focused && ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Enter)) {
+        go = true;
+    }
+    // Own (BUGS #90): Alt+Enter runs it and adds the next cell, as in Jupyter.
+    let add = focused && ui.input_mut(|i| i.consume_key(Modifiers::ALT, Key::Enter));
+    let look = editor::Look { font: Some("Cascadia Mono"), size, wrap: false, markdown: false, read_only: card.node["isLocked"] == true, ink: t.fg, padding: PAD, line: CODE_LINE, base: Default::default() };
+    editor::show(app, ui, &k, code, z, &look);
+    // Typed code is kept 400 ms after the last key, as a note's text.
+    let now = ui.input(|i| i.time);
+    if let Some(at) = app.editors.open.get(&k).and_then(|e| e.unsaved) {
+        if now - at >= 0.4 {
+            let text = app.editors.open[&k].text.clone();
+            save(app, card.workspace_id, &id, &text);
+        } else {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(0.4 - (now - at)));
+        }
+    }
+    if go || add {
+        run(app, card.workspace_id, &id, false);
+    }
+    if add {
+        add_after(app, ui, card.workspace_id, &id);
+    }
+
+    // The outputs, under a rule; what the kernel says when there is nothing else to show.
+    let out = Rect::from_min_max(Pos2::new(r.left(), code.bottom()), r.max);
+    if out.height() < 2.0 * z {
+        return add_button(app, ui, card, &id);
+    }
+    ui.painter().with_clip_rect(ui.clip_rect()).hline(out.x_range(), out.top(), egui::Stroke::new(z, t.border));
+    let outputs: Vec<Value> = ran.map_or_else(|| f["outputs"].as_array().cloned().unwrap_or_default(), |l| l.outputs.clone());
+    let note = match notebook::status(&chain) {
+        Status::Failed(why) if why == notebook::NO_KERNEL => Some((x.get("notebook.noKernel").to_owned(), t.warning)),
+        Status::Failed(why) => Some((x.call("notebook.failed", &[&why]), t.destructive)),
+        // Own (BUGS #86): the extension's first install prepares its Python (download, ipykernel) before a kernel starts.
+        Status::Starting | Status::Off if notebook::is_preparing() && (running || outputs.is_empty() || live.as_ref().is_some_and(|l| l.queued)) => Some((x.get("notebook.preparing").to_owned(), t.fg_muted)),
+        Status::Starting if running || live.as_ref().is_some_and(|l| l.queued) => Some((x.get("notebook.starting").to_owned(), t.fg_muted)),
+        _ if live.as_ref().is_some_and(|l| l.queued && !l.running) => Some((x.get("notebook.queued").to_owned(), t.fg_muted)),
+        _ => None,
+    };
+    let inner = Rect::from_min_max(out.min + Vec2::new(0.0, z), out.max);
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner).id_salt(("cell-out", id.as_str())));
+    child.set_clip_rect(inner.intersect(ui.clip_rect()));
+    // Whole points throughout: egui marks a scrolled area whose edge falls between pixels (debug builds).
+    child.style_mut().spacing.item_spacing = Vec2::new(0.0, (4.0 * z).round());
+    child.style_mut().spacing.scroll.floating = true;
+    let width = (inner.width() - 2.0 * PAD * z).max(10.0);
+    egui::ScrollArea::vertical().id_salt(("cell-out-scroll", id.as_str())).auto_shrink([false, false]).stick_to_bottom(true).show(&mut child, |ui| {
+        ui.add_space((PAD * z - 4.0 * z).round());
+        let block = |ui: &mut Ui, text: &str, ink: Color32, paper: Option<Color32>| {
+            let mut job = LayoutJob::simple(cells::clip(text, SHOWN), egui::FontId::monospace(size * z), ink, width);
+            job.round_output_to_gui = false;
+            let g = ui.fonts_mut(|f| f.layout_job(job));
+            let (rect, _) = ui.allocate_exact_size(Vec2::new(inner.width(), g.size().y.ceil()), Sense::hover());
+            if let Some(p) = paper {
+                ui.painter().rect_filled(rect.shrink2(Vec2::new(PAD * z - 3.0 * z, -z)), 3.0 * z, p);
+            }
+            ui.painter().galley(rect.min + Vec2::new(PAD * z, 0.0), g, ink);
+        };
+        if let Some((text, ink)) = &note {
+            block(ui, text, *ink, None);
+        }
+        for (n, o) in outputs.iter().enumerate() {
+            let data = &o["data"];
+            match o["output_type"].as_str().unwrap_or_default() {
+                "stream" if o["name"] == "stderr" => block(ui, cells::joined(&o["text"]).trim_end(), t.fg, Some(t.destructive.gamma_multiply(0.12))),
+                "stream" => block(ui, cells::joined(&o["text"]).trim_end(), t.fg, None),
+                "error" => {
+                    let trace: Vec<String> = o["traceback"].as_array().into_iter().flatten().filter_map(Value::as_str).map(cells::plain).collect();
+                    let text = if trace.iter().all(|l| l.trim().is_empty()) { format!("{}: {}", cells::joined(&o["ename"]), cells::joined(&o["evalue"])) } else { trace.join("\n") };
+                    block(ui, &text, t.destructive, None);
+                }
+                _ if data["image/png"].is_string() => picture(app, ui, &id, n, data["image/png"].as_str().unwrap_or_default(), z, width),
+                _ => block(ui, &cells::joined(&data["text/plain"]), t.fg, None),
+            }
+        }
+        ui.add_space((PAD * z).round());
+    });
+    add_button(app, ui, card, &id);
+}
+
+/// What tells a cell just added to take the keyboard (its id, in egui's temporary data).
+const FOCUS: &str = "ork-cell-focus";
+
+/// Own (owner request 2026-11-19, BUGS #90): the "+" on the bottom edge of cell `id` while the pointer is over it.
+fn add_button(app: &mut App, ui: &mut Ui, card: &Card, id: &str) {
+    let (t, z, r) = (app.theme, card.zoom, card.rect);
+    if card.node["isLocked"] == true || !ui.rect_contains_pointer(r) {
+        return;
+    }
+    let plus = Rect::from_center_size(Pos2::new(r.center().x, r.bottom() - 15.0 * z), Vec2::splat(22.0 * z));
+    let b = ui.interact(plus, Id::NULL.with(("cell-add", id)), Sense::click()).on_hover_text(app.texts.get("notebook.addBelow"));
+    draw::rounded(ui, plus, 11.0 * z, if b.hovered() { t.accent } else { t.bg_elevated }, egui::Stroke::new(z, if b.hovered() { t.accent } else { t.border_strong }));
+    crate::ui::glyph(app, ui, "plus", plus.center() - Vec2::splat(6.5 * z), 13.0 * z, if b.hovered() { Color32::WHITE } else { t.fg });
+    if b.clicked() {
+        add_after(app, ui, card.workspace_id, id);
+    }
+}
+
+/// Own (BUGS #90): a new cell after cell `id` (cells::insert_after): under it and as wide, linked after it; in the middle
+/// of a pipeline between it and the next one, the cells under it moving down. It is brought to view (the canvas puts it
+/// in the middle, the simple view shows it) with its code field focused.
+fn add_after(app: &mut App, ui: &Ui, workspace_id: &str, id: &str) {
+    let ws = self::workspace(app, workspace_id);
+    let Some(at) = cells::insert_after(&ws, id, 320.0) else { return };
+    let new = ork_core::random_uuid();
+    let z = ws["nodes"].as_array().into_iter().flatten().filter_map(|n| n["zIndex"].as_i64()).max().unwrap_or(0).max(0) + 1;
+    let stamp = ork_store::iso_now();
+    let (x, y, w, h) = at.frame;
+    let fields = json!({ "name": free_name(app, Some(&ws)), "code": "", "outputs": [] });
+    let node = json!({ "id": new, "frame": { "x": x, "y": y, "width": w, "height": h }, "zIndex": z, "isLocked": false, "isRedacted": false,
+        "groupId": null, "createdAt": stamp, "lastModifiedAt": stamp, "content": { "kind": KIND, KIND: fields } });
+    if app.store.change("node.create", workspace_id, vec![node]).is_err() {
+        return;
+    }
+    for (m, (x, y, w, h)) in &at.moved {
+        let _ = app.store.change("node.setFrame", workspace_id, vec![json!(m), json!({ "x": x, "y": y, "width": w, "height": h })]);
+    }
+    let links = ws[cells::LINKS].as_array().cloned().unwrap_or_default();
+    for link in &at.rewired {
+        let next = links.iter().find(|l| l["id"] == link.as_str()).and_then(|l| l["cellNodeIdB"].as_str());
+        let _ = app.store.change("connection.delete", workspace_id, vec![json!(link)]);
+        if let Some(next) = next {
+            let _ = app.store.change("connection.createCellConnection", workspace_id, vec![json!(new), json!(next)]);
+        }
+    }
+    let _ = app.store.change("connection.createCellConnection", workspace_id, vec![json!(id), json!(new)]);
+    app.canvas.reveal = Some(new.clone());
+    ui.ctx().data_mut(|d| d.insert_temp(Id::NULL.with(FOCUS), new));
+}
+
+/// A row of the header's menu.
+#[derive(Clone)]
+enum Pick {
+    Add,
+    Python(Option<std::path::PathBuf>),
+}
+
+/// Own (owner request 2026-11-19, BUGS #86): the menu of the header's glyph, while open: "add a cell below" (BUGS #90),
+/// then the Python the kernels run on, the one in use checked: the extension's own (the default), then each Python of
+/// the computer that has ipykernel.
+fn header_menu(app: &mut App, ui: &mut Ui, workspace_id: &str, id: &str) {
+    let key = format!("cell-menu:{id}");
+    if !app.editors.menus.contains_key(&key) {
+        return;
+    }
+    let x = app.texts;
+    let using = notebook::python().ok();
+    let row = |label: String, p: Option<std::path::PathBuf>| {
+        let on = match (&using, &p) {
+            (Some((_, true)), None) => true,
+            (Some((u, false)), Some(p)) => u == p,
+            _ => false,
+        };
+        let row = crate::menu::Item::row(label, Pick::Python(p));
+        if on { row.icon("check") } else { row }
+    };
+    let mut items = vec![crate::menu::Item::row(x.get("notebook.addBelow"), Pick::Add).icon("plus"), crate::menu::Item::separator(),
+        crate::menu::Item::not(x.get("notebook.python")), row(x.get("notebook.ownPython").to_owned(), None)];
+    let machine = notebook::machine_pythons();
+    items.push(crate::menu::Item::separator());
+    if machine.is_empty() {
+        items.push(crate::menu::Item::not(x.get("notebook.noMachinePython")));
+    }
+    for p in machine {
+        items.push(row(x.call("notebook.machinePython", &[&p.to_string_lossy()]), Some(p)));
+    }
+    match super::tools::menu(app, ui, &key, &items) {
+        Some(Pick::Add) => add_after(app, ui, workspace_id, id),
+        Some(Pick::Python(p)) => notebook::choose(p.as_deref()),
+        None => {}
+    }
+}
+
+/// A PNG output at its own size (shrunk to the card's width), decoded once.
+fn picture(app: &mut App, ui: &mut Ui, id: &str, n: usize, png: &str, z: f32, width: f32) {
+    let cache = format!("cell:{id}:{n}:{}", png.len());
+    let texture = app.editors.images.entry(cache.clone()).or_insert_with(|| {
+        let bytes = ork_core::b64_decode(&png.replace(['\n', '\r'], ""));
+        let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?.to_rgba8();
+        let size = [img.width() as usize, img.height() as usize];
+        Some(ui.ctx().load_texture(cache, egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
+    }).clone();
+    let Some(texture) = texture else { return };
+    let natural = texture.size_vec2() * z;
+    let size = if natural.x > width { natural * (width / natural.x) } else { natural };
+    let (rect, _) = ui.allocate_exact_size(Vec2::new(width + 2.0 * PAD * z, size.y.ceil()), Sense::hover());
+    let at = Rect::from_min_size(rect.min + Vec2::new(PAD * z, 0.0), size);
+    ui.painter().image(texture.id(), at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+}
+
+pub fn toolbar(app: &mut App, ui: &mut Ui, card: &Card, slot: &mut super::Toolbar) {
+    let (links, connecting) = (std::mem::take(&mut slot.links), slot.connecting);
+    tools::pill(app, ui, slot, |app, ui, bar| tools_of(app, ui, card, &links, connecting, bar));
+    slot.links = links;
+}
+
+fn tools_of(app: &mut App, ui: &mut Ui, card: &Card, links: &[Link], connecting: bool, bar: &mut Bar) -> Option<Ask> {
+    let x = app.texts;
+    let id = card.node["id"].as_str().unwrap_or_default().to_owned();
+    let ws = workspace(app, card.workspace_id);
+    let chain = cells::chain_of(&ws, &id);
+    let busy = chain.iter().any(|c| notebook::live(c).is_some_and(|l| l.running || l.queued));
+    let kernel = matches!(notebook::status(&chain), Status::Ready(_) | Status::Starting);
+    let clicked = |r: Option<egui::Response>| r.is_some_and(|r| r.clicked());
+    if clicked(bar.tool(app, ui, "play", x.get("notebook.run"), false, false)) {
+        run(app, card.workspace_id, &id, false);
+    }
+    if clicked(bar.tool(app, ui, "fast-forward", x.get("notebook.runPipeline"), false, false)) {
+        run(app, card.workspace_id, &id, true);
+    }
+    bar.separator(app, ui);
+    if clicked(bar.tool(app, ui, "square", x.get("notebook.interrupt"), false, !busy)) && busy {
+        notebook::interrupt(&chain);
+    }
+    if clicked(bar.tool(app, ui, "rotate-ccw", x.get("notebook.restart"), false, !kernel)) && kernel {
+        notebook::restart(&chain);
+    }
+    bar.separator(app, ui);
+    // Own (BUGS #114): the cells' text size.
+    let size = font_size(app);
+    // Own (owner request 2026-11-25, BUGS #270): "− 14px +", the number dragged or typed.
+    let limits = crate::cards::number_drag::Limits { step: 1, min: 8, max: 32 };
+    if let Some(v) = bar.size(app, ui, Id::NULL.with("notebook-size"), size.round() as i64, limits) {
+        set_font_size(app, v as f32);
+    }
+    bar.separator(app, ui);
+    if clicked(bar.tool(app, ui, "file-output", x.get("notebook.export"), false, false)) {
+        export(app, ui, &ws, &chain);
+    }
+    bar.separator(app, ui);
+    let mut ask = bar.link_tools(app, ui, &id, links, connecting);
+    bar.separator(app, ui);
+    if clicked(bar.trash(app, ui, x.get("notebook.delete"))) {
+        ask = Some(Ask::Delete);
+    }
+    ask
+}
+
+/// Writes pipeline `chain` of `ws` as a `.ipynb` where the person picks.
+fn export(app: &mut App, ui: &Ui, ws: &Value, chain: &[String]) {
+    let x = app.texts;
+    let nodes = ws["nodes"].as_array().map_or(&[][..], Vec::as_slice);
+    let fields: Vec<(&str, &Value)> = chain.iter().filter_map(|c| Some((c.as_str(), nodes.iter().find(|n| n["id"] == c.as_str()).and_then(cells::fields)?))).collect();
+    let first = fields.first().and_then(|(_, f)| f["name"].as_str()).unwrap_or("notebook").replace(['\\', '/', ':', '*', '?', '"', '<', '>', '|'], "_");
+    let options = json!({ "title": x.get("notebook.export"), "defaultPath": format!("{first}.ipynb"), "filters": [{ "name": "Jupyter Notebook", "extensions": ["ipynb"] }] });
+    let Ok(Some(to)) = crate::desktop_host::os::save_dialog(&options) else { return };
+    let text = match std::fs::write(&to, serde_json::to_string_pretty(&cells::to_ipynb(&fields)).unwrap_or_default()) {
+        Ok(()) => x.call("notebook.exported", &[&to]),
+        Err(e) => x.call("notebook.notExported", &[&e.to_string()]),
+    };
+    crate::ui::toast(app, ui, &text);
+}
+
+/// A `.ipynb` the person picks, as a chain of cells from `at` (canvas px) down, each linked to the one before.
+pub fn import(app: &mut App, ui: &Ui, workspace: &str, at: (f64, f64)) {
+    let x = app.texts;
+    let options = json!({ "title": x.get("notebook.import"), "properties": ["openFile"], "filters": [{ "name": "Jupyter Notebook", "extensions": ["ipynb"] }] });
+    let Some(path) = crate::desktop_host::os::open_dialog(&options).ok().and_then(|p| p.into_iter().next()) else { return };
+    let read = std::fs::read_to_string(&path).map_err(|e| e.to_string()).and_then(|t| serde_json::from_str::<Value>(&t).map_err(|e| e.to_string())).and_then(|nb| cells::from_ipynb(&nb));
+    let list = match read {
+        Ok(list) if !list.is_empty() => list,
+        Ok(_) => return crate::ui::toast(app, ui, &x.call("notebook.notImported", &[x.get("notebook.noCells")])),
+        Err(e) => return crate::ui::toast(app, ui, &x.call("notebook.notImported", &[&e])),
+    };
+    let (mut before, mut made) = (None::<String>, 0);
+    for (i, mut f) in list.into_iter().enumerate() {
+        let ws = self::workspace(app, workspace);
+        if f["name"].as_str().is_none_or(|n| n.trim().is_empty()) {
+            f["name"] = json!(free_name(app, Some(&ws)));
+        }
+        let id = ork_core::random_uuid();
+        let z = ws["nodes"].as_array().into_iter().flatten().filter_map(|n| n["zIndex"].as_i64()).max().unwrap_or(0).max(0) + 1;
+        let stamp = ork_store::iso_now();
+        let node = json!({ "id": id, "frame": { "x": (at.0 - 260.0).round(), "y": (at.1 - 160.0).round() + 360.0 * i as f64, "width": 520, "height": 320 }, "zIndex": z,
+            "isLocked": false, "isRedacted": false, "groupId": null, "createdAt": stamp, "lastModifiedAt": stamp, "content": { "kind": KIND, KIND: f } });
+        if app.store.change("node.create", workspace, vec![node]).is_err() {
+            break;
+        }
+        if let Some(b) = before {
+            let _ = app.store.change("connection.createCellConnection", workspace, vec![json!(b), json!(id)]);
+        }
+        before = Some(id);
+        made += 1;
+    }
+    crate::ui::toast(app, ui, &x.call("notebook.imported", &[&made.to_string()]));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // BUGS #114 (owner, 2026-11-20): the cells' text size steps by a point and stays readable; the code grows with it,
+    // up to 60 % of the body, never under one line's 44.
+    #[test]
+    fn the_text_size_steps_within_bounds_and_the_code_grows_with_it() {
+        assert_eq!((stepped(14.0, 1.0), stepped(14.0, -3.0), stepped(8.0, -1.0), stepped(32.0, 2.0)), (15.0, 11.0, 8.0, 32.0));
+        assert!(code_height(3.0, 18.0, 400.0) > code_height(3.0, 14.0, 400.0));
+        assert_eq!(code_height(3.0, 14.0, 400.0), 3.0 * 14.0 * CODE_LINE + 2.0 * PAD);
+        assert_eq!((code_height(100.0, 14.0, 300.0), code_height(1.0, 8.0, 300.0)), (180.0, 44.0));
+    }
+}

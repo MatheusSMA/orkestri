@@ -1,0 +1,27 @@
+[package]
+name = "ork-core"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[lib]
+path = "src/lib.rs"
+
+[[bin]]
+name = "orkestri"
+path = "src/bin/orkestri.rs"
+
+[dependencies]
+ork-os = { path = "../os" }
+serde_json = { workspace = true }
+getrandom = "0.3"
+sha2 = "0.10"
+regex = "1"
+unicode-normalization = "0.1"
+png = "0.18" # computer.rs: a screenshot an agent reads
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Pipes", "Win32_System_IO", "Win32_Security", "Win32_Graphics_Gdi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "Win32_UI_HiDpi", "Win32_System_LibraryLoader", "Win32_Storage_Xps"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"

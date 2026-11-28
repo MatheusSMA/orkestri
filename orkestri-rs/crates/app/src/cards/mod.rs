@@ -1,0 +1,317 @@
+// ui/src/cards/index.js: one module per card kind. The canvas (canvas/) draws the frame of a card (paper, shadow, the
+// strip of its header, selection, resize) and calls the module of its kind to paint what is inside, at the camera's zoom.
+//
+// A kind module `cards/<kind>.rs` adds its arm to each `match` below that it answers (`paint` at least):
+//   paint    what is inside the frame: the contents of the header strip and the body (`Card::rect`, every css px is
+//            `zoom` points). The canvas already painted the paper and the strip's own paper.
+//   toolbar  the tools of the one selected card (`Toolbar` of the JS entry), in the slot the canvas gives.
+//   create   the size and fields of a new card (`create` of the JS entry); a kind without it cannot be placed.
+//   form     the box that asks something before the card is made (`Form` of the JS entry).
+pub mod app_window; // Own (owner request 2026-11-19, item 59): an app extension's program window
+pub mod service_item; // Own (owner request 2026-11-20, BUGS #102): an item of an extension's service (an n8n workflow)
+pub mod service_block; // Own (owner request 2026-11-20, BUGS #110): a block of an extension's service (an n8n node)
+pub mod album; // Own (owner request 2026-11-25, BUGS #296): a terminal's pictures in one card
+pub mod band;
+pub mod board;
+pub mod bot; // Own (owner request 2026-11-24, BUGS #203): a chat bot (Telegram, Slack) answered by a linked agent // Own (owner request 2026-11-20, BUGS #116): an agent's drawing board
+pub mod file;
+pub mod code; // Own (owner request 2026-11-24, BUGS #197): Git, Diff, Cliente de API
+pub mod design; // Own (owner request 2026-11-24, BUGS #202): a small Figma on the canvas
+pub mod emulator; // Own (BUGS #277): the emulator's screen and touches by its gRPC
+pub mod device; // Own (owner request 2026-11-24, BUGS #198): an Android phone or emulator
+pub mod docker; // Own (owner request 2026-11-26): Docker's containers, drawn here (orkestri.docker 2.0.0 unlocks it)
+pub mod file_tree;
+pub mod image_flow; // Own (owner request 2026-11-24, BUGS #196): images made by a linked Codex
+pub mod lists; // Own (owner request 2026-11-24, BUGS #194, #201): tasks, checklist, calendar
+pub mod note_stack;
+pub mod notebook_cell; // Own (owner request 2026-11-19, BUGS #75): a Jupyter notebook cell
+pub mod number_drag;
+pub mod portal;
+pub mod ssh; // Own (owner verdict 2026-11-26): a remote computer (orkestri.ssh 2.0.0)
+pub mod sticky_note;
+pub mod terminal;
+pub mod text_block;
+pub mod tools;
+
+use crate::App;
+use eframe::egui::{self, Pos2, Rect};
+use serde_json::Value;
+
+/// One card as the canvas hands it to its kind: the node of the workspace snapshot and where it is on screen.
+pub struct Card<'a> {
+    pub workspace_id: &'a str,
+    pub node: &'a Value,
+    /// The card's frame on screen (world frame through the camera), in egui points.
+    pub rect: Rect,
+    /// The camera's zoom: every css px of the card is `zoom` points.
+    pub zoom: f32,
+    pub selected: bool,
+}
+
+/// Own (BUGS #193): a card's own close button asks the canvas to delete it (as its tool bar's delete does).
+/// Own (owner request 2026-11-24, BUGS #214): how cards close, preference `cardCloseButtons`: "both" (the X of the
+/// header and the trash of the toolbar, the default), "x" or "trash".
+pub fn shows_x(app: &App) -> bool {
+    app.store.state.preferences["cardCloseButtons"] != "trash"
+}
+pub fn shows_trash(app: &App) -> bool {
+    app.store.state.preferences["cardCloseButtons"] != "x"
+}
+
+/// The X of a card's header at `rect` (none while only the trash is kept): pressed, the card goes as by its trash.
+pub fn close_x(app: &mut App, ui: &egui::Ui, rect: egui::Rect, z: f32, node: &str) {
+    if !shows_x(app) {
+        return;
+    }
+    let t = app.theme;
+    let hit = ui.interact(rect, egui::Id::NULL.with(("card-close", node)), egui::Sense::click()).on_hover_text(if app.texts.english { "Close" } else { "Fechar" });
+    if hit.hovered() {
+        crate::draw::fill(ui, rect, 6.0 * z, t.bg_hover);
+    }
+    let size = rect.height() * 0.62;
+    app.glyphs.paint(ui, "x", rect.center() - egui::Vec2::splat(size / 2.0), size, 2.0, if hit.hovered() { t.fg } else { t.fg_muted });
+    if hit.clicked() {
+        ask_delete(ui, node);
+    }
+}
+
+pub fn ask_delete(ui: &egui::Ui, node: &str) {
+    ui.data_mut(|d| d.insert_temp(egui::Id::NULL.with("ork-card-delete"), node.to_owned()));
+}
+
+/// Own (BUGS #196): files a card made, to be put on the canvas beside it (images as image cards).
+pub fn ask_attach(ui: &egui::Ui, node: &str, paths: &[String]) {
+    ui.data_mut(|d| d.insert_temp(egui::Id::NULL.with("ork-card-attach"), (node.to_owned(), paths.to_vec())));
+}
+
+pub fn asked_attach(ctx: &egui::Context) -> Option<(String, Vec<String>)> {
+    ctx.data_mut(|d| d.remove_temp::<(String, Vec<String>)>(egui::Id::NULL.with("ork-card-attach")))
+}
+
+/// The card whose own close button was pressed (asked once).
+pub fn asked_delete(ctx: &egui::Context) -> Option<String> {
+    ctx.data_mut(|d| d.remove_temp::<String>(egui::Id::NULL.with("ork-card-delete")))
+}
+
+/// Paints the inside of `card` by its kind; false when its kind has no module yet (the canvas then leaves it empty).
+pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
+    let kind = card.node["content"]["kind"].as_str().unwrap_or_default();
+    crate::crashlog::at(kind); // Own (BUGS #271): a hang names the card kind it was in
+    crate::focus::painted(ui, card); // Own (owner request 2026-11-19, BUGS #84): its title bar brings focus mode
+    // modules: a card of an off module is not loaded; it says so and offers to switch the module on.
+    if !app.modules.kind_on(kind) {
+        crate::modules::placeholder(app, ui, card, kind);
+        return true;
+    }
+    match kind {
+        "stickyNote" => sticky_note::paint(app, ui, card),
+        "noteStack" => note_stack::paint(app, ui, card),
+        "textBlock" => text_block::paint(app, ui, card),
+        "file" => file::paint(app, ui, card),
+        "album" => album::paint(app, ui, card),
+        "fileTree" => file_tree::paint(app, ui, card),
+        "band" => band::paint(app, ui, card),
+        "portal" => portal::paint(app, ui, card),
+        "appWindow" => app_window::paint(app, ui, card),
+        "notebookCell" => notebook_cell::paint(app, ui, card),
+        "docker" => docker::paint(app, ui, card),
+        "music" => crate::music::paint(app, ui, card), // Own (BUGS #377)
+        "serviceBlock" => service_block::paint(app, ui, card),
+        "ssh" => ssh::paint(app, ui, card),
+        "board" => board::paint(app, ui, card),
+        "tasks" | "checklist" | "calendar" => lists::paint(app, ui, card),
+        "device" => device::paint(app, ui, card),
+        "imageFlow" => image_flow::paint(app, ui, card),
+        "bot" => bot::paint(app, ui, card),
+        "design" => design::paint(app, ui, card),
+        "git" | "diff" | "apiClient" => code::paint(app, ui, card),
+        "terminal" => terminal::paint(app, ui, card),
+        _ => return false,
+    }
+    true
+}
+
+/// A link of the selected card, as its tool bar lists it: the link's id and the card at its other end.
+pub struct Link {
+    pub id: String,
+    pub title: String,
+    pub glyph: String,
+}
+
+/// What a card's tool bar asks of the canvas.
+pub enum Ask {
+    Connect,
+    Unlink(String),
+    Delete,
+}
+
+/// The slot of the contextual tool bar: the kind paints its glass pill (`draw::glass`) with its top edge centred on
+/// `top_centre`, sets `rect` to where it drew it (presses there are kept from the canvas) and `asked` to what it wants.
+pub struct Toolbar {
+    pub top_centre: Pos2,
+    /// The card's "connect" tool is armed.
+    pub connecting: bool,
+    pub links: Vec<Link>,
+    pub rect: Option<Rect>,
+    pub asked: Option<Ask>,
+}
+
+pub fn toolbar(app: &mut App, ui: &mut egui::Ui, card: &Card, bar: &mut Toolbar) {
+    match card.node["content"]["kind"].as_str().unwrap_or_default() {
+        kind if !app.modules.kind_on(kind) => {} // modules: no tool bar for a card of an off module
+        "stickyNote" => sticky_note::toolbar(app, ui, card, bar),
+        "noteStack" => note_stack::toolbar(app, ui, card, bar),
+        "fileTree" => file_tree::toolbar(app, ui, card, bar),
+        "band" => band::toolbar(app, ui, card, bar),
+        "portal" => portal::toolbar(app, ui, card, bar),
+        "appWindow" => app_window::toolbar(app, ui, card, bar),
+        "notebookCell" => notebook_cell::toolbar(app, ui, card, bar),
+        "serviceBlock" => service_block::toolbar(app, ui, card, bar),
+        "ssh" => device::toolbar(app, ui, card, bar),
+        "board" => board::toolbar(app, ui, card, bar),
+        "tasks" | "checklist" | "calendar" => lists::toolbar(app, ui, card, bar),
+        // Own (BUGS #294): the link tools and delete, nothing of their own.
+        "device" | "file" | "album" | "imageFlow" | "bot" | "design" | "git" | "diff" | "apiClient" => device::toolbar(app, ui, card, bar),
+        "docker" | "music" => device::toolbar(app, ui, card, bar),
+        "terminal" => terminal::toolbar(app, ui, card, bar),
+        "textBlock" => text_block::toolbar(app, ui, card, bar),
+        _ => {}
+    }
+}
+
+/// Own (BUGS #235): what a card of `kind` is called when it has no name of its own.
+pub fn kind_word(kind: &str) -> &str {
+    match kind {
+        "tasks" => "Tarefas",
+        "checklist" => "Checklist",
+        "calendar" => "Calendário",
+        "device" => "Celular",
+        "git" => "Git",
+        "diff" => "Diff",
+        "apiClient" => "Cliente de API",
+        "imageFlow" => "Fluxo de imagens",
+        "bot" => "Bot",
+        "design" => "Design",
+        "board" => "Desenho",
+        "docker" => "Docker",
+        "music" => "Música",
+        "ssh" => "SSH",
+        other => other,
+    }
+}
+
+/// Own (owner request 2026-11-24, BUGS #235): "Criar …" of the `@` menu: a card of `kind` beside terminal `terminal`
+/// (its node or terminal id), linked to it, named apart from the other cards of the workspace. Answers its name.
+pub fn create_linked(app: &mut App, workspace: &str, terminal: &str, kind: &str) -> Option<String> {
+    create_beside(app, workspace, terminal, kind, &Value::Null)
+}
+
+/// `create_linked` from any card `host` (a terminal's node or terminal id), the new card made of `given` fields
+/// (own, owner verdict 2026-11-26: the SSH card's Abrir terminal, a terminal running ssh, linked to it).
+pub fn create_beside(app: &mut App, workspace: &str, host: &str, kind: &str, given: &Value) -> Option<String> {
+    let ws = app.store.state.workspaces.iter().find(|w| w["id"] == workspace)?.clone();
+    let nodes = ws["nodes"].as_array()?;
+    let host = nodes.iter().find(|n| n["id"] == host || n["content"]["terminal"]["id"] == host)?.clone();
+    let ((w, h), mut fields) = create(app, kind, given)?;
+    let base = kind_word(kind).to_owned();
+    let taken: Vec<String> = nodes.iter().map(title_of).collect();
+    let mut name = fields["name"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or(&base).to_owned();
+    let first = name.clone();
+    let mut n = 2;
+    while taken.contains(&name) {
+        name = format!("{first} {n}");
+        n += 1;
+    }
+    if fields.is_object() {
+        fields["name"] = Value::from(name.clone());
+    }
+    let f = &host["frame"];
+    let x = f["x"].as_f64().unwrap_or(0.0) + f["width"].as_f64().unwrap_or(0.0) + 40.0;
+    let mut y = f["y"].as_f64().unwrap_or(0.0);
+    // Own (2026-11-26): under the cards already there, so a second one does not cover the first.
+    let n = |f: &Value, k: &str| f[k].as_f64().unwrap_or(0.0);
+    while let Some(b) = nodes.iter().map(|o| &o["frame"]).find(|b| n(b, "x") < x + w && x < n(b, "x") + n(b, "width") && n(b, "y") < y + h && y < n(b, "y") + n(b, "height")) {
+        y = n(b, "y") + n(b, "height") + 40.0;
+    }
+    let id = ork_core::random_uuid();
+    let z = nodes.iter().filter_map(|n| n["zIndex"].as_i64()).max().unwrap_or(0).max(0) + 1;
+    let stamp = ork_store::iso_now();
+    let node = serde_json::json!({ "id": id, "frame": { "x": x.round(), "y": y.round(), "width": w, "height": h }, "zIndex": z, "isLocked": false, "isRedacted": false, "groupId": null,
+        "createdAt": stamp, "lastModifiedAt": stamp, "content": { "kind": kind, kind: fields } });
+    app.store.change("node.create", workspace, vec![node]).ok()?;
+    let ws = app.store.state.workspaces.iter().find(|w| w["id"] == workspace)?.clone();
+    let host_id = host["id"].as_str()?.to_owned();
+    crate::canvas::ends::connect(app, &ws, &host_id, &id)?.ok()?;
+    Some(name)
+}
+
+/// The size (width, height) and the fields of a new card of `kind` (`create` of its entry).
+pub fn create(app: &App, kind: &str, fields: &Value) -> Option<((f64, f64), Value)> {
+    match kind {
+        _ if !app.modules.kind_on(kind) => None, // modules: an off module makes no card
+        "terminal" => Some(terminal::create(app, fields)),
+        "stickyNote" => Some(sticky_note::create(app, fields)),
+        "textBlock" => Some(text_block::create(fields)),
+        "file" => Some(file::create(fields)),
+        "fileTree" => Some(file_tree::create(app, fields)),
+        "portal" => Some(portal::create(&app.store.state.preferences, fields)),
+        "notebookCell" => Some(notebook_cell::create(app, fields)),
+        "docker" => Some(docker::create()),
+        "music" => Some(crate::music::create()), // Own (BUGS #377)
+        "ssh" => Some(ssh::create()),
+        "tasks" | "checklist" | "calendar" => Some(lists::create(kind, app)),
+        "device" => Some(device::create()),
+        // Own (owner request 2026-11-26, BUGS #311): a window of any program already open, picked in the card.
+        "appWindow" => Some(((900.0, 628.0), serde_json::json!({ "app": "window", "name": "" }))),
+        "imageFlow" => Some(image_flow::create(app)),
+        "bot" => Some(bot::create(app)),
+        "design" => Some(design::create(app)),
+        "git" | "diff" | "apiClient" => Some(code::create(kind)),
+        // Own (owner request 2026-11-25, BUGS #248): a blank board the linked agent draws on with `orkestri draw`.
+        "board" => Some((ork_core::board::SIZE, serde_json::json!({ "name": "Desenho", "svg": "" }))),
+        _ => None,
+    }
+}
+
+/// Whether `kind` asks something before its card is made.
+pub fn has_form(kind: &str) -> bool {
+    // Own (owner request 2026-11-24, BUGS #195): a portal opens at once, empty, its address typed in it.
+    matches!(kind, "terminal" | "fileTree")
+}
+
+/// The box of `kind`'s form, drawn each frame while it is open: None while it stays open, Some(None) when it was closed,
+/// Some(Some(fields)) to make the card with those fields.
+pub fn form(app: &mut App, ui: &mut egui::Ui, kind: &str) -> Option<Option<Value>> {
+    let workspace = app.active_id().unwrap_or_default().to_owned();
+    match kind {
+        "terminal" => terminal::form(app, ui),
+        "fileTree" => file_tree::root_form(app, ui, &workspace, None),
+        "portal" => portal::form(app, ui, &workspace, None),
+        _ => Some(None),
+    }
+}
+
+/// `titleOf`: the text of a card's header, by its kind's `title` or the usual fields.
+pub fn title_of(node: &Value) -> String {
+    let kind = node["content"]["kind"].as_str().unwrap_or_default();
+    let f = &node["content"][kind];
+    let s = |v: &Value| v.as_str().unwrap_or_default().to_owned();
+    let base = |path: &str| path.trim_end_matches(['/', '\\']).rsplit(['/', '\\']).next().unwrap_or_default().to_owned();
+    match kind {
+        "terminal" => s(&f["name"]),
+        "stickyNote" => sticky_note::title(node),
+        "portal" => match s(&f["name"]) {
+            name if !name.is_empty() => name,
+            _ => s(&f["url"]).split("://").nth(1).unwrap_or_default().split(['/', '?', '#']).next().unwrap_or_default().to_owned(),
+        },
+        "fileTree" => base(f["rootPath"].as_str().unwrap_or_default()),
+        "file" => s(&f["displayName"]),
+        "album" => f["name"].as_str().filter(|n| !n.is_empty()).unwrap_or("Álbum").to_owned(),
+        "band" => s(&f["name"]),
+        "noteStack" => if f["hasCustomName"] == true { s(&f["name"]) } else { String::new() },
+        // Own (owner report 52): a text is named by its first words, as its terminal's agent names it (`orkestri list`).
+        "textBlock" => ork_core::host::facade::first_words(f["text"].as_str().unwrap_or_default()).unwrap_or_default(),
+        // Own (BUGS #235): the cards of the round go by their name, else by their kind's word (not the kind's id).
+        _ => [&f["name"], &f["fileName"], &f["title"]].into_iter().find_map(|v| v.as_str()).filter(|n| !n.trim().is_empty()).map_or_else(|| kind_word(kind).to_owned(), str::to_owned),
+    }
+}

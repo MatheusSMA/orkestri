@@ -1,0 +1,8 @@
+# Orkestri: this card's Alacritty. Its font size follows the canvas zoom: Orkestri writes it into orkestri.toml
+# beside this file, which this config imports and Alacritty reloads live.
+[general]
+import = ["orkestri.toml"]
+live_config_reload = true
+
+[window]
+decorations = "Full"

@@ -1,0 +1,682 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Orkestri scenes</title>
+<!-- The site's feature videos, drawn as the app's introduction draws its slides (crates/app/src/shell/onboarding.rs): the
+plum-black ground with neon glows and a drifting dot pattern, a dark glass frame with a neon rim, small terminals with three
+dots, plum notes, pink dashed ropes. Each scene is a pure function of its time (`render(t)`), so record.mjs takes its
+frames one by one and the loop has no seam. scenes.html?s=<name> shows one playing; &t=<seconds> freezes it. -->
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700&family=Geist+Mono:wght@400;500;600&display=block">
+<style>
+  :root { --ground: #130013; --plum: #340121; --shell: #18162c; --rim: #766cc4; --crimson: #c9024f; --violet: #8109ca; --magenta: #f83abd;
+    --pink: #f753ef; --lav: #c4bdea; --ink: #f6eefc; --paper: #120313; --bar: #1d1430; --frame: rgba(32, 24, 52, .72); --note: #340121; --rope: #f83abd; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; width: 1280px; height: 800px; overflow: hidden; background: var(--ground); font-family: Geist, system-ui, sans-serif; color: var(--ink); }
+  #stage { position: absolute; inset: 0; overflow: hidden; background: var(--ground); }
+  .glow { position: absolute; border-radius: 50%; pointer-events: none; }
+  #dots { position: absolute; inset: -40px; background-image: radial-gradient(circle at 1px 1px, rgba(196, 189, 234, .16) 1.2px, transparent 1.6px); background-size: 26px 26px; }
+  #frame { position: absolute; left: 80px; top: 50px; width: 1120px; height: 700px; border-radius: 26px; border: 2px solid var(--crimson);
+    background: var(--frame); box-shadow: 0 0 40px -6px color-mix(in srgb, var(--crimson) 55%, transparent), inset 0 0 0 1px rgba(255,255,255,.03); overflow: hidden; }
+  #ftitle { position: absolute; left: 34px; top: 26px; font-size: 20px; font-weight: 600; display: flex; gap: 10px; align-items: center; }
+  .term { position: absolute; border-radius: 14px; border: 2px solid var(--crimson); background: var(--paper); overflow: hidden;
+    box-shadow: 0 14px 40px -18px rgba(0,0,0,.8), 0 0 22px -10px var(--c, var(--crimson)); display: flex; flex-direction: column; }
+  .term .bar { height: 38px; background: var(--bar); display: flex; align-items: center; gap: 8px; padding: 0 14px; font-size: 15px; font-weight: 500; color: var(--lav); flex-shrink: 0; }
+  .term .bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--c, var(--crimson)); display: inline-block; }
+  .term .bar .name { margin-left: 8px; display: flex; align-items: center; gap: 8px; }
+  .term .bar svg { width: 17px; height: 17px; }
+  .term .state { margin-left: auto; width: 10px; height: 10px; border-radius: 50%; }
+  .term .body { flex-grow: 1; padding: 14px 16px; font: 500 15px/1.6 'Geist Mono', monospace; white-space: pre; color: var(--ink); overflow: hidden; }
+  .term .foot { height: 30px; background: var(--bar); font: 500 13px 'Geist Mono', monospace; color: rgba(196,189,234,.65); display: flex; align-items: center; padding: 0 14px; flex-shrink: 0; }
+  .dim { color: rgba(196,189,234,.62); } .ok { color: #5fe0a0; } .acc { color: var(--magenta); } .warm { color: #ffb458; } .tool { color: #d6a8ff; }
+  .cur { display: inline-block; width: 9px; height: 18px; background: var(--magenta); vertical-align: -3px; }
+  .note { position: absolute; border-radius: 14px; border: 2px solid var(--magenta); background: var(--note); padding: 18px 20px; font-size: 17px; line-height: 1.75;
+    box-shadow: 0 14px 40px -18px rgba(0,0,0,.8), 0 0 22px -10px var(--magenta); }
+  .note b { font-weight: 600; display: block; margin-bottom: 6px; color: #fff; }
+  svg#ropes { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+  .card { position: absolute; border-radius: 16px; border: 2px solid var(--violet); background: var(--paper); overflow: hidden; box-shadow: 0 0 22px -10px var(--violet); }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; font-size: 13px; font-weight: 600; }
+  .stamp { position: absolute; font-size: 14px; font-weight: 600; padding: 6px 12px; border-radius: 999px; background: rgba(248,58,189,.16); color: #ffc2ec; border: 1px solid rgba(248,58,189,.5); }
+  .ctitle { height: 44px; display: flex; align-items: center; gap: 10px; padding: 0 16px; background: var(--bar); font-weight: 600; font-size: 16px; color: var(--ink); flex-shrink: 0; }
+  .ctitle span:first-child { color: var(--magenta); }
+  /* The Checklist card (crates/app/src/cards/lists.rs): "n de m", a bar that grows, rounded boxes ticked in the accent. */
+  .check { position: absolute; border-radius: 14px; border: 2px solid var(--magenta); background: var(--paper); overflow: hidden; box-shadow: 0 14px 40px -18px rgba(0,0,0,.8), 0 0 22px -10px var(--magenta); }
+  .check .count { margin-left: auto; font: 500 13px 'Geist Mono', monospace; color: rgba(196,189,234,.7); }
+  .check .track { margin: 12px 16px 6px; height: 5px; border-radius: 3px; background: rgba(255,255,255,.1); }
+  .check .fill { height: 5px; border-radius: 3px; background: var(--magenta); }
+  .check .row { display: flex; align-items: center; gap: 12px; padding: 7px 16px; font-size: 16px; }
+  .check .box { width: 21px; height: 21px; border-radius: 6px; border: 2px solid color-mix(in srgb, var(--magenta) 55%, transparent); flex-shrink: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 800; color: #fff; }
+  .check .row.done .box { background: var(--magenta); border-color: var(--magenta); }
+  .check .row.done span { color: rgba(196,189,234,.6); }
+  .dev { display: flex; flex-direction: column; align-items: center; }
+  .dev .ctitle { align-self: stretch; }
+  .dev .phone { margin-top: 16px; width: 270px; height: 500px; border-radius: 34px; background: #2a2438; padding: 9px; box-shadow: 0 20px 40px -20px #000; }
+  .dev .scr { width: 100%; height: 100%; border-radius: 26px; background: #f8f4fb; overflow: hidden; }
+  .dev .keys { display: flex; gap: 60px; margin-top: 12px; color: var(--lav); font-size: 18px; }
+  .kan { background: var(--paper); }
+  .kcol { position: absolute; border-radius: 14px; background: rgba(255,255,255,.04); border: 1px solid rgba(196,189,234,.12); padding: 12px 14px; }
+  .kcard { position: absolute; border-radius: 12px; background: #2a1b45; border: 1px solid rgba(196,189,234,.18); padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; box-shadow: 0 8px 20px -12px #000; }
+  .kcard b { font-size: 15px; font-weight: 600; } .kcard span { font-size: 12px; color: var(--lav); }
+  .api, .gitc { display: block; }
+  .region { position: absolute; border-radius: 18px; border: 2px dashed var(--magenta); background: rgba(248,58,189,.05); }
+  .group { position: absolute; border-radius: 18px; border: 2px solid #ffb458; background: rgba(255,180,88,.06); padding: 40px 16px 16px; display: flex; gap: 12px; }
+  .group .gname { position: absolute; left: 16px; top: 10px; font-weight: 600; font-size: 14px; color: #ffb458; }
+  .group .mini { flex: 1; height: 100px; border-radius: 12px; background: var(--paper); border: 2px solid var(--rim); padding: 8px 10px; font: 500 13px 'Geist Mono'; color: var(--lav); }
+  .group .mini i { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--rim); margin-right: 3px; }
+  /* the simple view */
+  .arow { display: flex; align-items: center; gap: 10px; margin: 2px 8px; padding: 9px 10px; border-radius: 10px; }
+  .arow.on { background: rgba(248,58,189,.14); }
+  .arow .ai { width: 18px; height: 18px; display: inline-flex; } .arow .ai svg { width: 18px; height: 18px; }
+  .arow .an { display: flex; flex-direction: column; flex-grow: 1; } .arow b { font-size: 15px; font-weight: 600; } .arow small { font-size: 12.5px; color: var(--lav); }
+  .arow .dot { width: 9px; height: 9px; border-radius: 50%; } .arow .ring { border: 2px solid rgba(196,189,234,.45); }
+  .arow .arc { width: 12px; height: 12px; border-radius: 50%; border: 2px solid rgba(196,189,234,.25); border-top-color: var(--magenta); }
+  .tab { padding: 7px 14px; border-radius: 9px; font-size: 14px; color: var(--lav); } .tab.on { background: rgba(255,255,255,.08); color: #fff; }
+  .toggle { position: absolute; display: flex; border-radius: 999px; background: rgba(24,12,34,.9); border: 1px solid rgba(196,189,234,.2); font-size: 14px; font-weight: 600; }
+  .toggle span { flex: 1; display: flex; align-items: center; justify-content: center; position: relative; z-index: 1; }
+  .toggle i { position: absolute; top: 3px; left: 3px; width: 66px; height: 32px; border-radius: 999px; background: var(--crimson); transition: none; }
+  .toggle.ui i { left: 71px; }
+  /* extensions */
+  .cell { padding: 10px 12px; }
+  .cell .code { display: flex; gap: 10px; align-items: flex-start; background: #1d1430; border-radius: 10px; padding: 10px 12px; font: 500 14px/1.55 'Geist Mono'; white-space: pre; }
+  .cell .ln { color: var(--lav); } .cell .code div { flex-grow: 1; } .cell .run { color: var(--lav); }
+  .cell .k { color: #d6a8ff; } .cell .s { color: #ffb458; }
+  .cell .out { margin-top: 8px; font-size: 13px; }
+  .cell table { border-collapse: collapse; width: 100%; } .cell th, .cell td { text-align: left; padding: 3px 8px; border-bottom: 1px solid rgba(196,189,234,.14); } .cell th { color: var(--lav); font-weight: 600; }
+  .cell .bars { height: 84px; display: flex; align-items: flex-end; gap: 10px; padding: 0 8px; } .cell .bars i { flex: 1; background: linear-gradient(180deg, #f37626, #c9024f); border-radius: 4px 4px 0 0; }
+  .flow { padding: 30px 26px 0; }
+  .nodes { display: flex; align-items: center; }
+  .node { position: relative; width: 96px; height: 96px; border-radius: 18px; background: #1d1430; border: 2px solid rgba(196,189,234,.25); display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0; }
+  .node b { font-size: 24px; } .node span { font-size: 12.5px; color: var(--lav); position: absolute; bottom: -24px; white-space: nowrap; }
+  .node.on { border-color: #5fe0a0; box-shadow: 0 0 18px -4px #5fe0a0; }
+  .node em { position: absolute; top: -9px; right: -9px; width: 22px; height: 22px; border-radius: 50%; background: #5fe0a0; color: #0b2a1a; font-style: normal; font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+  .wire { flex-grow: 1; height: 3px; background: rgba(196,189,234,.25); margin: 0 6px; } .wire.on { background: #5fe0a0; box-shadow: 0 0 8px #5fe0a0; }
+  .exec { margin-top: 52px; font-size: 14px; color: var(--lav); }
+  .paper { margin: 10px; height: 254px; border-radius: 10px; background: #fff; }
+</style>
+</head>
+<body>
+<div id="stage"><div id="dots"></div><div id="frame"><svg id="ropes"></svg></div></div>
+<script src="agents.js"></script>
+<script>
+"use strict";
+const $ = (s) => document.querySelector(s);
+const frame = $("#frame"), ropesSvg = $("#ropes"), stage = $("#stage");
+const clamp = (v, a = 0, b = 1) => Math.max(a, Math.min(b, v));
+const ease = (x) => { x = clamp(x); return x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2; };
+const span = (t, a, b) => ease((t - a) / (b - a));
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" }[c]));
+const typed = (s, t, start, cps = 22) => s.slice(0, Math.max(0, Math.floor((t - start) * cps)));
+const icon = (a, c) => window.AGENT[a](c);
+const INK = { claude: "#d97757", codex: "#e9e3ef", antigravity: "#7aa7ff", shell: "#e6874f" };
+const C = { crimson: "#c9024f", violet: "#8109ca", rim: "#766cc4", magenta: "#f83abd", pink: "#f753ef" };
+
+// ---- the ground: three glows that drift on loops of the scene's length, the dots moving one cell per loop ----
+const glows = [0, 1, 2].map(() => { const g = document.createElement("div"); g.className = "glow"; stage.insertBefore(g, stage.firstChild.nextSibling); return g; });
+function ground(t, P, palette) {
+  const p = t / P * Math.PI * 2;
+  const spots = [[180, 690, 760, palette[0]], [1100, 120, 700, palette[1]], [640, 400, 520, palette[2]]];
+  spots.forEach(([x, y, r, c], i) => {
+    const g = glows[i], dx = Math.cos(p + i * 2.1) * 40, dy = Math.sin(p + i * 1.3) * 30;
+    Object.assign(g.style, { left: x - r / 2 + dx + "px", top: y - r / 2 + dy + "px", width: r + "px", height: r + "px",
+      background: `radial-gradient(circle, ${c} 0%, transparent 68%)`, opacity: i === 2 ? .35 : .55 });
+  });
+  $("#dots").style.transform = `translate(${(t / P) * 26}px, ${(t / P) * 26}px)`;
+}
+
+// ---- building blocks ----
+function add(html, cls, x, y, w, h, extra = {}) {
+  const d = document.createElement("div");
+  d.className = cls; d.innerHTML = html;
+  Object.assign(d.style, { left: x + "px", top: y + "px", width: w + "px", height: h + "px" }, extra);
+  frame.appendChild(d);
+  return d;
+}
+function term(x, y, w, h, name, agent, rim, foot = "~/projeto") {
+  const d = add(`<div class="bar"><i></i><i></i><i></i><span class="name">${agent ? icon(agent, INK[agent]) : ""}${esc(name)}</span><span class="state"></span></div><div class="body"></div><div class="foot">${esc(foot)}</div>`, "term", x, y, w, h);
+  d.style.setProperty("--c", rim); d.style.borderColor = rim;
+  d.body = d.querySelector(".body"); d.stateDot = d.querySelector(".state");
+  d.set = (html) => { if (d._h !== html) { d.body.innerHTML = html; d._h = html; } };
+  d.state = (s, t) => { // working: a turning ring; ready: green; idle: hollow
+    const st = d.stateDot.style;
+    if (s === "working") { st.background = "transparent"; st.border = "2px solid rgba(196,189,234,.25)"; st.borderTopColor = C.magenta; st.transform = `rotate(${t * 360}deg)`; }
+    else if (s === "ready") { st.background = "#4fd08a"; st.border = "0"; st.transform = ""; }
+    else { st.background = "transparent"; st.border = "2px solid rgba(196,189,234,.45)"; st.transform = ""; }
+  };
+  return d;
+}
+function checklist(x, y, w, h, title) {
+  const d = add("", "check", x, y, w, h);
+  d.items = (list) => { const done = list.filter((i) => i[1]).length;
+    const html = `<div class="ctitle"><span>☑</span> ${esc(title)}<span class="count">${done} de ${list.length}</span></div><div class="track"><div class="fill" style="width:${list.length ? done / list.length * 100 : 0}%"></div></div>` +
+      list.map(([txt, ok]) => `<div class="row ${ok ? "done" : ""}"><span class="box">${ok ? "✓" : ""}</span><span>${esc(txt)}</span></div>`).join("");
+    if (d._h !== html) { d.innerHTML = html; d._h = html; } };
+  return d;
+}
+function note(x, y, w, h) { const d = add("", "note", x, y, w, h); d.set = (html) => { if (d._h !== html) { d.innerHTML = html; d._h = html; } }; return d; }
+// A rope between two points (frame px), hanging a little; `pulse(u, alpha)` lights a head with a fading tail at u in 0..1.
+function rope(a, b, sag = 60) {
+  const ns = "http://www.w3.org/2000/svg";
+  const path = document.createElementNS(ns, "path");
+  const mx = (a[0] + b[0]) / 2, my = Math.max(a[1], b[1]) + sag;
+  path.setAttribute("d", `M${a[0]},${a[1]} Q${mx},${my} ${b[0]},${b[1]}`);
+  Object.assign(path.style, { fill: "none", stroke: "var(--rope)", strokeWidth: 3, strokeDasharray: "9 8", strokeLinecap: "round", opacity: .9 });
+  const glow = path.cloneNode(); Object.assign(glow.style, { strokeDasharray: "", strokeWidth: 9, opacity: 0, filter: "blur(4px)" });
+  const head = document.createElementNS(ns, "path"); Object.assign(head.style, { fill: "none", stroke: "#ffd6f3", strokeWidth: 5, strokeLinecap: "round", opacity: 0, filter: "drop-shadow(0 0 6px #f753ef)" });
+  ropesSvg.append(glow, path, head);
+  const L = path.getTotalLength();
+  return {
+    pulse(u, alpha = 1) { // a 140 px light sliding along it
+      if (alpha <= 0 || u < -0.2 || u > 1.2) { head.style.opacity = 0; return; }
+      const len = Math.min(140, L * .45), end = clamp(u) * L, start = Math.max(0, end - len);
+      const pts = []; for (let k = 0; k <= 12; k++) { const p = path.getPointAtLength(start + (end - start) * k / 12); pts.push(`${p.x},${p.y}`); }
+      head.setAttribute("d", "M" + pts.join(" L")); head.style.opacity = alpha;
+    },
+    lit(a) { glow.style.opacity = a * .55; },
+    reverse(u, alpha) { this.pulse(1 - u, alpha); },
+    el: path,
+  };
+}
+// The lights of a message: there (a..a+d) and, when `back` is set, back again.
+function flight(r, t, a, d = .9, back = null) {
+  let u = -1, al = 0;
+  if (t >= a && t < a + d) { u = (t - a) / d; al = 1; r.pulse(ease(u), 1); }
+  else if (back != null && t >= back && t < back + d) { u = (t - back) / d; r.pulse(1 - ease(u), 1); al = 1; }
+  else r.pulse(-1, 0);
+  r.lit(al ? .8 : 0);
+}
+const fadeLoop = (t, P) => clamp(Math.min(t / .35, (P - t) / .45)); // contents fade in at the start and out at the end of a loop
+
+// ================================================================ scenes
+const SCENES = {};
+
+// The canvas: three agents, a note, the ropes between them (the hero video).
+SCENES.canvas = { P: 10, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson, build() {
+  add(`<span>🚀</span> Meu projeto`, "", 34, 26, 400, 30, { position: "absolute" }).id = "ftitle";
+  this.a = term(50, 92, 470, 300, "Claude Code", "claude", C.crimson);
+  this.b = term(612, 78, 450, 250, "Codex", "codex", C.violet);
+  this.c = term(70, 450, 400, 200, "testes", "shell", C.rim);
+  this.n = checklist(640, 420, 330, 215, "Tarefas");
+  this.ab = rope([520, 200], [612, 180], 40); this.bn = rope([830, 328], [800, 420], 20); this.ac = rope([270, 392], [270, 450], 10);
+}, render(t) {
+  const A = "refatora o login e pede revisão ao Codex";
+  let a = `<span class="acc">›</span> ${esc(typed(A, t, .3, 26))}${t < 2 ? '<span class="cur"></span>' : ""}`;
+  if (t > 2.1) a += `\n\n<span class="tool">●</span> Edit(src/auth/session.ts)\n  <span class="dim">⎿ 84 linhas, cookies num lugar só</span>`;
+  if (t > 3.2) a += `\n<span class="tool">●</span> orkestri ask <span class="warm">"Codex"</span>`;
+  if (t > 6.9) a += `\n  <span class="dim">⎿</span> <span class="ok">2 sugestões aplicadas ✓</span>`;
+  this.a.set(a); this.a.state(t > 2 && t < 7 ? "working" : "ready", t);
+  let b = `<span class="dim">$</span> codex`;
+  if (t > 4.2) b += `\n<span class="dim">pedido do Claude Code:</span>\nrevisar src/auth/session.ts`;
+  if (t > 4.9) b += `\n<span class="tool">●</span> Read(session.ts)`;
+  if (t > 5.7) b += `\n<span class="ok">✓ 2 sugestões</span>`;
+  this.b.set(b); this.b.state(t > 4.2 && t < 6 ? "working" : t > 6 ? "ready" : "idle", t);
+  let c = `<span class="dim">$</span> ${esc(typed("npm test", t, .8, 14))}`;
+  if (t > 2.4) c += `\n<span class="ok">✓ 42 passaram</span> <span class="dim">em 3,1 s</span>`;
+  this.c.set(c); this.c.state(t > 1.4 && t < 2.4 ? "working" : "ready", t);
+  const done = t > 7.6;
+  this.n.items([["rodar os testes", t > 1.2], ["revisar o login", done], ["deploy na staging", false]]);
+  flight(this.ab, t, 3.3, .9, 6.0); flight(this.bn, t, 6.9, .7); flight(this.ac, t, .9, .5);
+  const f = fadeLoop(t, this.P); [this.a.body, this.b.body, this.c.body].forEach((x) => (x.style.opacity = f));
+} };
+
+// Agents that talk: a Maestro sends to every agent and each one answers.
+SCENES.talk = { P: 9, palette: [C.violet, C.crimson, C.magenta], rim: C.violet, build() {
+  this.m = term(390, 46, 340, 210, "Maestro", "claude", C.crimson);
+  this.m.querySelector(".name").insertAdjacentHTML("afterbegin", `<span style="color:#ffb458">♛</span>`);
+  this.w = [term(40, 410, 320, 230, "Codex", "codex", C.violet), term(400, 430, 320, 210, "Antigravity", "antigravity", C.rim), term(760, 410, 320, 230, "Claude #2", "claude", C.crimson)];
+  this.r = [rope([470, 256], [200, 410], 30), rope([560, 256], [560, 430], 0), rope([650, 256], [920, 410], 30)];
+}, render(t) {
+  let m = `<span class="acc">›</span> ${esc(typed("@todos: cada um pega uma parte", t, .3, 24))}`;
+  if (t > 1.8) m += `\n<span class="tool">●</span> 3 terminais avisados`;
+  const back = [5.0, 5.8, 6.6];
+  back.forEach((b, i) => { if (t > b + .9) m += `\n<span class="ok">✓</span> ${["Codex: API pronta", "Antigravity: testes ok", "Claude #2: UI pronta"][i]}`; });
+  this.m.set(m); this.m.state(t > 1.8 && t < 7.5 ? "working" : "ready", t);
+  const jobs = [["API de pagamento", "Edit(api/pay.ts)"], ["testes de ponta a ponta", "Bash(npm run e2e)"], ["tela de checkout", "Write(Checkout.tsx)"]];
+  this.w.forEach((w, i) => {
+    let s = `<span class="dim">$ </span>${["codex", "agy", "claude"][i]}`;
+    if (t > 2.6 + i * .15) s += `\n<span class="dim">do Maestro:</span> ${jobs[i][0]}`;
+    if (t > 3.4 + i * .3) s += `\n<span class="tool">●</span> ${jobs[i][1]}`;
+    if (t > back[i]) s += `\n<span class="ok">✓ pronto</span>`;
+    w.set(s); w.state(t > 2.6 && t < back[i] ? "working" : t >= back[i] ? "ready" : "idle", t);
+    flight(this.r[i], t, 1.8 + i * .12, .8, back[i]);
+  });
+  const f = fadeLoop(t, this.P); [this.m, ...this.w].forEach((x) => (x.body.style.opacity = f));
+} };
+
+// Notes written by agents.
+SCENES.notes = { P: 8, palette: [C.magenta, C.violet, C.crimson], rim: C.magenta, build() {
+  this.a = term(60, 120, 500, 460, "Claude Code", "claude", C.crimson);
+  this.n = note(680, 140, 380, 420);
+  this.r = rope([560, 330], [680, 330], 50);
+} , render(t) {
+  const steps = [[1.0, "Edit(checkout.tsx)", "☑ carrinho salva no reload"], [2.6, "Bash(npm test)", "☑ 42 testes passando"], [4.2, "Edit(api/pay.ts)", "☑ Pix e cartão"], [5.8, "orkestri note write", "☐ falta: e-mail de recibo"]];
+  let a = `<span class="acc">›</span> ${esc(typed("anota o progresso na nota Sprint", t, .1, 30))}`;
+  let n = `<b>Sprint 12</b>`;
+  steps.forEach(([at, tool, line]) => {
+    if (t > at) a += `\n<span class="tool">●</span> ${tool}`;
+    if (t > at + .6) n += `${esc(typed(line, t, at + .6, 34))}<br>`;
+  });
+  this.a.set(a); this.a.state(t < 6.6 ? "working" : "ready", t);
+  this.n.set(n);
+  flight(this.r, t, steps.map((s) => s[0]).find((s) => t >= s && t < s + .6) ?? -9, .6);
+  const f = fadeLoop(t, this.P); this.a.body.style.opacity = f; this.n.style.opacity = .35 + .65 * f;
+} };
+
+// A portal: the agent opens the page, types, clicks and looks.
+SCENES.portal = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet, build() {
+  this.a = term(40, 150, 430, 400, "Claude Code", "claude", C.crimson);
+  this.p = add(`<div style="height:44px;background:#1d1430;display:flex;align-items:center;gap:10px;padding:0 14px">
+      <i style="width:10px;height:10px;border-radius:50%;background:${C.violet}"></i><i style="width:10px;height:10px;border-radius:50%;background:${C.violet}"></i><i style="width:10px;height:10px;border-radius:50%;background:${C.violet}"></i>
+      <span style="margin-left:10px;flex-grow:1;height:26px;border-radius:13px;background:#120313;color:#c4bdea;font:500 13px 'Geist Mono';display:flex;align-items:center;padding:0 12px">🔒 localhost:3000/entrar</span></div>
+    <div id="page" style="position:absolute;inset:44px 0 0;background:#f8f4fb;color:#1d1430;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:Geist"></div>`, "card", 560, 110, 500, 480);
+  this.page = this.p.querySelector("#page");
+  this.cursor = add(`<svg width="26" height="26" viewBox="0 0 24 24"><path d="M3 2l7 19 2.5-7.5L20 11z" fill="#fff" stroke="#130013" stroke-width="1.5"/></svg><span class="chip" style="background:${C.crimson};color:#fff;position:absolute;left:22px;top:20px;white-space:nowrap">Claude Code</span>`, "", 0, 0, 30, 30, { position: "absolute" });
+  this.r = rope([470, 340], [560, 330], 40);
+}, render(t) {
+  const email = typed("ana@loja.com", t, 2.2, 14);
+  const ok = t > 4.6;
+  const html = ok ? `<div style="width:64px;height:64px;border-radius:50%;background:#4fd08a;color:#fff;font-size:34px;display:flex;align-items:center;justify-content:center">✓</div><div style="font-size:26px;font-weight:700">Bem-vinda, Ana!</div><div style="color:#7a6a88">Pedido #1042 pronto</div>`
+    : `<div style="font-size:26px;font-weight:700">Entrar</div><div style="width:300px;height:44px;border-radius:10px;border:2px solid ${t > 1.9 ? C.violet : "#d8cfe3"};background:#fff;display:flex;align-items:center;padding:0 12px;font-size:16px">${esc(email) || '<span style="color:#a99bb8">e-mail</span>'}</div>
+       <div style="width:300px;height:44px;border-radius:10px;border:2px solid #d8cfe3;background:#fff;display:flex;align-items:center;padding:0 12px;letter-spacing:3px">${t > 3.3 ? "••••••••" : ""}</div>
+       <div style="width:300px;height:46px;border-radius:12px;background:linear-gradient(90deg,${C.crimson},#c8249e);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;${t > 4.1 && t < 4.6 ? "transform:scale(.95)" : ""}">Entrar</div>`;
+  if (this.page._h !== html) { this.page.innerHTML = html; this.page._h = html; }
+  // the cursor: from the terminal to the field, then to the button
+  const path = [[0, 470, 300], [1.2, 470, 300], [1.9, 700, 345], [3.6, 700, 345], [4.1, 760, 465], [6, 760, 465], [7, 470, 300]];
+  let k = 0; while (k < path.length - 2 && t > path[k + 1][0]) k++;
+  const [t0, x0, y0] = path[k], [t1, x1, y1] = path[k + 1], u = span(t, t0, t1);
+  Object.assign(this.cursor.style, { left: x0 + (x1 - x0) * u + "px", top: y0 + (y1 - y0) * u + "px", opacity: t > .9 && t < 7.2 ? 1 : 0 });
+  let a = `<span class="acc">›</span> ${esc(typed("testa o login no portal", t, .1, 30))}`;
+  if (t > 1.2) a += `\n<span class="tool">●</span> orkestri portal type`;
+  if (t > 3.6) a += `\n<span class="tool">●</span> orkestri portal click <span class="warm">"Entrar"</span>`;
+  if (t > 5.2) a += `\n<span class="tool">●</span> orkestri shot\n  <span class="dim">⎿</span> <span class="ok">login funciona ✓</span>`;
+  this.a.set(a); this.a.state(t > 1 && t < 5.6 ? "working" : "ready", t);
+  flight(this.r, t, 1.2, .6, 5.2);
+  const f = fadeLoop(t, this.P); this.a.body.style.opacity = f; this.page.style.opacity = f;
+} };
+
+// The Lead: "@" opens the tree, a terminal is chosen, the message goes.
+SCENES.lead = { P: 9, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson, build() {
+  this.t1 = term(60, 60, 330, 190, "Codex", "codex", C.violet); this.t2 = term(420, 40, 330, 210, "Claude Code", "claude", C.crimson); this.t3 = term(780, 60, 290, 190, "Shell", "shell", C.rim);
+  this.panel = add("", "", 200, 300, 720, 370, { position: "absolute", borderRadius: "20px", border: `2px solid ${C.violet}`, background: "rgba(18,3,19,.94)", boxShadow: `0 0 30px -8px ${C.violet}`, overflow: "hidden" });
+  this.r = rope([560, 300], [225, 250], 10);
+}, render(t) {
+  const typedMsg = t < 2.4 ? typed("@", t, .4, 4) : "@Codex " + typed("roda os testes e me avisa", t, 2.9, 26);
+  const showTree = t > .7 && t < 2.4;
+  const sel = t < 1.6 ? 0 : t < 2.2 ? 1 : 2;
+  const rows = [[0, "▾", "Formify", "3 terminais"], [1, "", "Claude Code", "Maestro", "claude"], [1, "", "Codex", "", "codex"], [1, "▸", "Shell", "2 conexões", "shell"]];
+  const tree = showTree ? `<div style="position:absolute;left:20px;right:20px;bottom:86px;border-radius:14px;border:1px solid rgba(196,189,234,.25);background:#1d1430;padding:6px">${rows.map((r, i) => `<div style="display:flex;align-items:center;gap:10px;height:40px;padding:0 12px 0 ${12 + r[0] * 22}px;border-radius:9px;${i === sel ? "background:rgba(248,58,189,.18)" : ""};font-size:16px">
+      <span style="width:12px;color:#c4bdea">${r[1]}</span>${r[4] ? `<span style="width:18px;height:18px;display:inline-flex">${icon(r[4], INK[r[4]])}</span>` : ""}<b style="font-weight:${r[0] ? 600 : 700};color:${r[0] ? "#fff" : "#c4bdea"}">${r[0] ? "@" : ""}${r[2]}</b><span style="margin-left:auto;color:#c4bdea;font-size:14px">${r[3]}</span></div>`).join("")}</div>` : "";
+  const sent = t > 4.4;
+  const answer = t > 6.2 ? `<div style="align-self:flex-start;max-width:80%;padding:12px 16px;border-radius:16px 16px 16px 4px;background:#2a1b45;font-size:16px;line-height:1.5"><b style="color:#d6a8ff">Codex</b><br>42 testes passaram ✓ — nenhum falhou.</div>` : t > 4.9 ? `<div style="align-self:flex-start;color:#c4bdea;font-size:15px">Codex está trabalhando…</div>` : "";
+  const html = `<div style="height:52px;display:flex;align-items:center;gap:10px;padding:0 20px;border-bottom:1px solid rgba(196,189,234,.15);font-weight:700;font-size:17px"><span style="color:#ffb458">♛</span> Lead</div>
+    <div style="position:absolute;top:66px;left:20px;right:20px;bottom:84px;display:flex;flex-direction:column;gap:12px;justify-content:flex-end">
+      ${sent ? `<div style="align-self:flex-end;max-width:80%;padding:12px 16px;border-radius:16px 16px 4px 16px;background:linear-gradient(90deg,${C.crimson},#c8249e);font-size:16px"><b>@Codex</b> roda os testes e me avisa</div>` : ""}${answer}</div>
+    ${tree}
+    <div style="position:absolute;left:20px;right:20px;bottom:18px;height:52px;border-radius:26px;border:1px solid rgba(196,189,234,.3);background:#120313;display:flex;align-items:center;padding:0 8px 0 20px;font-size:17px">
+      <span style="flex-grow:1">${sent ? '<span style="color:#8f7a9c">Fale com o Lead…</span>' : `${esc(typedMsg).replace("@Codex", '<b style="color:#ff8fd8">@Codex</b>')}<span class="cur"></span>`}</span>
+      <span style="width:38px;height:38px;border-radius:50%;background:${t > 3.9 && !sent ? C.crimson : "rgba(255,255,255,.08)"};display:flex;align-items:center;justify-content:center">↑</span></div>`;
+  if (this.panel._h !== html) { this.panel.innerHTML = html; this.panel._h = html; }
+  this.t1.set(`<span class="dim">$</span> codex${t > 4.9 ? `\n<span class="tool">●</span> Bash(npm test)` : ""}${t > 6.1 ? `\n<span class="ok">✓ 42 passaram</span>` : ""}`); this.t1.state(t > 4.9 && t < 6.1 ? "working" : "ready", t);
+  this.t2.set(`<span class="dim">$</span> claude\n<span class="dim">pronto</span>`); this.t2.state("ready", t);
+  this.t3.set(`<span class="dim">$</span> npm run dev\n<span class="ok">▲ localhost:3000</span>`); this.t3.state("ready", t);
+  flight(this.r, t, 4.4, .6, 6.0);
+  this.panel.style.opacity = fadeLoop(t, this.P) * .9 + .1;
+} };
+
+// Wire: the PC's canvas on the phone.
+SCENES.wire = { P: 9, palette: [C.magenta, C.crimson, C.violet], rim: C.magenta, build() {
+  this.a = term(50, 110, 480, 330, "Codex", "codex", C.violet);
+  this.n = checklist(90, 470, 360, 180, "Deploy");
+  this.ph = add(`<div style="position:absolute;inset:10px;border-radius:38px;background:#12051a;overflow:hidden" id="scr"></div><div style="position:absolute;left:50%;top:18px;width:90px;height:24px;margin-left:-45px;border-radius:12px;background:#000"></div>`,
+    "", 720, 30, 320, 640, { position: "absolute", borderRadius: "46px", background: "#2a2438", border: "2px solid #4a3a5a", boxShadow: `0 30px 60px -20px #000, 0 0 40px -14px ${C.magenta}` });
+  this.scr = this.ph.querySelector("#scr");
+  this.r = rope([530, 280], [720, 300], 60);
+}, render(t) {
+  const asked = t > 2.4;
+  let a = `<span class="dim">$</span> codex`;
+  if (asked) a += `\n<span class="acc">›</span> ${esc(typed("faz o deploy da staging", t, 2.6, 30))}`;
+  if (t > 3.8) a += `\n<span class="tool">●</span> Bash(npm run deploy)`;
+  if (t > 5.4) a += `\n<span class="ok">✓ staging no ar</span>`;
+  this.a.set(a); this.a.state(t > 3.4 && t < 5.4 ? "working" : "ready", t);
+  this.n.items([["staging", t > 5.6], ["produção", false]]);
+  const bubble = (me, txt) => `<div style="align-self:${me ? "flex-end" : "flex-start"};max-width:84%;padding:10px 13px;border-radius:${me ? "16px 16px 4px 16px" : "16px 16px 16px 4px"};background:${me ? `linear-gradient(90deg,${C.crimson},#c8249e)` : "#2a1b45"};font-size:14px;line-height:1.4">${txt}</div>`;
+  const msgs = [bubble(false, "Build pronto. Quer que eu faça o deploy?")];
+  const draft = t < 2.2 ? typed("faz o deploy da staging", t, .7, 18) : "";
+  if (asked) msgs.push(bubble(true, "faz o deploy da staging"));
+  if (t > 3.8 && t < 5.4) msgs.push(`<div style="font-size:13px;color:#c4bdea">⟳ Bash(npm run deploy)</div>`);
+  if (t > 5.4) msgs.push(bubble(false, "✓ Staging no ar: staging.loja.com"));
+  const banner = t > 5.6 && t < 7.8 ? `<div style="position:absolute;left:10px;right:10px;top:44px;border-radius:16px;background:rgba(42,27,69,.96);padding:10px 12px;font-size:13px;box-shadow:0 10px 30px -10px #000;transform:translateY(${(1 - span(t, 5.6, 5.9)) * -80}px)"><b>Codex terminou</b><br><span style="color:#c4bdea">Staging no ar</span></div>` : "";
+  const html = `<div style="padding:46px 16px 10px;font-weight:700;font-size:20px;display:flex;align-items:center;gap:8px"><span style="width:20px;height:20px;display:inline-flex">${icon("codex", "#e9e3ef")}</span>Codex</div>
+    <div style="position:absolute;top:88px;left:12px;right:12px;bottom:70px;display:flex;flex-direction:column;justify-content:flex-end;gap:10px">${msgs.join("")}</div>
+    <div style="position:absolute;left:12px;right:12px;bottom:14px;height:44px;border-radius:22px;border:1px solid #3d2448;background:#1a0b22;display:flex;align-items:center;padding:0 14px;font-size:14px;color:${draft ? "#fff" : "#8f7a9c"}">${draft ? esc(draft) + '<span class="cur" style="height:15px;width:7px"></span>' : "Mensagem…"}</div>${banner}`;
+  if (this.scr._h !== html) { this.scr.innerHTML = html; this.scr._h = html; }
+  flight(this.r, t, 2.3, .7, 5.5);
+  const f = fadeLoop(t, this.P); this.a.body.style.opacity = f; this.scr.style.opacity = f;
+} };
+
+// The Música card: an agent skips the track, the person searches.
+SCENES.music = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet, build() {
+  this.a = term(40, 160, 440, 300, "Claude Code", "claude", C.crimson);
+  this.m = add("", "card", 590, 40, 460, 620);
+  this.r = rope([480, 300], [590, 300], 40);
+}, render(t) {
+  const tracks = [["Neon Nights", "Kavinsky", "linear-gradient(135deg,#ff9b55,#c9349b 55%,#3b146b)"], ["Midnight City", "M83", "linear-gradient(135deg,#7aa7ff,#8109ca)"]];
+  const k = t > 2.2 ? 1 : 0, [title, artist, art] = tracks[k];
+  const prog = k ? clamp((t - 2.2) / 14) : clamp(.62 + t / 14);
+  const q = typed("lofi para codar", t, 4.2, 14);
+  const results = t > 5.6 ? [["Lofi Code", "Playlist · Orkestri", "linear-gradient(135deg,#4fd08a,#2bb3a3)"], ["Deep Focus", "Playlist · Spotify", "linear-gradient(135deg,#f753ef,#766cc4)"], ["Chillhop Raccoon", "Chillhop Music", "linear-gradient(135deg,#ffb458,#f36a78)"]] : [];
+  const html = `<div style="height:50px;display:flex;align-items:center;gap:10px;padding:0 16px;border-bottom:1px solid rgba(196,189,234,.15)"><span style="color:#1db954">♫</span>
+      <span class="chip" style="background:rgba(201,2,79,.25);color:#ff8fb1">Spotify</span><span class="chip" style="color:#c4bdea">YouTube Music</span></div>
+    <div style="display:flex;gap:16px;padding:18px"><div style="width:110px;height:110px;border-radius:12px;background:${art};flex-shrink:0;box-shadow:0 10px 30px -10px #000"></div>
+      <div style="display:flex;flex-direction:column;gap:4px;min-width:0"><b style="font-size:20px">${title}</b><span style="color:#c4bdea">${artist}</span><span style="color:#1db954;font-size:13px">Tocando no PC</span>
+      <div style="display:flex;gap:18px;margin-top:10px;font-size:20px"><span>⏮</span><span>⏸</span><span style="${t > 1.9 && t < 2.3 ? "color:#f83abd;transform:scale(1.3)" : ""}">⏭</span></div></div></div>
+    <div style="margin:0 18px;height:4px;border-radius:2px;background:rgba(255,255,255,.12)"><div style="height:4px;border-radius:2px;background:#1db954;width:${prog * 100}%"></div></div>
+    <div style="margin:18px;height:44px;border-radius:12px;border:1px solid ${q ? C.violet : "rgba(196,189,234,.3)"};background:#1d1430;display:flex;align-items:center;padding:0 14px;color:${q ? "#fff" : "#8f7a9c"}">🔍&nbsp; ${q ? esc(q) : "Buscar música ou playlist"}</div>
+    <div style="padding:0 18px;color:#c4bdea;font-size:13px;font-weight:700">${results.length ? "Resultados" : q ? "Buscando…" : "Suas playlists"}</div>
+    ${(results.length ? results : [["Edgerunners Vibes", "Playlist · você", "linear-gradient(135deg,#f83abd,#8109ca)"], ["Foco total", "Playlist · você", "linear-gradient(135deg,#ffb458,#c9024f)"]]).map((r, i) => `<div style="display:flex;gap:12px;align-items:center;padding:8px 18px;opacity:${results.length ? span(t, 5.6 + i * .12, 5.9 + i * .12) : 1}"><div style="width:44px;height:44px;border-radius:8px;background:${r[2]}"></div><div><b style="font-size:15px">${r[0]}</b><br><span style="color:#c4bdea;font-size:13px">${r[1]}</span></div></div>`).join("")}`;
+  if (this.m._h !== html) { this.m.innerHTML = html; this.m._h = html; }
+  let a = `<span class="acc">›</span> ${esc(typed("pula essa música", t, .1, 26))}`;
+  if (t > 1.2) a += `\n<span class="tool">●</span> orkestri code <span class="warm">"Música"</span> next`;
+  if (t > 2.3) a += `\n  <span class="dim">⎿</span> <span class="ok">Midnight City · M83</span>`;
+  this.a.set(a); this.a.state(t > 1 && t < 2.3 ? "working" : "ready", t);
+  flight(this.r, t, 1.3, .7);
+  const f = fadeLoop(t, this.P); this.a.body.style.opacity = f;
+} };
+
+// Themes: the same canvas through Orkestri, Neon Sunset and Claro.
+SCENES.themes = { P: 9, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson, build() {
+  this.sun = add("", "", 0, 0, 1120, 700, { position: "absolute", opacity: 0, background: "url(sunset.jpg) center/cover" });
+  this.a = term(60, 110, 470, 300, "Claude Code", "claude", C.crimson);
+  this.n = note(620, 140, 400, 250);
+  this.r = rope([530, 260], [620, 260], 40);
+  this.pill = add("", "stamp", 820, 36, 240, 36, { textAlign: "center" });
+}, render(t) {
+  const themes = [
+    { name: "Orkestri", paper: "#120313", bar: "#1d1430", frame: "rgba(32,24,52,.72)", ink: "#f6eefc", note: "#340121", rim: "#c9024f", rope: "#f83abd", sun: 0 },
+    { name: "Neon Sunset", paper: "#160a26", bar: "#2a1245", frame: "rgba(29,12,51,.35)", ink: "#fff3ea", note: "#3b146b", rim: "#c9349b", rope: "#f87572", sun: 1 },
+    { name: "Claro", paper: "#ffffff", bar: "#f1eef6", frame: "rgba(246,246,246,.96)", ink: "#1d1d1f", note: "#fff9c4", rim: "#007aff", rope: "#007aff", sun: 0 },
+  ];
+  const seg = this.P / 3, i = Math.floor(t / seg) % 3, j = (i + 1) % 3, u = span(t - i * seg, seg - .6, seg);
+  const mix = (a, b) => { const p = (h) => [1, 3, 5].map((k) => parseInt(h.slice(k, k + 2), 16)); if (!a.startsWith("#") || !b.startsWith("#")) return u < .5 ? a : b; const A = p(a), B = p(b); return "#" + A.map((v, k) => Math.round(v + (B[k] - v) * u).toString(16).padStart(2, "0")).join(""); };
+  const T = themes[i], N = themes[j], R = document.documentElement.style;
+  R.setProperty("--paper", mix(T.paper, N.paper)); R.setProperty("--bar", mix(T.bar, N.bar)); R.setProperty("--ink", mix(T.ink, N.ink)); R.setProperty("--note", mix(T.note, N.note)); R.setProperty("--rope", mix(T.rope, N.rope));
+  R.setProperty("--frame", u < .5 ? T.frame : N.frame);
+  const rim = mix(T.rim, N.rim); frame.style.borderColor = rim; this.a.style.borderColor = rim; this.a.style.setProperty("--c", rim); this.n.style.borderColor = rim;
+  this.sun.style.opacity = T.sun + (N.sun - T.sun) * u;
+  const light = (i === 2 && u < .5) || (j === 2 && u >= .5);
+  this.n.style.color = light ? "#5d4037" : ""; this.n.querySelectorAll("b").forEach((b) => (b.style.color = light ? "#5d4037" : ""));
+  this.a.querySelector(".bar").style.color = light ? "#3c3c43" : "";
+  this.a.set(`<span class="acc">›</span> deixa o login mais bonito\n<span class="tool">●</span> Edit(Login.tsx)\n  <span class="dim">⎿ 12 linhas</span>\n<span class="ok">✓ pronto</span>`); this.a.state("ready", t);
+  this.n.set(`<b>Ideias</b>☑ tema por projeto<br>☑ fundo animado<br>☐ som de vitória`);
+  this.pill.textContent = "Tema: " + (u < .5 ? T.name : N.name);
+  flight(this.r, t, (i * seg + 1) , .8);
+} };
+
+// An Android emulator card (kind device): the agent taps through the app it just built.
+SCENES.device = { P: 9, palette: [C.violet, C.crimson, C.magenta], rim: C.violet, build() {
+  this.a = term(40, 130, 470, 420, "Claude Code", "claude", C.crimson);
+  this.d = add(`<div class="ctitle"><span>📱</span> Pixel 9 · emulador</div><div class="phone"><div class="scr" id="dscr"></div></div><div class="keys"><span>◀</span><span>●</span><span>■</span></div>`, "card dev", 640, 30, 380, 640);
+  this.scr = this.d.querySelector("#dscr");
+  this.tap = add("", "", 0, 0, 34, 34, { position: "absolute", borderRadius: "50%", border: "3px solid #fff", background: "rgba(248,58,189,.45)", opacity: 0 });
+  this.r = rope([510, 330], [640, 330], 40);
+}, render(t) {
+  const step = t < 2.4 ? 0 : t < 4.4 ? 1 : 2;
+  const screens = [
+    `<div style="padding:30px 18px;display:flex;flex-direction:column;gap:12px"><b style="font-size:22px;color:#1d1430">Loja</b><div style="height:90px;border-radius:14px;background:linear-gradient(135deg,#f83abd,#8109ca)"></div><div style="height:44px;border-radius:10px;background:#eee8f3"></div><div style="height:44px;border-radius:10px;background:#eee8f3"></div><div style="margin-top:6px;height:48px;border-radius:24px;background:${C.crimson};color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600">Comprar</div></div>`,
+    `<div style="padding:30px 18px;display:flex;flex-direction:column;gap:12px;color:#1d1430"><b style="font-size:22px">Carrinho</b><div style="display:flex;gap:10px;align-items:center"><div style="width:54px;height:54px;border-radius:10px;background:linear-gradient(135deg,#ffb458,#c9024f)"></div><div><b>Tênis Neon</b><br><span style="color:#7a6a88">R$ 249</span></div></div><div style="margin-top:auto;height:48px;border-radius:24px;background:#1d1430;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600">Pagar com Pix</div></div>`,
+    `<div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#1d1430"><div style="width:70px;height:70px;border-radius:50%;background:#4fd08a;color:#fff;font-size:36px;display:flex;align-items:center;justify-content:center">✓</div><b style="font-size:20px">Pedido feito!</b></div>`];
+  if (this.scr._h !== screens[step]) { this.scr.innerHTML = screens[step]; this.scr._h = screens[step]; }
+  const taps = [[1.9, 828, 420], [3.9, 828, 520]];
+  const on = taps.find(([at]) => t > at && t < at + .5);
+  Object.assign(this.tap.style, on ? { left: on[1] - 17 + "px", top: on[2] - 17 + "px", opacity: 1 - (t - on[0]) / .5, transform: `scale(${1 + (t - on[0])})` } : { opacity: 0 });
+  let a = `<span class="acc">›</span> ${esc(typed("testa a compra no emulador", t, .1, 30))}`;
+  if (t > 1.3) a += `\n<span class="tool">●</span> orkestri code <span class="warm">"Pixel 9"</span> tap Comprar`;
+  if (t > 3.3) a += `\n<span class="tool">●</span> orkestri code <span class="warm">"Pixel 9"</span> tap Pagar`;
+  if (t > 4.8) a += `\n<span class="tool">●</span> orkestri see <span class="warm">"Pixel 9"</span>\n  <span class="dim">⎿</span> <span class="ok">pedido feito ✓</span>`;
+  this.a.set(a); this.a.state(t > 1.2 && t < 5.2 ? "working" : "ready", t);
+  flight(this.r, t, 1.4, .5, 4.8); if (t > 3.3 && t < 3.8) this.r.pulse(ease((t - 3.3) / .5), 1);
+  const f = fadeLoop(t, this.P); this.a.body.style.opacity = f; this.scr.style.opacity = f;
+} };
+
+// The kanban (kind tasks): the agent moves its cards along as it works.
+SCENES.kanban = { P: 9, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson, build() {
+  this.a = term(30, 420, 420, 240, "Codex", "codex", C.violet);
+  this.k = add(`<div class="ctitle"><span>▦</span> Sprint 12<span style="margin-left:auto;color:#c4bdea;font-size:14px">+ Coluna</span></div>`, "card kan", 120, 30, 940, 360);
+  this.cols = [["A fazer", "#7aa7ff"], ["Fazendo", "#ffb458"], ["Feito", "#5fe0a0"]].map(([n, c], i) => add(`<div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px"><i style="width:10px;height:10px;border-radius:50%;background:${c}"></i>${n}</div>`, "kcol", 140 + i * 306, 94, 290, 280));
+  this.cards = ["Login com Google", "Página de preços", "Testes de checkout"].map((n, i) => add(`<b>${n}</b><span>${["auth", "site", "qa"][i]}</span>`, "kcard", 0, 0, 266, 64));
+  this.r = rope([240, 420], [300, 390], 10);
+} , render(t) {
+  // where each card is (column, row) from each time on; it glides there in 0.7 s, tilting on the way
+  const plan = [[[0, 0, 0], [2.0, 1, 0], [4.6, 2, 0]], [[0, 0, 1], [2.0, 0, 0], [5.6, 1, 0]], [[0, 0, 2], [2.0, 0, 1], [5.6, 0, 0]]];
+  const X = (cc) => 152 + cc * 306, Y = (rr) => 132 + rr * 76;
+  this.cards.forEach((c, i) => {
+    let k = 0; while (k + 1 < plan[i].length && t >= plan[i][k + 1][0]) k++;
+    const [at, col, row] = plan[i][k], prev = plan[i][Math.max(0, k - 1)], u = k ? span(t, at, at + .7) : 1;
+    const x = X(prev[1]) + (X(col) - X(prev[1])) * u, y = Y(prev[2]) + (Y(row) - Y(prev[2])) * u;
+    c.style.left = x + "px"; c.style.top = y + "px";
+    c.style.transform = u < 1 ? `rotate(${Math.sin(u * Math.PI) * 4}deg) scale(${1 + Math.sin(u * Math.PI) * .05})` : "";
+    c.style.zIndex = u < 1 ? 3 : 1;
+  });
+  let a = `<span class="acc">›</span> ${esc(typed("faz o login com Google", t, .1, 30))}`;
+  if (t > 1.4) a += `\n<span class="tool">●</span> orkestri card write <span class="warm">"Sprint 12"</span>`;
+  if (t > 2.8) a += `\n<span class="tool">●</span> Edit(auth/google.ts)`;
+  if (t > 4.2) a += `\n<span class="ok">✓ login com Google pronto</span>`;
+  this.a.set(a); this.a.state(t > 1.4 && t < 4.4 ? "working" : "ready", t);
+  flight(this.r, t, 1.4, .5, 4.3); if (t > 5.2 && t < 5.7) this.r.pulse(ease((t - 5.2) / .5), 1);
+  this.a.body.style.opacity = fadeLoop(t, this.P);
+} };
+
+// The API client (kind apiClient): a request sent, its answer read by the agent.
+SCENES.api = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet, build() {
+  this.a = term(40, 150, 420, 400, "Claude Code", "claude", C.crimson);
+  this.c = add("", "card api", 560, 40, 500, 620);
+  this.r = rope([460, 340], [560, 340], 40);
+}, render(t) {
+  const url = typed("api.loja.com/v1/pedidos", t, .9, 22);
+  const sent = t > 2.6, back = t > 3.3;
+  const json = `{\n  <span class="warm">"id"</span>: <span class="ok">1042</span>,\n  <span class="warm">"status"</span>: <span class="acc">"pago"</span>,\n  <span class="warm">"total"</span>: <span class="ok">249.9</span>,\n  <span class="warm">"itens"</span>: [\n    { <span class="warm">"nome"</span>: <span class="acc">"Tênis Neon"</span> }\n  ]\n}`;
+  const html = `<div class="ctitle"><span>⇄</span> Cliente de API</div>
+    <div style="display:flex;gap:6px;padding:10px 16px;font-size:14px;color:#c4bdea"><span class="chip" style="background:rgba(248,58,189,.18);color:#ffc2ec">Criar pedido</span><span class="chip">Listar</span><span class="chip">Estornar</span></div>
+    <div style="margin:6px 16px;display:flex;gap:8px"><span style="padding:10px 12px;border-radius:10px;background:rgba(95,224,160,.15);color:#5fe0a0;font-weight:700;font:700 14px 'Geist Mono'">POST</span>
+      <span style="flex-grow:1;padding:10px 12px;border-radius:10px;background:#1d1430;font:500 14px 'Geist Mono';color:#fff">https://${esc(url)}</span>
+      <span style="padding:10px 16px;border-radius:10px;background:linear-gradient(90deg,${C.crimson},#c8249e);font-weight:600;${t > 2.4 && t < 2.7 ? "transform:scale(.94)" : ""}">Enviar</span></div>
+    <div style="margin:14px 16px 0;display:flex;gap:12px;align-items:center;font-size:14px;color:#c4bdea">${back ? `<span class="chip" style="background:rgba(95,224,160,.16);color:#5fe0a0">201 Created</span><span>184 ms</span><span>0,4 KB</span>` : sent ? "Enviando…" : "Resposta"}</div>
+    <div style="margin:10px 16px;padding:14px;border-radius:12px;background:#120313;font:500 15px/1.6 'Geist Mono';white-space:pre;min-height:250px">${back ? json : ""}</div>`;
+  if (this.c._h !== html) { this.c.innerHTML = html; this.c._h = html; }
+  let a = `<span class="acc">›</span> ${esc(typed("testa a API de pedidos", t, .1, 30))}`;
+  if (t > .8) a += `\n<span class="tool">●</span> orkestri card write <span class="warm">"API"</span>`;
+  if (t > 2.4) a += `\n<span class="tool">●</span> orkestri code <span class="warm">"API"</span> send`;
+  if (t > 3.6) a += `\n  <span class="dim">⎿</span> <span class="ok">201, pedido 1042 pago ✓</span>`;
+  this.a.set(a); this.a.state(t > .8 && t < 3.6 ? "working" : "ready", t);
+  flight(this.r, t, 2.4, .4, 3.4);
+  const f = fadeLoop(t, this.P); this.a.body.style.opacity = f; this.c.style.opacity = .4 + .6 * f;
+} };
+
+// The Git card: changed files, a commit, the push.
+SCENES.git = { P: 9, palette: [C.crimson, C.magenta, C.violet], rim: C.crimson, build() {
+  this.a = term(40, 160, 430, 380, "Codex", "codex", C.violet);
+  this.g = add("", "card gitc", 570, 40, 490, 620);
+  this.r = rope([470, 340], [570, 340], 40);
+}, render(t) {
+  const files = [["M", "src/auth/session.ts", 42, 18], ["M", "src/pages/Login.tsx", 12, 4], ["A", "src/auth/google.ts", 88, 0], ["D", "src/old/cookies.ts", 0, 61]];
+  const committed = t > 4.4, pushed = t > 6.0;
+  const msg = typed("login com Google e sessão num lugar só", t, 2.2, 26);
+  const html = `<div class="ctitle"><span>⑂</span> Git<span style="margin-left:auto" class="chip" ${committed ? 'style="background:rgba(95,224,160,.16);color:#5fe0a0"' : 'style="background:rgba(255,180,88,.16);color:#ffb458"'}>${pushed ? "↑ enviado" : committed ? "1 para enviar" : files.length + " alterações"}</span></div>
+    <div style="padding:12px 18px;display:flex;gap:10px;align-items:center;font:500 15px 'Geist Mono';color:#d6a8ff">⑂ feat/login-google <span style="color:#c4bdea;font-family:Geist;font-size:13px">a partir de main</span></div>
+    ${committed ? "" : files.map(([k, f, p, m]) => `<div style="display:flex;gap:10px;align-items:center;padding:7px 18px;font:500 14px 'Geist Mono'"><b style="width:16px;color:${k === "A" ? "#5fe0a0" : k === "D" ? "#ff6b8a" : "#ffb458"}">${k}</b><span style="flex-grow:1">${f}</span><span class="ok">+${p}</span><span style="color:#ff6b8a">-${m}</span></div>`).join("")}
+    ${committed ? `<div style="margin:6px 18px;display:flex;flex-direction:column;gap:0">${[["login com Google e sessão num lugar só", "agora", true], ["preços na página inicial", "2 h", false], ["checkout com Pix", "ontem", false]].map(([m, w, n], i) => `<div style="display:flex;gap:12px;align-items:center;padding:8px 0"><i style="width:12px;height:12px;border-radius:50%;background:${n ? C.magenta : "#766cc4"};box-shadow:${n ? "0 0 10px " + C.magenta : "none"}"></i><span style="flex-grow:1;font-size:15px">${m}</span><span style="color:#c4bdea;font-size:13px">${w}</span></div>`).join("")}</div>` : ""}
+    <div style="position:absolute;left:18px;right:18px;bottom:76px;min-height:46px;border-radius:12px;border:1px solid ${msg && !committed ? C.violet : "rgba(196,189,234,.25)"};background:#1d1430;padding:12px 14px;font-size:15px;color:${msg && !committed ? "#fff" : "#8f7a9c"}">${committed ? "Mensagem do commit" : msg ? esc(msg) : "Mensagem do commit"}</div>
+    <div style="position:absolute;left:18px;right:18px;bottom:18px;display:flex;gap:10px"><span style="flex-grow:1;height:44px;border-radius:12px;background:linear-gradient(90deg,${C.crimson},#c8249e);display:flex;align-items:center;justify-content:center;font-weight:600;${t > 4.1 && t < 4.4 ? "transform:scale(.95)" : ""}">Commit</span><span style="width:110px;height:44px;border-radius:12px;border:1px solid rgba(196,189,234,.3);display:flex;align-items:center;justify-content:center;font-weight:600;${t > 5.6 && t < 6 ? "transform:scale(.95)" : ""}">↑ Push</span></div>`;
+  if (this.g._h !== html) { this.g.innerHTML = html; this.g._h = html; }
+  let a = `<span class="acc">›</span> ${esc(typed("commita e manda pro GitHub", t, .1, 30))}`;
+  if (t > 1.4) a += `\n<span class="tool">●</span> Bash(git diff --stat)\n  <span class="dim">⎿ 4 arquivos</span>`;
+  if (t > 4.4) a += `\n<span class="tool">●</span> Bash(git commit)`;
+  if (t > 6.0) a += `\n<span class="tool">●</span> Bash(git push)\n  <span class="dim">⎿</span> <span class="ok">feat/login-google ✓</span>`;
+  this.a.set(a); this.a.state(t > 1.2 && t < 6.2 ? "working" : "ready", t);
+  flight(this.r, t, 1.4, .5, 4.4); if (t > 6 && t < 6.5) this.r.pulse(ease((t - 6) / .5), 1);
+  const f = fadeLoop(t, this.P); this.a.body.style.opacity = f; this.g.style.opacity = .4 + .6 * f;
+} };
+
+// Connected to everything: one agent linked to a drawing, a picture, a file, an extension, a region and a group.
+SCENES.connect = { P: 10, palette: [C.magenta, C.violet, C.crimson], rim: C.magenta, build() {
+  this.a = term(400, 250, 320, 200, "Maestro", "claude", C.crimson);
+  this.a.querySelector(".name").insertAdjacentHTML("afterbegin", `<span style="color:#ffb458">♛</span>`);
+  const box = (html, x, y, w, h, rim, label) => { const d = add(`<div class="ctitle" style="font-size:14px;height:34px">${label}</div>${html}`, "card", x, y, w, h); d.style.borderColor = rim; d.style.boxShadow = `0 0 22px -10px ${rim}`; return d; };
+  this.items = [
+    box(`<svg viewBox="0 0 220 110" width="100%" height="110"><path d="M20 80 C 50 20, 90 20, 110 60 S 170 100, 200 30" fill="none" stroke="#f83abd" stroke-width="4" stroke-linecap="round"/><rect x="24" y="22" width="44" height="30" rx="6" fill="none" stroke="#ffb458" stroke-width="3"/><path d="M150 70 l20 0 m-8 -8 l8 8 l-8 8" stroke="#7aa7ff" stroke-width="3" fill="none"/></svg>`, 40, 40, 240, 150, C.magenta, "✎ Desenho"),
+    box(`<div style="margin:10px;height:100px;border-radius:10px;background:url(sunset.jpg) center/cover"></div>`, 430, 20, 240, 150, C.violet, "🖼 Imagem"),
+    box(`<div style="margin:14px;display:flex;gap:12px;align-items:center"><div style="width:46px;height:58px;border-radius:8px;background:#ff6b8a;color:#fff;font-weight:800;display:flex;align-items:center;justify-content:center;font-size:13px">PDF</div><div><b>briefing.pdf</b><br><span style="color:#c4bdea;font-size:13px">12 páginas</span></div></div>`, 830, 50, 250, 130, C.crimson, "📎 Anexo"),
+    box(`<div style="padding:8px 14px;font:500 13px/1.9 'Geist Mono'"><span class="ok">●</span> postgres <span class="dim">5432</span><br><span class="ok">●</span> redis <span class="dim">6379</span><br><span style="color:#ff6b8a">●</span> worker <span class="dim">parado</span></div>`, 840, 300, 240, 150, "#7aa7ff", "⬡ Docker <span class='chip' style='margin-left:auto;font-size:11px;background:rgba(122,167,255,.16);color:#9fc0ff'>Loja</span>"),
+    add(`<span class="stamp" style="position:absolute;left:12px;top:-16px">Região: checkout</span>`, "region", 60, 400, 290, 250),
+    add(`<div class="gname">Grupo · Testes</div><div class="mini"><i></i><i></i><i></i> e2e</div><div class="mini"><i></i><i></i><i></i> unit</div>`, "group", 700, 500, 380, 170),
+  ];
+  this.items[4].insertAdjacentHTML("beforeend", `<div style="position:absolute;left:30px;top:40px;right:30px;height:70px;border-radius:12px;background:rgba(248,58,189,.08)"></div><div style="position:absolute;left:30px;top:124px;right:80px;height:44px;border-radius:12px;background:rgba(248,58,189,.08)"></div>`);
+  const ends = [[[400, 300], [160, 190]], [[560, 250], [550, 170]], [[720, 290], [955, 180]], [[720, 380], [840, 375]], [[400, 420], [350, 500]], [[640, 450], [700, 560]]];
+  this.r = ends.map(([a, b]) => rope(a, b, 30));
+}, render(t) {
+  // each connection appears in turn, then a message goes through all of them
+  this.r.forEach((r, i) => {
+    const at = .5 + i * .55, shown = span(t, at, at + .4);
+    r.el.style.opacity = shown * .9; r.el.style.strokeDashoffset = (1 - shown) * 60;
+    this.items[i].style.opacity = .25 + .75 * span(t, at - .2, at + .2);
+    this.items[i].style.transform = `scale(${.94 + .06 * span(t, at - .2, at + .3)})`;
+    flight(r, t, at, .5, 5.4 + i * .15);
+  });
+  let a = `<span class="acc">›</span> ${esc(typed("@tudo: junta o contexto", t, .2, 24))}`;
+  if (t > 4) a += `\n<span class="tool">●</span> 6 conexões lidas`;
+  if (t > 6.6) a += `\n<span class="ok">✓ plano pronto</span>`;
+  this.a.set(a); this.a.state(t > 4 && t < 6.6 ? "working" : "ready", t);
+  const f = fadeLoop(t, this.P); this.a.body.style.opacity = f;
+  if (t > this.P - .5) this.items.forEach((it) => (it.style.opacity = .25 + .75 * f));
+} };
+
+// The simple view (modo UI): the same cards leave the canvas for tabs and panes, the agents listed at the left.
+SCENES.simple = { P: 10, palette: [C.violet, C.crimson, C.magenta], rim: C.violet, build() {
+  this.side = add("", "", 0, 0, 250, 700, { position: "absolute", background: "rgba(10,2,14,.55)", borderRight: "1px solid rgba(196,189,234,.14)", opacity: 0 });
+  this.strip = add("", "", 250, 0, 870, 52, { position: "absolute", display: "flex", alignItems: "center", gap: "6px", padding: "0 14px", borderBottom: "1px solid rgba(196,189,234,.14)", opacity: 0 });
+  this.toggle = add(`<span>Canvas</span><span>UI</span><i></i>`, "toggle", 56, 640, 140, 40, { zIndex: 5 });
+  this.a = term(0, 0, 10, 10, "Claude Code", "claude", C.crimson);
+  this.b = term(0, 0, 10, 10, "Codex", "codex", C.violet);
+  this.n = checklist(0, 0, 10, 10, "Lançamento");
+  this.layouts = {
+    canvas: [[70, 90, 460, 300], [620, 70, 430, 260], [640, 390, 340, 220]],
+    simple: [[262, 64, 470, 624], [744, 64, 364, 330], [744, 406, 364, 282]],
+  };
+}, render(t) {
+  const u = span(t, 2.2, 3.1) * (1 - span(t, 8.6, 9.5)); // canvas to UI and back at the end of the loop
+  [this.a, this.b, this.n].forEach((el, i) => {
+    const A = this.layouts.canvas[i], B = this.layouts.simple[i];
+    const v = A.map((x, k) => x + (B[k] - x) * u);
+    Object.assign(el.style, { left: v[0] + "px", top: v[1] + "px", width: v[2] + "px", height: v[3] + "px", borderRadius: 14 - 4 * u + "px" });
+  });
+  this.side.style.opacity = u; this.side.style.transform = `translateX(${(1 - u) * -40}px)`;
+  this.strip.style.opacity = u;
+  this.toggle.classList.toggle("ui", u > .5);
+  const mark = (s) => s === "working" ? `<i class="arc" style="transform:rotate(${t * 360}deg)"></i>` : s === "ready" ? `<i class="dot" style="background:#4fd08a"></i>` : `<i class="dot ring"></i>`;
+  const aState = t > 3.6 && t < 6.6 ? "working" : "ready", bState = t > 6.6 ? "ready" : "idle";
+  const rows = [["claude", "Claude Code", aState, aState === "working" ? "trabalhando" : "aguardando você"], ["codex", "Codex", bState, bState === "ready" ? "aguardando você" : "parado"], ["shell", "Shell", "idle", "parado"], ["antigravity", "Antigravity", "idle", "sem interação ainda"]];
+  const side = `<div style="padding:18px 16px 8px;font:700 12px Geist;letter-spacing:.08em;color:#c4bdea">AGENTES</div>` + rows.map(([ag, n, s, l], i) => `<div class="arow ${i === 0 ? "on" : ""}"><span class="ai">${icon(ag, INK[ag])}</span><span class="an"><b>${n}</b><small>${l}</small></span>${mark(s)}</div>`).join("");
+  if (this.side._h !== side) { this.side.innerHTML = side; this.side._h = side; }
+  const strip = ["Claude Code", "Codex", "Lançamento"].map((n, i) => `<span class="tab ${i === 0 ? "on" : ""}">${n}</span>`).join("") + `<span class="tab" style="padding:6px 12px">+</span>`;
+  if (this.strip._h !== strip) { this.strip.innerHTML = strip; this.strip._h = strip; }
+  // Claude's pane as the chat reads it: asked, said, tools folded.
+  let a = `<span class="acc">›</span> prepara o lançamento da 2.0`;
+  if (t > 3.6) a += `\n\n<span class="tool">▸ Bash ×3</span> <span class="dim">npm run build, test, lint</span>`;
+  if (t > 4.6) a += `\n<span class="tool">▸ Edit</span> <span class="dim">CHANGELOG.md</span>`;
+  if (t > 5.6) a += `\n\nChangelog pronto e testes passando.\nPeço ao Codex a revisão da versão.`;
+  if (t > 6.6) a += `\n\n<span class="ok">✓ Codex aprovou</span>`;
+  this.a.set(a); this.a.state(aState, t);
+  this.b.set(`<span class="dim">$</span> codex${t > 6 ? `\n<span class="dim">pedido do Claude Code:</span>\nrevisar a 2.0\n<span class="ok">✓ aprovado</span>` : ""}`); this.b.state(bState === "ready" ? "ready" : "idle", t);
+  this.n.items([["changelog", t > 4.6], ["testes verdes", t > 3.9], ["revisão do Codex", t > 6.6], ["publicar", false]]);
+  const f = fadeLoop(t, this.P); this.a.body.style.opacity = f; this.b.body.style.opacity = f;
+} };
+
+// Extensions together: Jupyter cells in a pipeline, an n8n workflow and a draw.io diagram, all linked to one agent.
+SCENES.extensions = { P: 10, palette: [C.violet, C.magenta, C.crimson], rim: C.violet, build() {
+  const badge = `<span class="chip" style="margin-left:auto;font-size:11px;background:rgba(122,167,255,.16);color:#9fc0ff">Loja</span>`;
+  this.c1 = add(`<div class="ctitle" style="font-size:14px"><span>◔</span> Jupyter · carregar${badge}</div><div class="cell"></div>`, "card", 30, 24, 390, 196);
+  this.c2 = add(`<div class="ctitle" style="font-size:14px"><span>◔</span> Jupyter · gráfico${badge}</div><div class="cell"></div>`, "card", 30, 252, 390, 208);
+  this.a = term(30, 490, 390, 186, "Claude Code", "claude", C.crimson);
+  this.w = add(`<div class="ctitle" style="font-size:14px"><span>∞</span> n8n · relatório semanal${badge}</div><div class="flow"></div>`, "card", 470, 24, 620, 300);
+  this.d = add(`<div class="ctitle" style="font-size:14px"><span>◇</span> draw.io · arquitetura.drawio${badge}</div><div class="paper"></div>`, "card", 470, 356, 620, 320);
+  [this.c1, this.c2, this.w, this.d].forEach((x, i) => { const r = ["#f37626", "#f37626", "#ea4b71", "#f08705"][i]; x.style.borderColor = r; x.style.boxShadow = `0 0 22px -10px ${r}`; });
+  this.r1 = rope([225, 220], [225, 252], 4); this.r2 = rope([420, 350], [470, 190], 20); this.r3 = rope([225, 490], [225, 460], 4); this.r4 = rope([420, 580], [470, 520], 20);
+}, render(t) {
+  const run1 = t > 1.2, done1 = t > 1.9, run2 = t > 2.3, done2 = t > 3.1;
+  const cell = (n, code, out, running, done) => `<div class="code"><span class="ln">[${done ? n : running ? "*" : " "}]</span><div>${code}</div><span class="run" style="${running && !done ? "color:#f37626" : ""}">▶</span></div>${done ? `<div class="out">${out}</div>` : ""}`;
+  const out1 = `<table><tr><th>semana</th><th>vendas</th><th>pedidos</th></tr><tr><td>47</td><td>R$ 18,2 mil</td><td>132</td></tr><tr><td>48</td><td>R$ 24,9 mil</td><td>171</td></tr></table>`;
+  const bars = [38, 52, 44, 70, 64, 88].map((h, i) => `<i style="height:${h * span(t, 3.1 + i * .06, 3.5 + i * .06)}%"></i>`).join("");
+  const h1 = cell(1, `<span class="k">df</span> = pd.read_csv(<span class="s">"vendas.csv"</span>)\ndf.tail(2)`, out1, run1, done1);
+  const h2 = cell(2, `df.plot.bar(x=<span class="s">"semana"</span>)`, `<div class="bars">${bars}</div>`, run2, done2);
+  const c1 = this.c1.querySelector(".cell"), c2 = this.c2.querySelector(".cell");
+  if (c1._h !== h1) { c1.innerHTML = h1; c1._h = h1; } if (c2._h !== h2) { c2.innerHTML = h2; c2._h = h2; }
+  // n8n: the nodes light one after another once the chart is ready
+  const nodes = [["⚡", "Webhook"], ["{ }", "Code"], ["▦", "Planilha"], ["#", "Slack"]];
+  const lit = (i) => t > 4.0 + i * .55;
+  const flow = `<div class="nodes">${nodes.map(([g, n], i) => `${i ? `<span class="wire ${lit(i) ? "on" : ""}"></span>` : ""}<div class="node ${lit(i) ? "on" : ""}"><b>${g}</b>${lit(i) && t > 4.3 + i * .55 ? '<em>✓</em>' : ""}<span>${n}</span></div>`).join("")}</div><div class="exec">${t > 6.4 ? '<span class="ok">● Executado em 1,8 s</span>' : t > 4 ? "Executando…" : "Aguardando gatilho"}</div>`;
+  const fl = this.w.querySelector(".flow"); if (fl._h !== flow) { fl.innerHTML = flow; fl._h = flow; }
+  // draw.io: the diagram gains the report box
+  const grow = span(t, 6.6, 7.2);
+  const svg = `<svg viewBox="0 0 600 270" width="100%" height="100%"><defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0 L10 5 L0 10z" fill="#555"/></marker></defs>
+    <rect x="30" y="40" width="130" height="60" rx="10" fill="#dae8fc" stroke="#6c8ebf" stroke-width="2"/><text x="95" y="76" text-anchor="middle" font-family="Geist" font-size="16" fill="#222">Loja (web)</text>
+    <rect x="235" y="40" width="130" height="60" rx="10" fill="#d5e8d4" stroke="#82b366" stroke-width="2"/><text x="300" y="76" text-anchor="middle" font-family="Geist" font-size="16" fill="#222">API</text>
+    <rect x="440" y="40" width="130" height="60" rx="10" fill="#fff2cc" stroke="#d6b656" stroke-width="2"/><text x="505" y="76" text-anchor="middle" font-family="Geist" font-size="16" fill="#222">Banco</text>
+    <path d="M160 70 H233" stroke="#555" stroke-width="2" marker-end="url(#ar)"/><path d="M365 70 H438" stroke="#555" stroke-width="2" marker-end="url(#ar)"/>
+    <g opacity="${grow}" transform="translate(300 190) scale(${.7 + .3 * grow}) translate(-300 -190)"><rect x="200" y="160" width="200" height="60" rx="10" fill="#f8cecc" stroke="#b85450" stroke-width="2"/><text x="300" y="196" text-anchor="middle" font-family="Geist" font-size="16" fill="#222">Relatório (n8n)</text>
+    <path d="M300 100 V158" stroke="#555" stroke-width="2" marker-end="url(#ar)" stroke-dasharray="${grow < 1 ? "6 4" : ""}"/></g></svg>`;
+  const pp = this.d.querySelector(".paper"); if (pp._h !== svg) { pp.innerHTML = svg; pp._h = svg; }
+  let a = `<span class="acc">›</span> ${esc(typed("relatório da semana no Slack", t, .1, 30))}`;
+  if (t > 1.1) a += `\n<span class="tool">●</span> orkestri cell run --pipeline`;
+  if (t > 3.9) a += `\n<span class="tool">●</span> n8n: relatório semanal`;
+  if (t > 6.5) a += `\n<span class="tool">●</span> draw.io: + Relatório\n<span class="ok">✓ enviado no #vendas</span>`;
+  this.a.set(a); this.a.state(t > 1.1 && t < 6.8 ? "working" : "ready", t);
+  flight(this.r3, t, 1.0, .3); flight(this.r1, t, 1.95, .35); flight(this.r2, t, 3.6, .45); flight(this.r4, t, 6.4, .4);
+  const f = fadeLoop(t, this.P); this.a.body.style.opacity = f; [c1, c2, fl].forEach((x) => (x.style.opacity = f));
+} };
+
+// ================================================================ portrait
+// For phones (&v=1): a 600 x 900 window on the scene, a camera following the action. Each scene's path is [time, x] in
+// the frame's units (its centre across; the frame's whole height shows), eased between, back at its start by the loop's end.
+const CAM = {
+  canvas: [[0, 285], [3.0, 285], [3.8, 840], [5.8, 840], [6.6, 285], [7.0, 285], [7.6, 800], [8.8, 800], [9.6, 285]],
+  talk: [[0, 560], [2.2, 560], [2.7, 230], [3.6, 230], [4.3, 560], [4.8, 920], [6.2, 920], [7.0, 560]],
+  notes: [[0, 310], [1.0, 310], [1.8, 850], [6.8, 850], [7.6, 310]],
+  portal: [[0, 255], [0.9, 255], [1.6, 800], [4.9, 800], [5.5, 255]],
+  lead: [[0, 430], [4.2, 430], [4.8, 690], [5.8, 690], [6.4, 430]],
+  wire: [[0, 860], [2.6, 860], [3.2, 300], [5.4, 300], [6.0, 860]],
+  music: [[0, 260], [2.0, 260], [2.6, 820], [8.4, 820]],
+  themes: [[0, 330], [3, 330], [4.5, 800], [7.5, 800]],
+  device: [[0, 280], [1.2, 280], [1.8, 830], [4.6, 830], [5.2, 280]],
+  kanban: [[0, 300], [1.8, 300], [2.4, 520], [4.3, 520], [4.9, 840], [6.4, 840], [7.2, 300]],
+  api: [[0, 250], [2.2, 250], [2.8, 810], [6.4, 810], [7.2, 250]],
+  git: [[0, 255], [1.8, 255], [2.4, 815], [6.6, 815], [7.3, 255]],
+  connect: [[0, 560], [0.5, 300], [1.2, 560], [1.8, 880], [2.6, 880], [3.0, 300], [3.6, 300], [3.9, 880], [5.0, 880], [5.8, 560]],
+  simple: [[0, 330], [2.0, 330], [3.2, 360], [6.2, 360], [7.0, 860], [8.4, 860], [9.6, 330]],
+  extensions: [[0, 230], [3.4, 230], [4.0, 780], [8.2, 780], [9.0, 230]],
+};
+const PORTRAIT = new URLSearchParams(location.search).get("v") === "1";
+const VW = 600, VH = 900, ZOOM = 1.3;
+function camera(t, P) {
+  const path = (CAM[name] || [[0, 560]]).concat([[P, (CAM[name] || [[0, 560]])[0][1]]]);
+  let k = 0; while (k + 1 < path.length && t >= path[k + 1][0]) k++;
+  const [t0, x0] = path[k], [t1, x1] = path[Math.min(k + 1, path.length - 1)];
+  const x = x0 + (x1 - x0) * span(t, t0, Math.max(t1, t0 + .001));
+  const half = VW / ZOOM / 2, cx = Math.max(half - 40, Math.min(1120 + 40 - half, x)) + 80, cy = 400;
+  stage.style.transform = `translate(${VW / 2 - cx * ZOOM}px, ${VH / 2 - cy * ZOOM}px) scale(${ZOOM})`;
+}
+
+// ================================================================ run
+const name = new URLSearchParams(location.search).get("s") || "canvas";
+const S = SCENES[name];
+frame.style.borderColor = S.rim; frame.style.boxShadow = `0 0 46px -8px ${S.rim}`;
+S.build();
+if (PORTRAIT) { Object.assign(document.documentElement.style, { width: VW + "px", height: VH + "px" }); Object.assign(document.body.style, { width: VW + "px", height: VH + "px" });
+  Object.assign(stage.style, { width: "1280px", height: "800px", inset: "auto", left: 0, top: 0, transformOrigin: "0 0" }); }
+window.renderAt = (t) => { t = ((t % S.P) + S.P) % S.P; ground(t, S.P, S.palette.map((c) => c + "88")); S.render(t); if (PORTRAIT) camera(t, S.P); };
+window.period = S.P;
+const frozen = new URLSearchParams(location.search).get("t");
+if (frozen != null) renderAt(+frozen);
+else { const t0 = performance.now(); const tick = () => { renderAt((performance.now() - t0) / 1000); requestAnimationFrame(tick); }; tick(); }
+</script>
+</body>
+</html>

@@ -1,0 +1,22 @@
+{
+  "id": "orkestri.ssh",
+  "name": "SSH",
+  "version": "2.0.0",
+  "publisher": "orkestri",
+  "description": "A remote computer in a card Orkestri draws itself: type its address or pick a host of your ~/.ssh/config, connect, see its system, uptime, load, memory and disk, open an SSH terminal beside it; linked terminals run commands and copy files there. Windows' own OpenSSH client, key login only: no password is asked for or kept.",
+  "minAppVersion": "0.1.70",
+  "icon": "icon.png",
+  "kinds": ["app"],
+  "permissions": ["process", "network", "files"],
+  "agents": { "manual": "AGENTS.md" },
+  "contributes": {
+    "cards": [
+      {
+        "id": "ssh",
+        "kind": "ssh",
+        "path": "bin",
+        "controller": { "command": "${appPath}/ssh-panel.exe", "args": ["stdio"] }
+      }
+    ]
+  }
+}
