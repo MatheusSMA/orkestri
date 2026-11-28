@@ -325,6 +325,35 @@ fn keep_sessions(webview: &ICoreWebView2) {
     let _ = unsafe { manager.GetCookies(PCWSTR::null(), &handler) };
 }
 
+/// Own (owner request 2026-11-28, BUGS #386): the cookies (name, value) card `node`'s page holds for `url`, answered on
+/// the window's thread; false while it has no page.
+pub fn cookies_of(node: &str, url: &str, done: impl FnOnce(Vec<(String, String)>) + 'static) -> bool {
+    let Some(webview) = webview_of(node) else { return false };
+    let Ok(manager) = webview.cast::<ICoreWebView2_2>().and_then(|w| unsafe { w.CookieManager() }) else { return false };
+    let done = std::cell::RefCell::new(Some(done));
+    let handler = GetCookiesCompletedHandler::create(Box::new(move |result, list| {
+        let mut out = vec![];
+        if let (Ok(()), Some(list)) = (result, list) {
+            let mut count = 0;
+            unsafe { list.Count(&mut count)? };
+            for i in 0..count {
+                let cookie = unsafe { list.GetValueAtIndex(i)? };
+                let (mut name, mut value) = (PWSTR::null(), PWSTR::null());
+                unsafe {
+                    cookie.Name(&mut name)?;
+                    cookie.Value(&mut value)?;
+                }
+                out.push((take_pwstr(name), take_pwstr(value)));
+            }
+        }
+        if let Some(done) = done.borrow_mut().take() {
+            done(out);
+        }
+        Ok(())
+    }));
+    unsafe { manager.GetCookies(&HSTRING::from(url), &handler) }.is_ok()
+}
+
 /// Own (owner item 128): the session cookies of every open page kept now (the app is quitting).
 pub fn keep_logins() {
     let _ = VIEWS.try_with(|v| {

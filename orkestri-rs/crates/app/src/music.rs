@@ -1,18 +1,17 @@
-// Own (owner request 2026-11-27, BUGS #370): music in Orkestri, while the store's orkestri.music unlocks it (kind
-// `music`). A player is a portal of Spotify or YouTube Music (`portal.player`), in the shared login and kept open in the
-// background so it plays on while its card is off screen; its pill sits in the canvas's corner (the track, the artist,
-// back, play/pause, next), read from the page's Media Session every second and a half; a terminal linked to the card
-// drives it with `orkestri portal music "Spotify" play|pause|next|prev|now` (portal_ops).
-use crate::{App, draw, spotify};
+// Own (owner request 2026-11-27, BUGS #370, #377; 2026-11-28, BUGS #386): music in Orkestri, while the store's
+// orkestri.music unlocks it (kind `music`). The card holds providers, added with its "+" (each says what it can and
+// cannot do before it is chosen): YouTube Music played by Orkestri itself (ytmusic.rs: search, the person's playlists
+// once signed in with Google, no page behind it), Spotify through its Web API (spotify.rs: Premium, on the Spotify app
+// that is open) and Mídia do PC (sysmedia.rs: whatever plays in any app, its cover and buttons). The pill in the canvas's
+// corner shows what plays, its cover, back, play/pause, next, and opens the card's view above itself. A terminal linked
+// to the card drives it with `orkestri code "Música" ...`. STATE_JS and control_js stay for `orkestri portal music`
+// on any portal (portal_ops).
+use crate::{App, draw, spotify, sysmedia, ytmusic};
 use crate::draw::sans;
 use eframe::egui::{self, Align2, Color32, Id, Pos2, Rect, Sense, Stroke, Vec2};
-use serde_json::Value;
-use std::collections::HashMap;
-use std::sync::Mutex;
-use std::time::{Duration, Instant};
-
-/// (id, name, address) of the services a player plays.
-pub const SERVICES: [(&str, &str, &str); 2] = [("spotify", "Spotify", "https://open.spotify.com/"), ("youtube", "YouTube Music", "https://music.youtube.com/")];
+use serde_json::{Value, json};
+use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
 
 /// What plays now, as the page's Media Session (or its media element) says: { t, a, p } as JSON text.
 pub const STATE_JS: &str = "(()=>{const s=navigator.mediaSession,m=s&&s.metadata;const v=[...document.querySelectorAll('video,audio')].find(e=>e.currentSrc||e.src);const p=(s&&s.playbackState==='playing')||(v?!v.paused:false);return JSON.stringify({t:m?m.title:'',a:m?m.artist:'',p})})()";
@@ -23,95 +22,72 @@ pub fn control_js(action: &str) -> String {
     format!("(a=>{{const s=navigator.mediaSession,v=document.querySelector('video,audio');const playing=(s&&s.playbackState==='playing')||(v?!v.paused:false);if((a==='play'&&playing)||(a==='pause'&&!playing))return true;const k=a==='next'?'next':a==='prev'?'prev':'play';const b={{play:['[data-testid=control-button-playpause]','#play-pause-button'],next:['[data-testid=control-button-skip-forward]','.next-button'],prev:['[data-testid=control-button-skip-back]','.previous-button']}}[k];for(const q of b){{const e=document.querySelector(q);if(e){{e.click();return true}}}}if(v&&k==='play'){{v.paused?v.play():v.pause();return true}}return false}})({})", serde_json::to_string(action).unwrap_or_default())
 }
 
-/// The last state read of each player (card id): (title, artist, playing, when).
-static NOW: Mutex<Option<HashMap<String, (String, String, bool, Instant)>>> = Mutex::new(None);
-static ASKED: Mutex<Option<HashMap<String, Instant>>> = Mutex::new(None);
-
 pub fn on(app: &App) -> bool {
     crate::extensions::unlocks(app, "music")
 }
 
-/// The fields of a new player portal of service `id`.
-pub fn portal_fields(id: &str) -> Option<Value> {
-    let (id, name, url) = SERVICES.iter().find(|s| s.0 == id)?;
-    Some(serde_json::json!({ "name": name, "url": url, "storageScope": "global", "keepInBackground": true, "player": id }))
+/// The providers: id, name, colour, what it can and cannot do (shown in the "+" list).
+const PROVIDERS: [(&str, &str, Color32, &str); 3] = [
+    ("youtube", "YouTube Music", Color32::from_rgb(0xff, 0x33, 0x55), "Toca aqui no Orkestri, sem nada aberto. Busca sem login; entre com Google para ver suas playlists."),
+    ("spotify", "Spotify", SPOTIFY_GREEN, "Precisa de Premium e de estar entre as 5 contas liberadas do app. O som sai do app do Spotify aberto."),
+    ("system", "Mídia do PC", Color32::from_rgb(0x7a, 0xa7, 0xff), "Mostra e controla o que toca em qualquer app do PC (Spotify, navegador…), com a capa. Não busca."),
+];
+
+fn provider(id: &str) -> (&'static str, &'static str, Color32, &'static str) {
+    PROVIDERS.iter().copied().find(|p| p.0 == id).unwrap_or(PROVIDERS[0])
 }
 
-/// The player cards of every workspace: (card id, name).
-fn players(app: &App) -> Vec<(String, String)> {
-    app.store.state.workspaces.iter().flat_map(|w| w["nodes"].as_array().into_iter().flatten())
-        .filter(|n| n["content"]["portal"]["player"].is_string())
-        .filter_map(|n| Some((n["id"].as_str()?.to_owned(), n["content"]["portal"]["name"].as_str().unwrap_or("Música").to_owned())))
-        .collect()
-}
-
-/// Each player's state asked again once it is 1.5 s old (the answer comes on this thread in a later frame).
-fn poll(list: &[(String, String)], ctx: &egui::Context) {
-    for (node, _) in list {
-        let due = ASKED.lock().unwrap().get_or_insert_with(HashMap::new).get(node).is_none_or(|at| at.elapsed() > Duration::from_millis(1500));
-        if !due {
-            continue;
-        }
-        ASKED.lock().unwrap().get_or_insert_with(HashMap::new).insert(node.clone(), Instant::now());
-        let (key, ctx) = (node.clone(), ctx.clone());
-        crate::portal_ops::serve(node, crate::portal_ops::Step::Eval(STATE_JS.into()), move |r| {
-            let v: Value = r.ok().and_then(|v| v.as_str().and_then(|s| serde_json::from_str(s).ok())).unwrap_or(Value::Null);
-            if v.is_object() {
-                let state = (v["t"].as_str().unwrap_or_default().to_owned(), v["a"].as_str().unwrap_or_default().to_owned(), v["p"] == true, Instant::now());
-                NOW.lock().unwrap().get_or_insert_with(HashMap::new).insert(key, state);
-                ctx.request_repaint();
-            }
-        });
+/// The card's providers (an older card: the one it had), and the one shown.
+fn providers_of(f: &Value) -> (Vec<String>, String) {
+    let mut list: Vec<String> = f["providers"].as_array().into_iter().flatten().filter_map(|p| p.as_str()).filter(|p| PROVIDERS.iter().any(|q| q.0 == *p)).map(str::to_owned).collect();
+    let shown = f["service"].as_str().filter(|s| PROVIDERS.iter().any(|q| q.0 == *s)).unwrap_or("youtube").to_owned();
+    if list.is_empty() {
+        list.push(shown.clone());
     }
-    ctx.request_repaint_after(Duration::from_millis(1500));
+    let shown = if list.contains(&shown) { shown } else { list[0].clone() };
+    (list, shown)
 }
 
-/// Presses `action` on player `node`'s page.
-pub fn press(node: &str, action: &str) {
-    crate::portal_ops::serve(node, crate::portal_ops::Step::Eval(control_js(action)), |_| {});
-    ASKED.lock().unwrap().get_or_insert_with(HashMap::new).remove(node);
-}
+// ---- what plays, wherever ----
 
-// ---- the pill, in the corner ----
-
-/// The width the pill takes in the corner: none while nothing plays here (no player portal, Spotify not signed in) or
-/// the extension is off.
-pub fn pill_width(app: &App) -> Option<f32> {
-    (on(app) && (!players(app).is_empty() || spotify::signed_in())).then_some(270.0)
-}
-
-/// Where the pill's and the card's buttons go: Spotify's API, or a player portal's page.
+/// What plays, for the pill: Orkestri's own player first, then Spotify (signed in), then the system's media.
 #[derive(Clone, PartialEq)]
 enum Source {
+    Native,
     Spotify,
-    Portal(String),
+    System,
 }
 
-/// What plays: (title, artist, playing, cover file, its source).
-fn playing_now(app: &App) -> Option<(String, String, bool, String, Source)> {
-    let list = players(app);
-    let now = NOW.lock().unwrap().clone().unwrap_or_default();
-    let portal = |n: &str| now.get(n).map(|s| (s.0.clone(), s.1.clone(), s.2, String::new(), Source::Portal(n.to_owned())));
-    if let Some((n, _)) = list.iter().find(|(n, _)| now.get(n).is_some_and(|s| s.2)) {
-        return portal(n);
+/// (title, artist, playing, cover file, under, source)
+fn playing_now(ctx: &egui::Context) -> Option<(String, String, bool, String, String, Source)> {
+    if let Some((item, playing, _)) = ytmusic::now() {
+        return Some((item.name, item.sub, playing, item.cover, "No Orkestri".into(), Source::Native));
     }
     if spotify::signed_in() {
         let s = spotify::S.lock().unwrap();
-        let text = |k: &str| s.now[k].as_str().unwrap_or_default().to_owned();
-        return Some((text("title"), text("artist"), s.now["playing"] == true, text("coverFile"), Source::Spotify));
+        if s.now["title"].is_string() {
+            let text = |k: &str| s.now[k].as_str().unwrap_or_default().to_owned();
+            return Some((text("title"), text("artist"), s.now["playing"] == true, text("coverFile"), "Spotify".into(), Source::Spotify));
+        }
     }
-    list.first().map(|(n, name)| portal(n).unwrap_or((name.clone(), String::new(), false, String::new(), Source::Portal(n.clone()))))
+    sysmedia::now(ctx).map(|n| (n.title, n.artist, n.playing, n.cover, n.app, Source::System))
 }
 
 /// `action` (play, pause, next, prev) on `source`.
 fn act(ctx: &egui::Context, source: &Source, action: &'static str) {
     match source {
-        Source::Portal(node) => press(node, action),
+        Source::Native => match action {
+            "play" => ytmusic::resume(),
+            "pause" => ytmusic::pause(),
+            "next" => ytmusic::next(false),
+            _ => ytmusic::prev(),
+        },
         Source::Spotify => spotify::spawn(ctx, move || {
             spotify::control(action)?;
             std::thread::sleep(Duration::from_millis(350));
             spotify::refresh_now()
         }),
+        Source::System => sysmedia::act(action),
     }
 }
 
@@ -155,16 +131,25 @@ fn cut(ui: &egui::Ui, s: &str, font: &egui::FontId, room: f32) -> String {
 
 const SPOTIFY_GREEN: Color32 = Color32::from_rgb(0x1d, 0xb9, 0x54);
 
-/// The pill at `rect`: what plays (Spotify or a player portal), back, play/pause, next. Own (owner request 2026-11-27,
-/// BUGS #377): a press on it opens the whole player above it (the card's own view), also in the UI mode.
+// ---- the pill, in the corner ----
+
+/// The width the pill takes in the corner: while the extension is on and something plays or a music card exists.
+pub fn pill_width(app: &App, ctx: &egui::Context) -> Option<f32> {
+    let card = || app.store.state.workspaces.iter().flat_map(|w| w["nodes"].as_array().into_iter().flatten()).any(|n| n["content"]["kind"] == "music");
+    (on(app) && (playing_now(ctx).is_some() || card())).then_some(280.0)
+}
+
+/// The pill at `rect`: what plays (its cover, title, artist), back, play/pause, next. A press on it opens the card's
+/// view above it (also in the UI mode).
 pub fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, overlays: &mut Vec<Rect>) {
     let t = app.theme;
-    let list = players(app);
-    poll(&list, ui.ctx());
     if spotify::signed_in() {
         spotify_poll(ui.ctx());
     }
-    let (title, artist, playing, _, source) = playing_now(app).unwrap_or((String::new(), String::new(), false, String::new(), Source::Spotify));
+    let now = playing_now(ui.ctx());
+    if now.as_ref().is_some_and(|n| n.5 == Source::Native) {
+        ui.ctx().request_repaint_after(Duration::from_millis(500));
+    }
     draw::glass(ui, rect, &t);
     overlays.push(rect);
     let open_id = Id::NULL.with("ork-music-open");
@@ -174,37 +159,40 @@ pub fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, overlays: &mut Vec<R
     if body.clicked() {
         open = !open;
     }
-    let p = ui.painter();
-    let disc = Pos2::new(rect.left() + 17.0, rect.center().y);
-    p.circle_filled(disc, 9.0, if source == Source::Spotify { SPOTIFY_GREEN } else { t.accent });
-    p.circle_filled(disc, 2.5, t.bg);
-    let (line1, line2) = if title.is_empty() { (if source == Source::Spotify { "Spotify".to_owned() } else { "Música".to_owned() }, "parado".to_owned()) } else { (title, artist) };
-    let room = rect.width() - 34.0 - 84.0;
+    let (title, artist, playing, file, _, source) = now.clone().unwrap_or((String::new(), String::new(), false, String::new(), String::new(), Source::System));
+    let pic = Rect::from_center_size(Pos2::new(rect.left() + 19.0, rect.center().y), Vec2::splat(24.0));
+    cover(app, ui, pic, 1.0, &file, t.accent);
+    let (line1, line2) = if title.is_empty() { ("Música".to_owned(), "nada tocando".to_owned()) } else { (title, artist) };
+    let room = rect.width() - 38.0 - 84.0;
     let (f1, f2) = (egui::FontId::proportional(11.5), egui::FontId::proportional(10.0));
     let (l1, l2) = (cut(ui, &line1, &f1, room), cut(ui, &line2, &f2, room));
-    p.text(Pos2::new(rect.left() + 32.0, rect.center().y - if l2.is_empty() { 0.0 } else { 6.5 }), Align2::LEFT_CENTER, l1, f1, t.fg);
+    let p = ui.painter();
+    p.text(Pos2::new(rect.left() + 37.0, rect.center().y - if l2.is_empty() { 0.0 } else { 6.5 }), Align2::LEFT_CENTER, l1, f1, t.fg);
     if !l2.is_empty() {
-        p.text(Pos2::new(rect.left() + 32.0, rect.center().y + 7.0), Align2::LEFT_CENTER, l2, f2, t.fg_muted);
+        p.text(Pos2::new(rect.left() + 37.0, rect.center().y + 7.0), Align2::LEFT_CENTER, l2, f2, t.fg_muted);
     }
-    if let Some(action) = controls(app, ui, Pos2::new(rect.right() - 44.0, rect.center().y), 1.0, playing, Id::NULL.with("ork-music-pill-tools")) {
+    if let Some(action) = controls(app, ui, Pos2::new(rect.right() - 44.0, rect.center().y), 1.0, playing, Id::NULL.with("ork-music-pill-tools"))
+        && now.is_some() {
         act(ui.ctx(), &source, action);
     }
     if !open {
         ui.data_mut(|d| d.insert_temp(open_id, false));
         return;
     }
-    // The player above the pill, its right edge with the pill's.
-    let panel = Rect::from_min_size(Pos2::new(rect.right() - 360.0, rect.top() - 8.0 - 480.0), Vec2::new(360.0, 480.0));
+    // The player above the pill, its right edge with the pill's: the provider of what plays.
+    let panel = Rect::from_min_size(Pos2::new(rect.right() - 380.0, rect.top() - 8.0 - 500.0), Vec2::new(380.0, 500.0));
     overlays.push(panel);
     let service_id = Id::NULL.with("ork-music-panel-service");
-    let mut service: String = ui.data(|d| d.get_temp(service_id)).unwrap_or_else(|| if matches!(source, Source::Portal(_)) { "youtube".into() } else { "spotify".into() });
+    let fallback = match source { Source::Spotify => "spotify", Source::System if now.is_some() => "system", _ => "youtube" };
+    let mut service: String = ui.data(|d| d.get_temp(service_id)).unwrap_or_else(|| fallback.into());
+    let all: Vec<String> = PROVIDERS.iter().map(|p| p.0.to_owned()).collect();
     egui::Area::new(Id::NULL.with("ork-music-panel")).order(egui::Order::Foreground).fixed_pos(panel.min).constrain(false).show(ui.ctx(), |ui| {
         ui.set_min_size(panel.size());
         let _ = ui.interact(panel, Id::NULL.with("ork-music-panel-bg"), Sense::click());
         draw::rounded(ui, panel, 12.0, t.bg_elevated, Stroke::new(1.0, t.border));
         let head = Rect::from_min_size(panel.min, Vec2::new(panel.width(), 36.0));
-        if let Some(s) = tabs(app, ui, Pos2::new(head.left() + 12.0, head.center().y), 1.0, &service, Id::NULL.with("ork-music-panel-tabs")) {
-            service = s.to_owned();
+        if let Some(Pick::Show(s)) = tabs(app, ui, Pos2::new(head.left() + 12.0, head.center().y), 1.0, &all, &service, Id::NULL.with("ork-music-panel-tabs"), false) {
+            service = s;
         }
         let x = Rect::from_center_size(Pos2::new(head.right() - 18.0, head.center().y), Vec2::splat(22.0));
         if ui.interact(x, Id::NULL.with("ork-music-panel-x"), Sense::click()).clicked() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
@@ -217,59 +205,123 @@ pub fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, overlays: &mut Vec<R
     ui.data_mut(|d| { d.insert_temp(open_id, open); d.insert_temp(service_id, service); });
 }
 
-/// The two services as tabs from `at` (left, middle); the one pressed.
-fn tabs(app: &App, ui: &egui::Ui, at: Pos2, z: f32, service: &str, key: Id) -> Option<&'static str> {
+enum Pick {
+    Show(String),
+    /// The "+" list: a provider added or taken off.
+    Toggle(String),
+}
+
+/// The providers as tabs from `at` (left, middle), then "+" (`plus`) with its list; what was pressed.
+#[allow(clippy::too_many_arguments)]
+fn tabs(app: &mut App, ui: &egui::Ui, at: Pos2, z: f32, list: &[String], shown: &str, key: Id, plus: bool) -> Option<Pick> {
     let t = app.theme;
     let mut x = at.x;
     let mut pressed = None;
-    for (id, name) in [("spotify", "Spotify"), ("youtube", "YouTube Music")] {
+    for id in list {
+        let (_, name, _, _) = provider(id);
         let font = sans(11.0 * z, 600.0);
         let w = draw::width(ui, name, font) + 18.0 * z;
         let r = Rect::from_min_size(Pos2::new(x, at.y - 11.0 * z), Vec2::new(w, 22.0 * z));
-        let on = service == id;
-        let hit = ui.interact(r, key.with(id), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        let on = shown == id;
+        let hit = ui.interact(r, key.with(id.as_str()), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
         if on || hit.hovered() {
             draw::fill(ui, r, 11.0 * z, if on { t.accent_soft } else { t.bg_hover });
         }
         draw::text(ui, r.center().x, r.top() + 4.0 * z, 14.0 * z, name, font, if on { t.accent } else { t.fg_muted }, Align2::CENTER_TOP, None);
         if hit.clicked() {
-            pressed = Some(id);
+            pressed = Some(Pick::Show(id.clone()));
         }
         x = r.right() + 4.0 * z;
     }
+    if !plus {
+        return pressed;
+    }
+    // Own (owner request 2026-11-28, BUGS #386): "+" lists every provider with what it can and cannot do; a press adds
+    // it (or takes it off, but never the last one).
+    let b = Rect::from_center_size(Pos2::new(x + 11.0 * z, at.y), Vec2::splat(22.0 * z));
+    let open_id = key.with("plus-open");
+    let mut open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(false);
+    let hit = ui.interact(b, key.with("plus"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Adicionar provedor");
+    if hit.hovered() || open {
+        draw::fill(ui, b, 11.0 * z, t.bg_hover);
+    }
+    app.glyphs.paint(ui, "plus", b.center() - Vec2::splat(6.0 * z), 12.0 * z, 2.0, t.fg_muted);
+    if hit.clicked() {
+        open = !open;
+    }
+    if open {
+        let w = 300.0 * z;
+        let menu = Rect::from_min_size(Pos2::new(b.left().min(ui.clip_rect().right() - w - 8.0), b.bottom() + 6.0 * z), Vec2::new(w, 0.0));
+        let area = egui::Area::new(key.with("plus-menu")).order(egui::Order::Foreground).fixed_pos(menu.min).show(ui.ctx(), |ui| {
+            egui::Frame::new().fill(t.bg_elevated).stroke(Stroke::new(1.0, t.border)).corner_radius(10.0 * z).inner_margin(6.0 * z).show(ui, |ui| {
+                ui.set_width(w - 12.0 * z);
+                ui.spacing_mut().item_spacing = Vec2::new(0.0, 2.0 * z);
+                for (id, name, colour, limits) in PROVIDERS {
+                    let added = list.iter().any(|p| p == id);
+                    let galley = ui.painter().layout(limits.to_owned(), egui::FontId::proportional(10.5 * z), t.fg_muted, w - 56.0 * z);
+                    let h = 26.0 * z + galley.size().y + 8.0 * z;
+                    let (r, row) = ui.allocate_exact_size(Vec2::new(w - 12.0 * z, h), Sense::click());
+                    let row = row.on_hover_cursor(egui::CursorIcon::PointingHand);
+                    if row.hovered() {
+                        draw::fill(ui, r, 8.0 * z, t.bg_hover);
+                    }
+                    ui.painter().circle_filled(Pos2::new(r.left() + 14.0 * z, r.top() + 15.0 * z), 5.0 * z, colour);
+                    draw::text(ui, r.left() + 28.0 * z, r.top() + 7.0 * z, 16.0 * z, name, sans(12.0 * z, 600.0), t.fg, Align2::LEFT_TOP, None);
+                    if added {
+                        app.glyphs.paint(ui, "check", Pos2::new(r.right() - 22.0 * z, r.top() + 8.0 * z), 14.0 * z, 2.0, t.accent);
+                    }
+                    ui.painter().galley(Pos2::new(r.left() + 28.0 * z, r.top() + 26.0 * z), galley, t.fg_muted);
+                    if row.clicked() && !(added && list.len() == 1) {
+                        pressed = Some(Pick::Toggle(id.to_owned()));
+                    }
+                }
+            });
+        });
+        let gone = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !area.response.rect.contains(p) && !b.contains(p)));
+        if gone || pressed.is_some() || ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            open = false;
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(open_id, open));
     pressed
 }
 
 // ---- the card `music` ----
 
-/// Own (owner request 2026-11-27, BUGS #377): the music card: Spotify (its API) or YouTube Music (its player portal,
-/// driven), each with what plays, its buttons, a search and a list to play from.
 pub fn create() -> ((f64, f64), Value) {
-    ((380.0, 540.0), serde_json::json!({ "name": "Música", "service": "spotify" }))
+    ((380.0, 560.0), json!({ "name": "Música", "providers": ["youtube", "system"], "service": "youtube" }))
 }
 
 pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &crate::cards::Card) {
     let (t, z, r) = (app.theme, card.zoom, card.rect);
     let node = card.node["id"].as_str().unwrap_or_default().to_owned();
-    let f = &card.node["content"]["music"];
-    let service = f["service"].as_str().unwrap_or("spotify").to_owned();
+    let (list, shown) = providers_of(&card.node["content"]["music"]);
     let mid = r.top() + 18.0 * z;
-    app.glyphs.paint(ui, "music", Pos2::new(r.left() + 10.0 * z, mid - 7.0 * z), 14.0 * z, 2.0, if service == "spotify" { SPOTIFY_GREEN } else { t.accent });
-    if let Some(s) = tabs(app, ui, Pos2::new(r.left() + 32.0 * z, mid), z, &service, Id::NULL.with(("ork-music-tabs", &node))) {
-        let _ = app.store.change("node.patch", card.workspace_id, vec![node.clone().into(), serde_json::json!({ "content": { "kind": "music", "patch": { "service": s } } })]);
+    app.glyphs.paint(ui, "music", Pos2::new(r.left() + 10.0 * z, mid - 7.0 * z), 14.0 * z, 2.0, provider(&shown).2);
+    let patch = |app: &mut App, p: Value| { let _ = app.store.change("node.patch", card.workspace_id, vec![node.clone().into(), json!({ "content": { "kind": "music", "patch": p } })]); };
+    match tabs(app, ui, Pos2::new(r.left() + 32.0 * z, mid), z, &list, &shown, Id::NULL.with(("ork-music-tabs", &node)), true) {
+        Some(Pick::Show(s)) => patch(app, json!({ "service": s })),
+        Some(Pick::Toggle(p)) => {
+            let mut next = list.clone();
+            let added = !next.contains(&p);
+            if added { next.push(p.clone()); } else { next.retain(|x| *x != p); }
+            let show = if added { p } else if shown == p { next[0].clone() } else { shown.clone() };
+            patch(app, json!({ "providers": next, "service": show }));
+        }
+        None => {}
     }
     crate::cards::close_x(app, ui, Rect::from_min_size(Pos2::new(r.right() - 30.0 * z, r.top() + 7.0 * z), Vec2::splat(22.0 * z)), z, &node);
     ui.painter().hline(r.x_range(), r.top() + 36.0 * z, Stroke::new(z, t.border));
     let body = Rect::from_min_max(Pos2::new(r.left(), r.top() + 36.0 * z), r.max);
-    view(app, ui, body, z, &node, &service, Some((card.workspace_id, &node)));
+    view(app, ui, body, z, &node, &shown, Some((card.workspace_id, &node)));
 }
 
 /// The player of `service` in `r`: the card's body, or the pill's panel (`host` None: nothing to make beside it).
 fn view(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str, service: &str, host: Option<(&str, &str)>) {
-    if service == "youtube" {
-        youtube(app, ui, r, z, key, host);
-    } else {
-        spotify_view(app, ui, r, z, key);
+    match service {
+        "spotify" => spotify_view(app, ui, r, z, key),
+        "system" => system_view(app, ui, r, z, key),
+        _ => youtube(app, ui, r, z, key, host),
     }
 }
 
@@ -286,7 +338,7 @@ fn spotify_poll(ctx: &egui::Context) {
             let r = spotify::refresh_now();
             let mut s = spotify::S.lock().unwrap();
             if let Err(e) = r {
-                s.now_at = Some(Instant::now()); // not asked again at once
+                s.now_at = Some(std::time::Instant::now()); // not asked again at once
                 if s.error.is_empty() { s.error = e; }
             }
             drop(s);
@@ -311,11 +363,41 @@ fn field(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, id: Id, value: &m
     r.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter))
 }
 
+/// The search typed in field `id` at `rect`: the text, and the text to search now (Enter, or the typing paused 0.6 s).
+fn search_field(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, id: Id, hint: &str) -> (String, Option<String>) {
+    let q_id = id.with("q");
+    let mut q: String = ui.data(|d| d.get_temp(q_id)).unwrap_or_default();
+    let (typed_id, asked_id) = (id.with("typed"), id.with("asked"));
+    let before = q.clone();
+    let entered = field(app, ui, rect, z, id.with("field"), &mut q, hint);
+    let now_s = ui.input(|i| i.time);
+    if q != before {
+        ui.data_mut(|d| d.insert_temp(typed_id, now_s));
+    }
+    let typed_at: f64 = ui.data(|d| d.get_temp(typed_id)).unwrap_or(0.0);
+    let asked_before: String = ui.data(|d| d.get_temp(asked_id)).unwrap_or_default();
+    let paused = now_s - typed_at > 0.6;
+    if !q.trim().is_empty() && q.trim() != asked_before && !paused {
+        ui.ctx().request_repaint_after(Duration::from_millis(650));
+    }
+    let ask = ((entered || paused) && !q.trim().is_empty() && (entered || q.trim() != asked_before)).then(|| q.trim().to_owned());
+    if let Some(a) = &ask {
+        ui.data_mut(|d| d.insert_temp(asked_id, a.clone()));
+    }
+    ui.data_mut(|d| d.insert_temp(q_id, q.clone()));
+    (q, ask)
+}
+
 /// A cover (a file on this computer) in `rect`, or a disc while there is none.
 fn cover(app: &mut App, ui: &egui::Ui, rect: Rect, z: f32, file: &str, tint: Color32) {
     let t = app.theme;
     match (!file.is_empty()).then(|| crate::cards::terminal::composer::picture(app, ui, file)).flatten() {
-        Some((tex, _)) => { ui.painter().add(egui::epaint::RectShape::filled(rect, draw::radius_of(6.0 * z), Color32::WHITE).with_texture(tex.id(), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)))); }
+        Some((tex, size)) => {
+            // Cut to a square from the middle (a video's picture is wide).
+            let (w, h) = (size.x.max(1.0), size.y.max(1.0));
+            let uv = if w > h { let m = (1.0 - h / w) / 2.0; Rect::from_min_max(Pos2::new(m, 0.0), Pos2::new(1.0 - m, 1.0)) } else { let m = (1.0 - w / h) / 2.0; Rect::from_min_max(Pos2::new(0.0, m), Pos2::new(1.0, 1.0 - m)) };
+            ui.painter().add(egui::epaint::RectShape::filled(rect, draw::radius_of(6.0 * z), Color32::WHITE).with_texture(tex.id(), uv));
+        }
         None => {
             draw::fill(ui, rect, 6.0 * z, t.fg.gamma_multiply(0.08));
             ui.painter().circle_filled(rect.center(), rect.width() * 0.28, tint);
@@ -324,26 +406,27 @@ fn cover(app: &mut App, ui: &egui::Ui, rect: Rect, z: f32, file: &str, tint: Col
     }
 }
 
-/// The rows of `items` in a scrolled list at `list`; the one pressed.
-fn rows(app: &mut App, ui: &mut egui::Ui, list: Rect, z: f32, key: Id, items: &[spotify::Item], tint: Color32) -> Option<usize> {
+/// The rows (title, second line, cover file) in a scrolled list at `list`, row `current` lit; the one pressed.
+#[allow(clippy::too_many_arguments)]
+fn rows(app: &mut App, ui: &mut egui::Ui, list: Rect, z: f32, key: Id, items: &[(String, String, String)], tint: Color32, current: Option<usize>) -> Option<usize> {
     let t = app.theme;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list).id_salt(key));
     child.set_clip_rect(list.intersect(ui.clip_rect()));
     let mut chosen = None;
     egui::ScrollArea::vertical().id_salt(key.with("scroll")).auto_shrink([false, false]).show(&mut child, |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
-        for (i, item) in items.iter().enumerate() {
+        for (i, (name, sub, file)) in items.iter().enumerate() {
             let (rect, hit) = ui.allocate_exact_size(Vec2::new(list.width(), 44.0 * z), Sense::click());
             let hit = hit.on_hover_cursor(egui::CursorIcon::PointingHand);
-            if hit.hovered() {
-                draw::fill(ui, rect.shrink2(Vec2::new(6.0 * z, 1.0 * z)), 8.0 * z, t.bg_hover);
+            if hit.hovered() || current == Some(i) {
+                draw::fill(ui, rect.shrink2(Vec2::new(6.0 * z, 1.0 * z)), 8.0 * z, if current == Some(i) { t.accent_soft } else { t.bg_hover });
             }
             let pic = Rect::from_min_size(Pos2::new(rect.left() + 12.0 * z, rect.top() + 6.0 * z), Vec2::splat(32.0 * z));
-            cover(app, ui, pic, z, &item.cover, tint);
+            cover(app, ui, pic, z, file, tint);
             let x = pic.right() + 10.0 * z;
             let room = rect.right() - 14.0 * z - x;
-            draw::text(ui, x, rect.top() + 6.0 * z, 16.0 * z, &item.name, sans(12.0 * z, 600.0), t.fg, Align2::LEFT_TOP, Some(room));
-            draw::text(ui, x, rect.top() + 23.0 * z, 15.0 * z, &item.sub, sans(10.5 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some(room));
+            draw::text(ui, x, rect.top() + 6.0 * z, 16.0 * z, name, sans(12.0 * z, 600.0), if current == Some(i) { t.accent_text() } else { t.fg }, Align2::LEFT_TOP, Some(room));
+            draw::text(ui, x, rect.top() + 23.0 * z, 15.0 * z, sub, sans(10.5 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some(room));
             if hit.clicked() {
                 chosen = Some(i);
             }
@@ -368,6 +451,38 @@ fn now_block(app: &mut App, ui: &egui::Ui, r: Rect, z: f32, key: Id, (title, art
     }
     let pressed = controls(app, ui, Pos2::new(x + 37.0 * z, pic.bottom() - 10.0 * z), z, playing, key.with("tools"));
     (pressed, pic.bottom())
+}
+
+/// A thin bar of `share` under the block at `y`; a press on it answers where (0..1).
+fn progress(app: &App, ui: &egui::Ui, r: Rect, y: f32, z: f32, share: f32, key: Id, tint: Color32) -> Option<f32> {
+    let t = app.theme;
+    let bar = Rect::from_min_size(Pos2::new(r.left() + 12.0 * z, y), Vec2::new(r.width() - 24.0 * z, 3.0 * z));
+    let hit = ui.interact(bar.expand2(Vec2::new(0.0, 5.0 * z)), key, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    draw::fill(ui, bar, 1.5 * z, t.fg.gamma_multiply(0.12));
+    draw::fill(ui, Rect::from_min_size(bar.min, Vec2::new(bar.width() * share.clamp(0.0, 1.0), bar.height())), 1.5 * z, tint);
+    hit.clicked().then(|| hit.interact_pointer_pos().map(|p| ((p.x - bar.left()) / bar.width()).clamp(0.0, 1.0))).flatten()
+}
+
+/// A line of the foot (`text` at the left, in `ink`) and, at the right, a button `label`; whether it was pressed.
+fn foot(app: &App, ui: &egui::Ui, r: Rect, z: f32, text: &str, ink: Color32, label: &str, key: Id) -> bool {
+    let t = app.theme;
+    let foot = r.bottom() - 30.0 * z;
+    ui.painter().hline(r.x_range(), foot, Stroke::new(z, t.border));
+    let font = sans(10.5 * z, 500.0);
+    let w = if label.is_empty() { 0.0 } else { draw::width(ui, label, font) + 12.0 * z };
+    let b = Rect::from_min_size(Pos2::new(r.right() - 8.0 * z - w, foot + 5.0 * z), Vec2::new(w, 20.0 * z));
+    if !text.is_empty() {
+        draw::text(ui, r.left() + 12.0 * z, foot + 8.0 * z, 14.0 * z, text, font, ink, Align2::LEFT_TOP, Some(b.left() - r.left() - 20.0 * z));
+    }
+    if label.is_empty() {
+        return false;
+    }
+    let hit = ui.interact(b, key, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    if hit.hovered() {
+        draw::fill(ui, b, 6.0 * z, t.bg_hover);
+    }
+    draw::text(ui, b.center().x, b.top() + 3.0 * z, 14.0 * z, label, font, if hit.hovered() { t.fg } else { t.fg_muted }, Align2::CENTER_TOP, None);
+    hit.clicked()
 }
 
 fn spotify_view(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str) {
@@ -395,11 +510,11 @@ fn spotify_view(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str) {
                 ctx.request_repaint();
             });
         }
-        for (i, line) in ["Precisa de Spotify Premium.", "O som sai do app do Spotify aberto no PC ou no celular."].iter().enumerate() {
+        for (i, line) in ["Precisa de Spotify Premium e de estar entre", "as 5 contas liberadas no app do Orkestri.", "O som sai do app do Spotify aberto no PC ou no celular."].iter().enumerate() {
             draw::text(ui, c.x, b.bottom() + (14.0 + 16.0 * i as f32) * z, 15.0 * z, line, sans(10.5 * z, 400.0), t.fg_muted, Align2::CENTER_TOP, Some(r.width() - 24.0 * z));
         }
         if !error.is_empty() {
-            draw::text(ui, c.x, b.bottom() + 52.0 * z, 15.0 * z, &error, sans(10.5 * z, 500.0), t.warning, Align2::CENTER_TOP, Some(r.width() - 48.0 * z));
+            draw::text(ui, c.x, b.bottom() + 68.0 * z, 15.0 * z, &error, sans(10.5 * z, 500.0), t.warning, Align2::CENTER_TOP, Some(r.width() - 48.0 * z));
         }
         return;
     }
@@ -433,35 +548,15 @@ fn spotify_view(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str) {
         act(&ctx, &Source::Spotify, action);
     }
     // The progress, moved on from the last read while it plays.
-    let (progress, duration) = (now["progress"].as_f64().unwrap_or(0.0), now["duration"].as_f64().unwrap_or(0.0));
+    let (progress_ms, duration) = (now["progress"].as_f64().unwrap_or(0.0), now["duration"].as_f64().unwrap_or(0.0));
     if duration > 0.0 {
         let gone = if playing { now_at.map_or(0.0, |a| a.elapsed().as_secs_f64() * 1000.0) } else { 0.0 };
-        let share = ((progress + gone) / duration).clamp(0.0, 1.0) as f32;
-        let bar = Rect::from_min_size(Pos2::new(r.left() + 12.0 * z, bottom + 10.0 * z), Vec2::new(r.width() - 24.0 * z, 3.0 * z));
-        draw::fill(ui, bar, 1.5 * z, t.fg.gamma_multiply(0.12));
-        draw::fill(ui, Rect::from_min_size(bar.min, Vec2::new(bar.width() * share, bar.height())), 1.5 * z, SPOTIFY_GREEN);
+        progress(app, ui, r, bottom + 10.0 * z, z, ((progress_ms + gone) / duration) as f32, id.with("bar"), SPOTIFY_GREEN);
     }
     // The search; empty, the person's playlists.
-    let q_id = id.with("q");
-    let mut q: String = ui.data(|d| d.get_temp(q_id)).unwrap_or_default();
     let search = Rect::from_min_size(Pos2::new(r.left() + 12.0 * z, bottom + 22.0 * z), Vec2::new(r.width() - 24.0 * z, 30.0 * z));
-    // Own (BUGS #382): it searches once the typing pauses (Enter at once), not only on Enter.
-    let (typed_id, asked_id) = (id.with("typed"), id.with("asked"));
-    let before = q.clone();
-    let entered = field(app, ui, search, z, id.with("field"), &mut q, "Buscar música ou playlist");
-    let now_s = ui.input(|i| i.time);
-    if q != before {
-        ui.data_mut(|d| d.insert_temp(typed_id, now_s));
-    }
-    let typed_at: f64 = ui.data(|d| d.get_temp(typed_id)).unwrap_or(0.0);
-    let asked_before: String = ui.data(|d| d.get_temp(asked_id)).unwrap_or_default();
-    let paused = now_s - typed_at > 0.6;
-    if !q.trim().is_empty() && q.trim() != asked_before && !paused {
-        ui.ctx().request_repaint_after(Duration::from_millis(650));
-    }
-    if (entered || paused) && !q.trim().is_empty() && (entered || q.trim() != asked_before) {
-        let asked = q.trim().to_owned();
-        ui.data_mut(|d| d.insert_temp(asked_id, asked.clone()));
+    let (q, ask) = search_field(app, ui, search, z, id, "Buscar música ou playlist");
+    if let Some(asked) = ask {
         spotify::spawn(&ctx, move || {
             let found = spotify::search(&asked)?;
             let mut s = spotify::S.lock().unwrap();
@@ -470,14 +565,13 @@ fn spotify_view(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str) {
             Ok(())
         });
     }
-    ui.data_mut(|d| d.insert_temp(q_id, q.clone()));
     let searching = !q.trim().is_empty() && searched == q.trim();
     let items = if searching { results } else { lists };
     let heading = if searching { "Resultados" } else if !q.trim().is_empty() { "Buscando…" } else if busy && items.is_empty() { "Carregando…" } else { "Suas playlists" };
     draw::text(ui, r.left() + 14.0 * z, search.bottom() + 10.0 * z, 14.0 * z, heading, sans(10.5 * z, 700.0), t.fg_muted, Align2::LEFT_TOP, None);
-    let foot = r.bottom() - 30.0 * z;
-    let list = Rect::from_min_max(Pos2::new(r.left(), search.bottom() + 28.0 * z), Pos2::new(r.right(), foot));
-    if let Some(i) = rows(app, ui, list, z, id.with("rows"), &items, SPOTIFY_GREEN) {
+    let list = Rect::from_min_max(Pos2::new(r.left(), search.bottom() + 28.0 * z), Pos2::new(r.right(), r.bottom() - 30.0 * z));
+    let shown: Vec<(String, String, String)> = items.iter().map(|i| (i.name.clone(), i.sub.clone(), i.cover.clone())).collect();
+    if let Some(i) = rows(app, ui, list, z, id.with("rows"), &shown, SPOTIFY_GREEN, None) {
         let uri = items[i].uri.clone();
         spotify::spawn(&ctx, move || {
             spotify::play(&uri)?;
@@ -485,165 +579,283 @@ fn spotify_view(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str) {
             spotify::refresh_now()
         });
     }
-    // The foot: where it plays (a press moves it to the next Spotify open), or what went wrong; Sair.
-    ui.painter().hline(r.x_range(), foot, Stroke::new(z, t.border));
-    let out = Rect::from_min_size(Pos2::new(r.right() - 48.0 * z, foot + 6.0 * z), Vec2::new(40.0 * z, 18.0 * z));
-    let leave = ui.interact(out, id.with("out"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-    draw::text(ui, out.right(), out.top() + 2.0 * z, 14.0 * z, "Sair", sans(10.5 * z, 500.0), if leave.hovered() { t.fg } else { t.fg_muted }, Align2::RIGHT_TOP, None);
-    if leave.clicked() {
+    // The foot: what went wrong, or where it plays (a press moves it to the next Spotify open); Sair.
+    let (line, ink) = if error.is_empty() { (if device.is_empty() { "Aparelho: nenhum aberto".to_owned() } else { format!("Aparelho: {device}") }, t.fg_muted) } else { (error, t.warning) };
+    if foot(app, ui, r, z, &line, ink, "Sair", id.with("out")) {
         spotify::sign_out(app);
         LISTED.store(false, Relaxed);
-        return;
-    }
-    let chip = Rect::from_min_max(Pos2::new(r.left() + 8.0 * z, foot + 4.0 * z), Pos2::new(out.left() - 8.0 * z, r.bottom() - 4.0 * z));
-    if !error.is_empty() {
-        draw::text(ui, chip.left() + 6.0 * z, chip.top() + 4.0 * z, 14.0 * z, &error, sans(10.5 * z, 500.0), t.warning, Align2::LEFT_TOP, Some(chip.width() - 12.0 * z));
-        return;
-    }
-    let hit = ui.interact(chip, id.with("device"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text("Tocar em outro aparelho com o Spotify aberto");
-    if hit.hovered() {
-        draw::fill(ui, chip, 6.0 * z, t.bg_hover);
-    }
-    let label = if device.is_empty() { "Escolher aparelho".to_owned() } else { format!("Aparelho: {device}  ⇄") };
-    draw::text(ui, chip.left() + 6.0 * z, chip.top() + 4.0 * z, 14.0 * z, &label, sans(10.5 * z, 500.0), t.fg_muted, Align2::LEFT_TOP, Some(chip.width() - 12.0 * z));
-    if hit.clicked() {
-        spotify::spawn(&ctx, || {
-            let list = spotify::devices()?;
-            let at = list.iter().position(|d| d.2).map_or(0, |i| (i + 1) % list.len().max(1));
-            let next = list.get(at).ok_or("Nenhum Spotify aberto: abra o app do Spotify no PC ou no celular")?.0.clone();
-            spotify::S.lock().unwrap().devices = list;
-            spotify::transfer(&next)?;
-            std::thread::sleep(Duration::from_millis(500));
-            spotify::refresh_now()
-        });
     }
 }
 
-// ---- YouTube Music, through its player portal ----
-
-/// A search on YouTube Music: the portal card, when its page was loaded, the last read, the rows.
-struct YtSearch {
-    node: String,
-    at: Instant,
-    read: Option<Instant>,
-    rows: Vec<spotify::Item>,
-    reading: bool,
-}
-static YT: Mutex<Option<YtSearch>> = Mutex::new(None);
-
-/// The rows of a YouTube Music search page (checked 2026-11-27 in Chromium): title, its second line, the page that
-/// plays it and, for a song or video, its picture from its id (the page's own pictures load only once scrolled to).
-const YT_READ: &str = "(()=>JSON.stringify([...document.querySelectorAll('ytmusic-responsive-list-item-renderer')].slice(0,15).map(r=>{const t=r.querySelector('.title-column .title')||r.querySelector('.title');const a=r.querySelector('.title a');const sub=r.querySelector('.secondary-flex-columns');const h=a?a.href:'';const v=(h.match(/[?&]v=([\\w-]+)/)||[])[1];return {t:(t?t.innerText:'').trim(),s:(sub?sub.innerText:'').replace(/\\s+/g,' ').trim(),h,img:v?'https://i.ytimg.com/vi/'+v+'/default.jpg':''}}).filter(x=>x.t&&x.h)))()";
-
-/// The YouTube Music player portal, if one exists.
-fn yt_player(app: &App) -> Option<String> {
-    app.store.state.workspaces.iter().flat_map(|w| w["nodes"].as_array().into_iter().flatten())
-        .find(|n| n["content"]["portal"]["player"] == "youtube").and_then(|n| n["id"].as_str().map(str::to_owned))
-}
-
-fn yt_search(node: &str, q: &str) {
-    let url = format!("https://music.youtube.com/search?q={}", crate::google::encode(q));
-    crate::webview::act(node, crate::webview::Act::Load(url));
-    *YT.lock().unwrap() = Some(YtSearch { node: node.to_owned(), at: Instant::now(), read: None, rows: vec![], reading: false });
-}
-
-/// The search page read once it had time to load, again each second for 15 s while it shows no row.
-fn yt_poll(ctx: &egui::Context) {
-    let mut yt = YT.lock().unwrap();
-    let Some(y) = yt.as_mut() else { return };
-    let due = y.rows.is_empty() && !y.reading && y.at.elapsed() > Duration::from_millis(1500) && y.at.elapsed() < Duration::from_secs(15)
-        && y.read.is_none_or(|r| r.elapsed() > Duration::from_secs(1));
-    if !due {
-        return;
+/// Own (BUGS #386): Mídia do PC: what plays in any app, its cover and buttons.
+fn system_view(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str) {
+    let t = app.theme;
+    let id = Id::NULL.with(("ork-sysmedia", key));
+    let tint = provider("system").2;
+    let now = sysmedia::now(ui.ctx());
+    let (title, artist, playing, file, app_name) = now.clone().map(|n| (n.title, n.artist, n.playing, n.cover, n.app)).unwrap_or_default();
+    let under = if app_name.is_empty() { String::new() } else { format!("Tocando no {app_name}") };
+    let (pressed, bottom) = now_block(app, ui, r, z, id, (&title, &artist, playing, &file), &under, tint);
+    if let Some(action) = pressed && now.is_some() {
+        sysmedia::act(action);
     }
-    y.read = Some(Instant::now());
-    y.reading = true;
-    let (node, ctx) = (y.node.clone(), ctx.clone());
-    drop(yt);
-    crate::portal_ops::serve(&node.clone(), crate::portal_ops::Step::Eval(YT_READ.into()), move |r| {
-        let list: Vec<Value> = r.ok().and_then(|v| v.as_str().and_then(|s| serde_json::from_str(s).ok())).unwrap_or_default();
-        let rows: Vec<spotify::Item> = list.iter().map(|x| spotify::Item { name: x["t"].as_str().unwrap_or_default().into(), sub: x["s"].as_str().unwrap_or_default().into(),
-            uri: x["h"].as_str().unwrap_or_default().into(), cover: x["img"].as_str().unwrap_or_default().into() }).collect();
-        // The rows shown at once; their pictures downloaded off the window's thread, all together, then shown.
-        let set = |rows: Vec<spotify::Item>| if let Some(y) = YT.lock().unwrap().as_mut() {
-            y.reading = false;
-            if y.node == node {
-                y.rows = rows;
-            }
-        };
-        set(rows.iter().cloned().map(|mut i| { i.cover.clear(); i }).collect());
+    let lines: &[&str] = if now.is_some() { &["O que toca em qualquer app do PC aparece aqui:", "Spotify, um vídeo no navegador, um player…"] } else { &["Nada tocando no PC agora.", "Abra o Spotify, um vídeo ou qualquer player", "e ele aparece aqui, com a capa e os botões."] };
+    for (i, line) in lines.iter().enumerate() {
+        draw::text(ui, r.center().x, bottom + (40.0 + 17.0 * i as f32) * z, 16.0 * z, line, sans(11.0 * z, 400.0), t.fg_muted, Align2::CENTER_TOP, Some(r.width() - 24.0 * z));
+    }
+}
+
+// ---- YouTube Music, played here ----
+
+/// What the YouTube Music view shows: a search's results, the playlist opened, the sign-in under way.
+#[derive(Default)]
+struct Yt {
+    results: Vec<ytmusic::Item>,
+    searched: String,
+    busy: bool,
+    opened: Option<(String, Vec<ytmusic::Item>)>,
+    /// The sign-in portal (workspace, its card), and what its cookies said (Some(None): not signed in yet).
+    signing: Option<(String, String)>,
+    signed: Option<Option<String>>,
+    error: String,
+}
+
+static YT: LazyLock<Mutex<Yt>> = LazyLock::new(Mutex::default);
+
+/// The person's sealed YouTube Music cookies, opened once into the player (BUGS #386).
+fn load_cookies(preferences: &Value) {
+    let mut s = ytmusic::S.lock().unwrap();
+    if s.cookies.is_none() && let Some(open) = preferences["ytmusicCookies"].as_str().and_then(crate::gateway::open) {
+        s.cookies = Some(open);
+    }
+}
+
+/// `f` on a thread; the window drawn again after, its error kept for the view.
+fn yt_spawn(ctx: &egui::Context, f: impl FnOnce() -> Result<(), String> + Send + 'static) {
+    YT.lock().unwrap().busy = true;
+    let ctx = ctx.clone();
+    std::thread::spawn(move || {
+        let r = f();
+        let mut y = YT.lock().unwrap();
+        y.busy = false;
+        y.error = r.err().unwrap_or_default();
+        drop(y);
         ctx.request_repaint();
-        std::thread::spawn(move || {
-            let rows = spotify::covers(rows);
-            if let Some(y) = YT.lock().unwrap().as_mut() && y.node == node && !y.rows.is_empty() {
-                y.rows = rows;
-            }
-            ctx.request_repaint();
-        });
     });
 }
 
+const SIGN_IN: &str = "https://accounts.google.com/ServiceLogin?service=youtube&passive=true&continue=https%3A%2F%2Fmusic.youtube.com%2F";
+
 fn youtube(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str, host: Option<(&str, &str)>) {
     let t = app.theme;
+    let ctx = ui.ctx().clone();
     let id = Id::NULL.with(("ork-yt", key));
-    let Some(node) = yt_player(app) else {
-        let c = r.center();
-        draw::text(ui, c.x, c.y - 56.0 * z, 20.0 * z, "YouTube Music", sans(16.0 * z, 700.0), t.fg, Align2::CENTER_TOP, None);
-        let note: &[&str] = if host.is_some() { &["Toca num portal do YouTube Music aberto em segundo plano;", "daqui você busca e escolhe."] } else { &["Crie um card Música no canvas", "para abrir o YouTube Music."] };
-        for (i, line) in note.iter().enumerate() {
-            draw::text(ui, c.x, c.y + (16.0 * i as f32 - 30.0) * z, 16.0 * z, line, sans(11.0 * z, 400.0), t.fg_muted, Align2::CENTER_TOP, Some(r.width() - 24.0 * z));
+    let tint = provider("youtube").2;
+    load_cookies(&app.store.state.preferences);
+    finish_sign_in(app);
+    let (signed_in, playlists, listed, loading, player_error) = {
+        let s = ytmusic::S.lock().unwrap();
+        (s.cookies.is_some(), s.playlists.clone(), s.listed, s.loading.clone(), s.error.clone())
+    };
+    if signed_in && !listed {
+        ytmusic::S.lock().unwrap().listed = true;
+        yt_spawn(&ctx, || {
+            let lists = ytmusic::playlists()?;
+            ytmusic::S.lock().unwrap().playlists = lists;
+            Ok(())
+        });
+    }
+    // What plays here, its progress (a press seeks).
+    let now = ytmusic::now();
+    let (title, artist, playing, file) = now.as_ref().map(|(i, p, _)| (i.name.clone(), i.sub.clone(), *p, i.cover.clone())).unwrap_or_default();
+    let under = if !loading.is_empty() { loading.clone() } else if now.is_some() { "No Orkestri".into() } else { String::new() };
+    let (pressed, bottom) = now_block(app, ui, r, z, id, (&title, &artist, playing, &file), &under, tint);
+    match pressed {
+        Some("play" | "pause") => ytmusic::toggle(),
+        Some("next") => ytmusic::next(false),
+        Some(_) => ytmusic::prev(),
+        None => {}
+    }
+    if let Some((item, playing, pos)) = &now {
+        if item.secs > 0.0 && let Some(at) = progress(app, ui, r, bottom + 10.0 * z, z, pos / item.secs, id.with("bar"), tint) {
+            ytmusic::seek(at * item.secs);
         }
-        if let Some((ws, card)) = host {
-            let font = sans(12.5 * z, 600.0);
-            let label = "Abrir YouTube Music";
-            let b = Rect::from_center_size(Pos2::new(c.x, c.y + 30.0 * z), Vec2::new(draw::width(ui, label, font) + 32.0 * z, 32.0 * z));
-            if crate::ui::plain_button(ui, id.with("open"), b, 16.0 * z, t.accent, None, label, font, Color32::WHITE, true).clicked()
-                && let Some(fields) = portal_fields("youtube") {
-                crate::cards::create_beside(app, ws, card, "portal", &fields);
+        if *playing || !loading.is_empty() {
+            ui.ctx().request_repaint_after(Duration::from_millis(500));
+        }
+    }
+    let search = Rect::from_min_size(Pos2::new(r.left() + 12.0 * z, bottom + 22.0 * z), Vec2::new(r.width() - 24.0 * z, 30.0 * z));
+    let (q, ask) = search_field(app, ui, search, z, id, "Buscar no YouTube Music");
+    if let Some(asked) = ask {
+        yt_spawn(&ctx, move || {
+            let found = ytmusic::search(&asked)?;
+            let mut y = YT.lock().unwrap();
+            y.results = found;
+            y.searched = asked;
+            Ok(())
+        });
+    }
+    let (results, searched, opened, busy, view_error, signing) = {
+        let y = YT.lock().unwrap();
+        (y.results.clone(), y.searched.clone(), y.opened.clone(), y.busy, y.error.clone(), y.signing.clone())
+    };
+    let searching = !q.trim().is_empty();
+    let (heading, items, back): (String, Vec<ytmusic::Item>, bool) = if searching {
+        (if searched == q.trim() { "Resultados".into() } else { "Buscando…".into() }, if searched == q.trim() { results } else { vec![] }, false)
+    } else if let Some((name, songs)) = opened {
+        (format!("‹  {name}"), songs, true)
+    } else if signed_in {
+        (if playlists.is_empty() && busy { "Carregando suas playlists…".into() } else { "Suas playlists".into() }, playlists, false)
+    } else {
+        ("Busque uma música, artista ou álbum".into(), vec![], false)
+    };
+    let head = Rect::from_min_size(Pos2::new(r.left() + 8.0 * z, search.bottom() + 6.0 * z), Vec2::new(r.width() - 16.0 * z, 20.0 * z));
+    if back && ui.interact(head, id.with("back"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+        YT.lock().unwrap().opened = None;
+    }
+    draw::text(ui, r.left() + 14.0 * z, search.bottom() + 10.0 * z, 14.0 * z, &heading, sans(10.5 * z, 700.0), t.fg_muted, Align2::LEFT_TOP, Some(r.width() - 28.0 * z));
+    let list = Rect::from_min_max(Pos2::new(r.left(), search.bottom() + 28.0 * z), Pos2::new(r.right(), r.bottom() - 30.0 * z));
+    let current = now.as_ref().and_then(|(i, _, _)| items.iter().position(|x| x.id == i.id));
+    let shown: Vec<(String, String, String)> = items.iter().map(|i| (i.name.clone(), if i.playlist { i.sub.clone() } else { i.sub.clone() }, i.cover.clone())).collect();
+    if let Some(i) = rows(app, ui, list, z, id.with("rows"), &shown, tint, current) {
+        let item = items[i].clone();
+        if item.playlist {
+            let name = item.name.clone();
+            yt_spawn(&ctx, move || {
+                let songs = ytmusic::playlist(&item.id)?;
+                YT.lock().unwrap().opened = Some((name, songs));
+                Ok(())
+            });
+        } else {
+            ytmusic::play(items.iter().filter(|x| !x.playlist).cloned().collect(), items.iter().filter(|x| !x.playlist).position(|x| x.id == item.id).unwrap_or(0));
+        }
+    }
+    // The foot: an error, or the sign-in.
+    let error = if !player_error.is_empty() { player_error } else { view_error };
+    if let Some((ws, portal)) = signing {
+        let waiting = YT.lock().unwrap().signed.as_ref().is_some_and(|s| s.is_none());
+        let line = if waiting { "Ainda não entrou: termine o login na janela ao lado" } else { "Entre com Google na janela ao lado, depois:" };
+        if foot(app, ui, r, z, line, if waiting { t.warning } else { t.fg_muted }, "Pronto", id.with("done")) {
+            YT.lock().unwrap().signed = None;
+            let asked = crate::webview::cookies_of(&portal, "https://music.youtube.com", |cookies| {
+                YT.lock().unwrap().signed = Some(ytmusic::header_of(&cookies));
+            });
+            if !asked {
+                // The portal is gone (or this system cannot read it): start again.
+                let mut y = YT.lock().unwrap();
+                y.signing = None;
+                y.error = "A janela de login fechou; clique em Entrar com Google de novo".into();
+                let _ = ws;
             }
         }
-        return;
-    };
-    poll(&[(node.clone(), String::new())], ui.ctx());
-    yt_poll(ui.ctx());
-    let now = NOW.lock().unwrap().clone().unwrap_or_default().get(&node).cloned();
-    let (title, artist, playing) = now.map(|s| (s.0, s.1, s.2)).unwrap_or_default();
-    let (pressed, bottom) = now_block(app, ui, r, z, id, (&title, &artist, playing, ""), "No portal YouTube Music", t.accent);
-    if let Some(action) = pressed {
-        press(&node, action);
-    }
-    let q_id = id.with("q");
-    let mut q: String = ui.data(|d| d.get_temp(q_id)).unwrap_or_default();
-    let search = Rect::from_min_size(Pos2::new(r.left() + 12.0 * z, bottom + 16.0 * z), Vec2::new(r.width() - 24.0 * z, 30.0 * z));
-    if field(app, ui, search, z, id.with("field"), &mut q, "Buscar no YouTube Music") && !q.trim().is_empty() {
-        yt_search(&node, q.trim());
-    }
-    ui.data_mut(|d| d.insert_temp(q_id, q.clone()));
-    let (found, waiting) = YT.lock().unwrap().as_ref().filter(|y| y.node == node).map_or((vec![], false), |y| (y.rows.clone(), y.rows.is_empty() && y.at.elapsed() < Duration::from_secs(15)));
-    let heading = if waiting { "Buscando…" } else if found.is_empty() { "Busque uma música, artista ou álbum" } else { "Resultados" };
-    draw::text(ui, r.left() + 14.0 * z, search.bottom() + 10.0 * z, 14.0 * z, heading, sans(10.5 * z, 700.0), t.fg_muted, Align2::LEFT_TOP, None);
-    let list = Rect::from_min_max(Pos2::new(r.left(), search.bottom() + 28.0 * z), Pos2::new(r.right(), r.bottom() - 6.0 * z));
-    if let Some(i) = rows(app, ui, list, z, id.with("rows"), &found, t.accent) {
-        crate::webview::act(&node, crate::webview::Act::Load(found[i].uri.clone())); // its page plays it
-        ASKED.lock().unwrap().get_or_insert_with(HashMap::new).remove(&node);
-    }
-    if waiting {
-        ui.ctx().request_repaint_after(Duration::from_millis(500));
+    } else if signed_in {
+        if foot(app, ui, r, z, &error, t.warning, "Sair", id.with("out")) {
+            ytmusic::S.lock().unwrap().cookies = None;
+            ytmusic::S.lock().unwrap().playlists.clear();
+            ytmusic::S.lock().unwrap().listed = false;
+            let _ = app.store.call("preferences.set", vec![json!({ "ytmusicCookies": null })]);
+        }
+    } else {
+        let label = if host.is_some() && cfg!(windows) { "Entrar com Google" } else { "" };
+        let line = if error.is_empty() { if label.is_empty() { "Entre com Google pelo card Música" } else { "Opcional: suas playlists" } } else { &error };
+        if foot(app, ui, r, z, line, if error.is_empty() { t.fg_muted } else { t.warning }, label, id.with("in"))
+            && let Some((ws, card)) = host {
+            let before: Vec<String> = node_ids(app, ws);
+            crate::cards::create_beside(app, ws, card, "portal", &json!({ "name": "Entrar no YouTube Music", "url": SIGN_IN }));
+            let portal = node_ids(app, ws).into_iter().find(|n| !before.contains(n));
+            if let Some(portal) = portal {
+                let mut y = YT.lock().unwrap();
+                y.signing = Some((ws.to_owned(), portal));
+                y.signed = None;
+                y.error.clear();
+            }
+        }
     }
 }
 
-/// An agent's `orkestri code "Música" ...`: Spotify's.
-pub fn agent(sealed: &Value, op: &str, words: &[String]) -> Result<String, String> {
-    spotify::agent(sealed, op, words)
+fn node_ids(app: &App, ws: &str) -> Vec<String> {
+    app.store.state.workspaces.iter().find(|w| w["id"] == ws).into_iter().flat_map(|w| w["nodes"].as_array().into_iter().flatten())
+        .filter_map(|n| n["id"].as_str().map(str::to_owned)).collect()
+}
+
+/// Own (BUGS #386): the sign-in portal's cookies came back holding a login: kept sealed, the portal taken off the canvas.
+fn finish_sign_in(app: &mut App) {
+    let done = {
+        let mut y = YT.lock().unwrap();
+        match (&y.signing, &y.signed) {
+            (Some(_), Some(Some(_))) => { let s = y.signing.take(); let k = y.signed.take().flatten(); s.zip(k) }
+            _ => None,
+        }
+    };
+    let Some(((ws, portal), cookies)) = done else { return };
+    {
+        let mut s = ytmusic::S.lock().unwrap();
+        s.cookies = Some(cookies.clone());
+        s.listed = false;
+    }
+    let sealed = crate::gateway::seal(&cookies).map_or(Value::Null, Value::from);
+    let _ = app.store.call("preferences.set", vec![json!({ "ytmusicCookies": sealed })]);
+    let _ = app.store.change("node.deleteMany", &ws, vec![json!([portal])]);
+}
+
+// ---- the agents ----
+
+/// The last search an agent made, for `play 2`.
+static LAST: LazyLock<Mutex<Vec<ytmusic::Item>>> = LazyLock::new(Mutex::default);
+
+/// An agent's `orkestri code "Música" ...`, on the card's provider (`fields`: the card's; `preferences` for the
+/// sealed logins, as the core may run before the window opened them).
+pub fn agent(preferences: &Value, fields: &Value, op: &str, words: &[String]) -> Result<String, String> {
+    let (_, shown) = providers_of(fields);
+    let rest = words.join(" ");
+    match shown.as_str() {
+        "spotify" => spotify::agent(&preferences["spotifyRefresh"], op, words),
+        "system" => match op {
+            "now" => Ok(sysmedia::read_now().map_or("nothing playing".into(), |n| format!("{} {} - {} on {}", if n.playing { "playing" } else { "paused" }, n.title, n.artist, n.app))),
+            "play" | "pause" | "next" | "prev" => { sysmedia::act(op); Ok(op.to_owned()) }
+            _ => Err("Usage (Mídia do PC): orkestri code \"Música\" now | play | pause | next | prev".into()),
+        },
+        _ => {
+            load_cookies(preferences);
+            let lines = |list: &[ytmusic::Item]| list.iter().enumerate().map(|(i, x)| format!("{}. {} - {}", i + 1, x.name, x.sub)).collect::<Vec<_>>().join("\n");
+            match op {
+                "now" => Ok(ytmusic::now().map_or("nothing playing".into(), |(i, p, pos)| format!("{} {} - {} ({:.0}s of {:.0}s)", if p { "playing" } else { "paused" }, i.name, i.sub, pos, i.secs))),
+                "search" => {
+                    let found = ytmusic::search(&rest)?;
+                    let text = lines(&found);
+                    *LAST.lock().unwrap() = found;
+                    Ok(if text.is_empty() { format!("nothing found for {rest}") } else { text })
+                }
+                "play" if rest.is_empty() => { ytmusic::resume(); Ok("play".into()) }
+                "play" => {
+                    let last = LAST.lock().unwrap().clone();
+                    let (list, at) = match rest.parse::<usize>() {
+                        Ok(n) if n >= 1 && n <= last.len() => (last, n - 1),
+                        _ => (ytmusic::search(&rest)?, 0),
+                    };
+                    let name = list.get(at).map(|i| format!("{} - {}", i.name, i.sub)).ok_or(format!("nothing found for {rest}"))?;
+                    ytmusic::play(list, at);
+                    Ok(format!("playing {name}"))
+                }
+                "pause" => { ytmusic::pause(); Ok("pause".into()) }
+                "next" => { ytmusic::next(false); Ok("next".into()) }
+                "prev" => { ytmusic::prev(); Ok("prev".into()) }
+                "playlists" => Ok(lines(&ytmusic::playlists()?)),
+                _ => Err("Usage (YouTube Music): orkestri code \"Música\" now | search text | play [n | text] | pause | next | prev | playlists".into()),
+            }
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
     #[test]
-    fn a_player_is_a_portal_kept_in_the_background_with_its_login() {
-        let f = super::portal_fields("spotify").unwrap();
-        assert_eq!((f["url"].as_str(), f["keepInBackground"].as_bool(), f["storageScope"].as_str(), f["player"].as_str()), (Some("https://open.spotify.com/"), Some(true), Some("global"), Some("spotify")));
-        assert!(super::portal_fields("other").is_none());
+    fn a_card_keeps_its_providers_and_an_old_one_its_service() {
         assert!(super::control_js("next").ends_with("(\"next\")"));
+        let (list, shown) = super::providers_of(&json!({ "service": "spotify" }));
+        assert_eq!((list, shown.as_str()), (vec!["spotify".to_owned()], "spotify"));
+        let (list, shown) = super::providers_of(&json!({ "providers": ["youtube", "system", "other"], "service": "gone" }));
+        assert_eq!((list.len(), shown.as_str()), (2, "youtube"));
     }
 }

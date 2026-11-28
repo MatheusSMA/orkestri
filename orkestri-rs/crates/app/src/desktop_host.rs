@@ -633,9 +633,10 @@ impl CoreDesktop for Wiring {
             return crate::blocks::agent(&canvas, workspace_id, node_id, op, &words);
         }
         // Own (owner request 2026-11-26): the Docker card, answered by its extension's controller.
-        // Own (owner request 2026-11-27, BUGS #377): the music card, Spotify's Web API.
+        // Own (owner request 2026-11-27, BUGS #377, #386): the music card, on its provider (YouTube Music here, Spotify,
+        // the system's media).
         if content["music"]["_0"].is_object() {
-            return crate::music::agent(&CoreDesktop::preferences(self)["spotifyRefresh"], op, &words);
+            return crate::music::agent(&CoreDesktop::preferences(self), &content["music"]["_0"], op, &words);
         }
         if content["docker"]["_0"].is_object() {
             return crate::cards::docker::agent(op, &words);

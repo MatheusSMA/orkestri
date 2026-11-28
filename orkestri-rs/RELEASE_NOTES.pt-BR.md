@@ -6,6 +6,17 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.97 (2026-11-28)
+
+### New
+
+- Música: o card ganhou um + para adicionar provedores, cada um explicando o que faz e o que não faz. YouTube Music agora toca aqui mesmo no Orkestri, sem nada aberto (busca, próxima, voltar, arrastar na barra; entre com Google para ver suas playlists). Mídia do PC mostra e controla o que toca em qualquer app do PC, com a capa. O Spotify continua.
+- A pílula de música mostra a capa do que toca, venha de onde vier.
+
+### Extensions
+
+- orkestri.music: 1.2.0, provedores YouTube Music (toca aqui), Spotify e Mídia do PC.
+
 ## 0.1.96 (2026-11-28)
 
 ### Fixes

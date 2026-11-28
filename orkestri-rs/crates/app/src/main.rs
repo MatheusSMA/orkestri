@@ -43,6 +43,8 @@ mod portal_ops;
 mod modules; // Own (owner request 2026-11-19): the optional modules
 mod music; // Own (owner request 2026-11-27, BUGS #370): music players and their pill
 mod spotify; // Own (owner request 2026-11-27, BUGS #377): Spotify's Web API for the music card
+mod ytmusic; // Own (owner request 2026-11-28, BUGS #386): YouTube Music played by Orkestri itself
+mod sysmedia; // Own (BUGS #386): what plays in any app, through the system's media controls
 mod whats_new; // Own (owner request 2026-11-19): the "what's new" panel of updates
 #[cfg(windows)]
 mod native_window;

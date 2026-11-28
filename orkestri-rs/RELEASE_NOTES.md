@@ -20,6 +20,17 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.97 (2026-11-28)
+
+### New
+
+- Music: the card has a + to add providers, each saying what it can and cannot do. YouTube Music now plays right inside Orkestri with nothing else open (search, next, back, seek on the bar; sign in with Google to see your playlists). Mídia do PC shows and controls whatever plays in any app of the computer, with its cover. Spotify stays.
+- The music pill shows the cover of what plays, wherever it comes from.
+
+### Extensions
+
+- orkestri.music: 1.2.0, providers YouTube Music (plays here), Spotify and Mídia do PC.
+
 ## 0.1.96 (2026-11-28)
 
 ### Fixes

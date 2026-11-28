@@ -1361,6 +1361,40 @@ two tabs:
   card, a search shown with pictures, a row pressed playing, the pill's panel. Spotify's sign-in needs the owner's
   account.
 
+### Providers, YouTube Music played here (1.2.0, owner request 2026-11-28, BUGS #386)
+
+The owner: "a ideia era tocar direto daqui nativo", "se precisa de outra coisa aberta não vale", "gostei do spotify,
+deixa um + e você adiciona o provedor, e aí escolhe sabendo das limitações", "dar um jeito de fazer login no google e
+ficar logado no bloco da música". The card is now `{ name, providers, service }`: its **+** lists the providers with
+what each can and cannot do (`PROVIDERS`), a press adds or takes one off (never the last); an older card keeps its
+`service` as its one provider (`providers_of`, test `a_card_keeps_its_providers_and_an_old_one_its_service`).
+
+- **YouTube Music** (`ytmusic.rs`), no page behind it, as vivi-music does: search, a playlist's songs and the person's
+  playlists from InnerTube (`music.youtube.com/youtubei/v1/search|browse`, client WEB_REMIX; the "Songs" filter; rows
+  `musicResponsiveListItemRenderer`, playlists `musicTwoRowItemRenderer`, `songs_of`, test
+  `innertube_rows_become_songs`), about 0.6 s a search. A press plays: yt-dlp (downloaded once from its releases into
+  `<profile>/apps/yt-dlp`, `yt-dlp -U` when a fetch fails) fetches format 140 (AAC, `<temp>/orkestri-music/<id>.m4a`,
+  the 30 newest kept, the next song fetched ahead) and rodio (`mp4` feature: symphonia's AAC and MP4) plays it on a
+  thread of its own; back, play/pause, next, the bar seeks, the list goes on by itself. **Entrar com Google** makes a
+  portal beside the card at Google's sign-in (continue to music.youtube.com); **Pronto** reads its music.youtube.com
+  cookies (`webview::cookies_of`, WebView2's cookie manager), keeps them sealed (`ytmusicCookies`) when they hold a login
+  (`SAPISID`), and deletes the portal; signed in, the API calls carry the cookies and their `SAPISIDHASH`
+  (`Authorization`, the person's playlists, `FEmusic_liked_playlists`) and yt-dlp gets them as a cookies file. Linux:
+  search and play, no sign-in yet (ponytail in webview_unix.rs).
+- **Spotify**: as before (Premium, Development mode: the accounts added to the app).
+- **Mídia do PC** (`sysmedia.rs`): what plays in any app, read every 1.5 s: Windows' Global System Media Transport
+  Controls (title, artist, the app by its id, playing, the thumbnail's bytes as a picture file named by its format), Linux's
+  `playerctl` (MPRIS); its buttons pressed there. A song without a cover gets the first YouTube Music song of its title
+  and artist's picture (`with_cover`).
+- The pill shows what plays (Orkestri's own player, else Spotify, else the system's), its cover too, whenever the
+  extension is on and something plays or a music card exists.
+- Agents: `orkestri code "Música" ...` on the provider shown (`music::agent`): YouTube Music `now | search text | play
+  [n | text] | pause | next | prev | playlists`, Spotify's as before, Mídia do PC `now | play | pause | next | prev`.
+- Checked in the dev build: the card's tabs and its + with the limits, a search with covers, a song played here
+  (yt-dlp downloaded, the bar moving, paused), Spotify added with its playlists, Mídia do PC showing a browser's
+  video with its cover ("Tocando no Navegador"), the sign-in portal made and Pronto answering "Ainda não entrou" before a
+  login. The Google sign-in itself needs the owner's account.
+
 ## WebAssembly plugins: measured cost, recommendation
 
 A probe (release, `opt-level = "s"`, thin LTO, strip; one module that adds two numbers and calls one host function,
@@ -1564,7 +1598,8 @@ broad file access), which is the only way to deny a native program the network.
 - `extensions-samples/orkestri.docker`: Docker's containers in the native `docker` card it unlocks (2.0.0; its
   controller `docker-panel.exe` from `controller/`).
 
-- `extensions-samples/orkestri.music`: Spotify and YouTube Music players with the corner pill (`music`, 1.0.0).
+- `extensions-samples/orkestri.music`: the music card with its providers (YouTube Music played here, Spotify, Mídia do
+  PC) and the corner pill (`music`, 1.2.0).
 
 - `extensions-samples/orkestri.handy`: Handy as the dictation (`dictation`, 1.1.0; Windows' MSI unpacked, Linux's
   AppImage extracted).

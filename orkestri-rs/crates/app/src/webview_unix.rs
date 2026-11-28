@@ -129,6 +129,12 @@ pub fn address(node: &str) -> Option<(String, bool)> {
     PAGES.with_borrow(|p| p.get(node).and_then(|p| p.address.borrow().clone()).map(|a| (a, false)))
 }
 
+/// Own (BUGS #386): the music card's Google sign-in reads its page's cookies on Windows only.
+/// ponytail: WebKitGTK's cookie manager (wry `cookies_for_url`) when a Linux user asks for YouTube Music sign-in.
+pub fn cookies_of(_node: &str, _url: &str, _done: impl FnOnce(Vec<(String, String)>) + 'static) -> bool {
+    false
+}
+
 pub fn act(node: &str, act: Act) -> bool {
     PAGES.with_borrow(|p| {
         let Some(page) = p.get(node) else { return false };

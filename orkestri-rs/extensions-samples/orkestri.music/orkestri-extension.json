@@ -1,10 +1,10 @@
 {
   "id": "orkestri.music",
   "name": "Música",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "orkestri",
-  "description": "Spotify or YouTube Music in Orkestri, in a card of its own: Spotify signed in with your account (Premium plays) or YouTube Music's web player behind the card, each with what plays, back, play/pause, next, a search and a list to play from; a pill in the canvas corner (also in the UI mode) opens the whole player; a terminal linked to the card controls it (play a song or playlist, pause, next, what plays). Not made or endorsed by Spotify or Google.",
-  "minAppVersion": "0.1.93",
+  "description": "Music in a card of its own, with providers you add: YouTube Music played by Orkestri itself (search, your playlists after signing in with Google, nothing else open), Spotify (Premium, on the Spotify app you have open) and Mídia do PC (whatever plays in any app, with its cover and buttons). A pill in the canvas corner shows what plays with its cover and opens the player; a terminal linked to the card controls it. Not made or endorsed by Google, YouTube or Spotify.",
+  "minAppVersion": "0.1.97",
   "icon": "icon.png",
   "kinds": [
     "app"

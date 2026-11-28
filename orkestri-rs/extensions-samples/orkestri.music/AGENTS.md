@@ -1,14 +1,18 @@
 # Música (orkestri.music)
 
-A music card linked to your terminal (its name on the canvas, "Música" by default). Spotify, through the card:
+A music card linked to your terminal (its name on the canvas, "Música" by default). The commands act on the provider
+the card shows.
 
-- `orkestri code "Música" now`: what plays (`playing <track> - <artist> on <device>`) or `nothing playing`
-- `orkestri code "Música" play "song or artist"` plays the first song found; `play playlist "name"` a playlist;
-  `play spotify:<uri>` that item; `play` alone resumes
-- `orkestri code "Música" pause` / `next` / `prev`
-- `orkestri code "Música" search "text"`: songs and playlists, one per line with their `spotify:` uri
-- `orkestri code "Música" playlists`, `devices`, `device "name"` (plays on that Spotify app)
+YouTube Music (played by Orkestri):
 
-A YouTube Music player portal: `orkestri portal music "YouTube Music" play|pause|next|prev|now`.
+- `orkestri code "Música" now`: `playing <song> - <artists> (12s of 193s)` or `nothing playing`
+- `orkestri code "Música" search "text"`: numbered songs; `play 2` plays the second of the last search
+- `orkestri code "Música" play "song or artist"` plays the first song found; `play` alone resumes
+- `orkestri code "Música" pause` / `next` / `prev`; `playlists` (the person's, once they signed in with Google)
 
-Change the music only when the person asks. "Nenhum Spotify aberto" means no Spotify app is open on their devices.
+Spotify: `now | play [song | playlist name | spotify:uri] | pause | next | prev | search text | playlists | devices |
+device name`. "Nenhum Spotify aberto" means no Spotify app is open on their devices.
+
+Mídia do PC (whatever plays in any app): `now | play | pause | next | prev`.
+
+Change the music only when the person asks.

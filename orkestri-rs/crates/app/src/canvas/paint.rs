@@ -1097,7 +1097,7 @@ impl Canvas {
         let floors = Rect::from_min_max(Pos2::new(next - 6.5 - 40.0, bottom - 34.0), Pos2::new(next - 6.5, bottom));
         // Own (owner request 2026-11-27, BUGS #370): the music pill, left of the floors (or of what is there).
         let before = if self.modules.on("floors") { floors.left() } else { next };
-        let music = crate::music::pill_width(app).map(|w| Rect::from_min_max(Pos2::new(before - 6.5 - w, bottom - 34.0), Pos2::new(before - 6.5, bottom)));
+        let music = crate::music::pill_width(app, ui.ctx()).map(|w| Rect::from_min_max(Pos2::new(before - 6.5 - w, bottom - 34.0), Pos2::new(before - 6.5, bottom)));
         if let Some(m) = music {
             crate::music::corner(app, ui, m, overlays);
         }
