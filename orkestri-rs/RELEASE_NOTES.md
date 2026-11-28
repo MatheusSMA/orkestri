@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.96 (2026-11-28)
+
+### Fixes
+
+- Terminal chat view: text can be selected and copied, and a clicked link opens a portal beside the terminal, connected to it.
+
 ## 0.1.95 (2026-11-28)
 
 ### New

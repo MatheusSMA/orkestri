@@ -592,35 +592,93 @@ fn format(span: &Span, size: f32, z: f32, look: &Look) -> TextFormat {
     }
 }
 
-/// Wrapped styled text: its height; a click on a link opens it.
+/// Own (owner request 2026-11-28, BUGS #385): where a link pressed in the chat view this frame is left (egui's temp
+/// data); the terminal opens a portal at it, connected to itself.
+pub const LINK: &str = "ork-chat-link";
+
+/// Own (BUGS #385): the plain web addresses (http or https) in `text`, as char ranges: a bare address is a link too.
+/// A trailing `.`, `,`, `;`, `:`, `!`, `?`, quote or closing bracket ends the sentence, not the address.
+pub fn addresses(text: &str) -> Vec<(std::ops::Range<usize>, String)> {
+    let chars: Vec<char> = text.chars().collect();
+    let mut out = vec![];
+    let mut i = 0;
+    while i < chars.len() {
+        let rest: String = chars[i..chars.len().min(i + 8)].iter().collect::<String>().to_ascii_lowercase();
+        let starts = (rest.starts_with("http://") || rest.starts_with("https://")) && (i == 0 || !chars[i - 1].is_alphanumeric());
+        if !starts {
+            i += 1;
+            continue;
+        }
+        let mut end = i;
+        while end < chars.len() && !chars[end].is_whitespace() && !matches!(chars[end], '<' | '>' | '"' | '`') {
+            end += 1;
+        }
+        while end > i && matches!(chars[end - 1], '.' | ',' | ';' | ':' | '!' | '?' | '\'' | ')' | ']' | '}') {
+            end -= 1;
+        }
+        let url: String = chars[i..end].iter().collect();
+        if url.split("://").nth(1).is_some_and(|r| !r.is_empty()) {
+            out.push((i..end, url));
+        }
+        i = end.max(i + 1);
+    }
+    out
+}
+
+/// Own (BUGS #385): `galley` painted at `at` as selectable text (a drag selects, Ctrl+C or the menu copies, as a label);
+/// a press on one of `links` (char ranges) leaves its address at `LINK`.
+pub fn selectable(ui: &egui::Ui, galley: Arc<egui::Galley>, at: Pos2, ink: Color32, links: &[(std::ops::Range<usize>, String)], id: egui::Id) {
+    let rect = Rect::from_min_size(at, galley.size());
+    let response = ui.interact(rect, id.with("select"), Sense::click_and_drag());
+    let link_at = |p: Pos2| {
+        let c = galley.cursor_from_pos(p - at).index.0;
+        links.iter().find(|(r, _)| r.contains(&c)).map(|(_, l)| l.clone())
+    };
+    match response.hover_pos().and_then(link_at) {
+        Some(link) => {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            if response.clicked() {
+                ui.ctx().data_mut(|d| d.insert_temp(egui::Id::new(LINK), link));
+            }
+        }
+        None if response.hovered() => ui.ctx().set_cursor_icon(egui::CursorIcon::Text),
+        None => {}
+    }
+    egui::text_selection::LabelSelectionState::label_text_selection(ui, &response, at, galley, ink, Stroke::NONE);
+}
+
+/// Wrapped styled text: its height; selectable, a press on a link (a Markdown one or a bare address) opens it in a
+/// portal (BUGS #385).
 #[allow(clippy::too_many_arguments)]
 fn text(ui: &egui::Ui, spans: &[Span], at: Pos2, width: f32, size: f32, z: f32, look: &Look, paint: bool, id: egui::Id) -> f32 {
     let mut job = LayoutJob::default();
-    let mut ranges = vec![];
+    let mut links = vec![];
     for span in spans {
+        if span.link.is_none() && !span.code && !addresses(&span.text).is_empty() {
+            // A bare address inside the span: its pieces, the address styled as a link.
+            let mut last = 0;
+            let chars: Vec<char> = span.text.chars().collect();
+            for (r, url) in addresses(&span.text) {
+                job.append(&chars[last..r.start].iter().collect::<String>(), 0.0, format(span, size, z, look));
+                let from = job.text.chars().count();
+                job.append(&url, 0.0, format(&Span { link: Some(url.clone()), ..span.clone() }, size, z, look));
+                links.push((from..job.text.chars().count(), url));
+                last = r.end;
+            }
+            job.append(&chars[last..].iter().collect::<String>(), 0.0, format(span, size, z, look));
+            continue;
+        }
         let from = job.text.chars().count();
         job.append(&span.text, 0.0, format(span, size, z, look));
-        ranges.push((from..job.text.chars().count(), span.link.clone()));
+        if let Some(link) = &span.link {
+            links.push((from..job.text.chars().count(), link.clone()));
+        }
     }
     job.wrap.max_width = width.max(1.0);
     let galley: Arc<egui::Galley> = ui.fonts_mut(|f| f.layout_job(job));
     let h = galley.size().y;
     if paint {
-        let rect = Rect::from_min_size(at, galley.size());
-        if ranges.iter().any(|(_, link)| link.is_some()) {
-            let response = ui.interact(rect, id.with("links"), Sense::click());
-            let link_at = |p: Pos2| {
-                let c = galley.cursor_from_pos(p - at).index.0;
-                ranges.iter().find(|(r, _)| r.contains(&c)).and_then(|(_, l)| l.clone())
-            };
-            if let Some(link) = response.hover_pos().and_then(link_at) {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-                if response.clicked() {
-                    ui.ctx().open_url(egui::OpenUrl::new_tab(link));
-                }
-            }
-        }
-        ui.painter().galley(at, galley, look.ink);
+        selectable(ui, galley, at, look.ink, &links, id);
     }
     h
 }
@@ -997,5 +1055,14 @@ mod tests {
     fn a_mermaid_diagram_becomes_svg() {
         let svg = mermaid_rs_renderer::render("flowchart LR\n  A[Start] --> B[End]").unwrap();
         assert!(svg.contains("<svg"));
+    }
+
+    // BUGS #385: bare addresses in the chat become links, the sentence's punctuation left out.
+    #[test]
+    fn bare_addresses_are_links() {
+        let found = super::addresses("veja https://x.com/a?b=1. e (http://y.dev) ou https://");
+        assert_eq!(found.iter().map(|(_, u)| u.as_str()).collect::<Vec<_>>(), ["https://x.com/a?b=1", "http://y.dev"]);
+        assert_eq!(found[0].0, 5..24);
+        assert!(super::addresses("semhttps://x.com").is_empty());
     }
 }

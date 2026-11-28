@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.96 (2026-11-28)
+
+### Fixes
+
+- Modo resumido do terminal: o texto pode ser selecionado e copiado, e um link clicado abre um portal ao lado do terminal, já conectado a ele.
+
 ## 0.1.95 (2026-11-28)
 
 ### New

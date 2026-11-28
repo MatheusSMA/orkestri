@@ -646,6 +646,25 @@ fn wrapped(ui: &egui::Ui, text: &str, font: draw::Font, color: Color32, line: f3
     ui.fonts_mut(|fonts| fonts.layout_job(job))
 }
 
+/// Own (BUGS #385): `wrapped` with the web addresses at `links` (char ranges) underlined, for the chat view.
+fn linked(ui: &egui::Ui, text: &str, font: draw::Font, color: Color32, line: f32, width: f32, links: &[(std::ops::Range<usize>, String)]) -> std::sync::Arc<egui::Galley> {
+    let format = |under: bool| egui::TextFormat {
+        font_id: egui::FontId::new(font.size, font.family()), color, line_height: Some(line),
+        underline: if under { Stroke::new(1.0, color) } else { Stroke::NONE }, ..Default::default()
+    };
+    let chars: Vec<char> = text.chars().collect();
+    let mut job = egui::text::LayoutJob::default();
+    let mut last = 0;
+    for (r, _) in links {
+        job.append(&chars[last..r.start].iter().collect::<String>(), 0.0, format(false));
+        job.append(&chars[r.clone()].iter().collect::<String>(), 0.0, format(true));
+        last = r.end;
+    }
+    job.append(&chars[last..].iter().collect::<String>(), 0.0, format(false));
+    job.wrap.max_width = width;
+    ui.fonts_mut(|fonts| fonts.layout_job(job))
+}
+
 /// Paints a wrapped galley with the top of its first line box at `top`, the baseline where the browser puts it.
 fn paint_wrapped(ui: &egui::Ui, galley: std::sync::Arc<egui::Galley>, left: f32, top: f32, line: f32, size: f32, mono: bool, color: Color32) {
     // Each row of the wrapped text as a line box of its own, `line` apart: draw::text places its baseline.
@@ -1158,8 +1177,11 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                     bubble(&mut app.terminals, ui, Pos2::new(x, y), w, h, *mine, has_tail(&rows, index), fill, z);
                     let lh = if *mine { 18.25 } else { 18.2 };
                     let galley = galley.unwrap();
-                    let scaled = wrapped(ui, &galley.job.text, sans(13.0 * z, 400.0), if *mine { user_ink } else { agent_ink }, lh * z, (inner - 48.0 - 24.0) * z);
-                    paint_wrapped(ui, scaled, x + 12.0 * z, y + 7.0 * z, lh * z, 13.0 * z, false, if *mine { user_ink } else { agent_ink });
+                    // Own (owner request 2026-11-28, BUGS #385): selectable, its web addresses links.
+                    let ink = if *mine { user_ink } else { agent_ink };
+                    let links = rich::addresses(&galley.job.text);
+                    let scaled = linked(ui, &galley.job.text, sans(13.0 * z, 400.0), ink, lh * z, (inner - 48.0 - 24.0) * z, &links);
+                    rich::selectable(ui, scaled, Pos2::new(x + 12.0 * z, y + 7.0 * z), ink, &links, Id::NULL.with(("chat-text", &id, index)));
                 }
                 Row::Code { mine, value } => {
                     let x = if *mine { rect.left() + (12.0 + inner - w) * z } else { rect.left() + 12.0 * z };
@@ -1212,6 +1234,13 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     app.glyphs = glyphs;
     if let Some(menu) = &menu {
         question(app, ui, rect, z, &id, menu, true);
+    }
+    // Own (owner request 2026-11-28, BUGS #385): a link pressed in the chat opens a portal at it, beside this terminal and
+    // connected to it (the agent can drive what the person opened).
+    if let Some(url) = ui.ctx().data_mut(|d| d.remove_temp::<String>(Id::new(rich::LINK))) {
+        let name = url.split("://").nth(1).and_then(|r| r.split(['/', '?', '#']).next()).unwrap_or_default().to_owned();
+        let node = card.node["id"].as_str().unwrap_or_default().to_owned();
+        crate::cards::create_beside(app, card.workspace_id, &node, "portal", &json!({ "name": name, "url": url }));
     }
 }
 
