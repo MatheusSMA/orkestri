@@ -400,7 +400,9 @@ fn palette(app: &mut App, ui: &mut egui::Ui) {
                                 draw::rounded(ui, row, 4.0, t.accent, egui::Stroke::NONE);
                             }
                             let ink = if lit { egui::Color32::WHITE } else { t.fg };
-                            app.glyphs.paint(ui, "zap", Pos2::new(row.left() + 6.5, row.top() + 7.5), 13.0, 2.0, ink);
+                            // Own (owner request 2026-11-29): the node's own glyph in its family's colour.
+                            let (glyph, color, _) = crate::cards::service_block::look(e["type"].as_str().unwrap_or_default());
+                            app.glyphs.paint(ui, glyph, Pos2::new(row.left() + 6.5, row.top() + 7.5), 13.0, 2.0, if lit { ink } else { color });
                             draw::text(ui, row.left() + 26.0, row.top() + 6.0, 16.0, e["name"].as_str().unwrap_or_default(), sans(13.0, 400.0), ink, egui::Align2::LEFT_TOP, Some(row.width() - 32.0));
                             if res.clicked() {
                                 picked = Some(e.clone());

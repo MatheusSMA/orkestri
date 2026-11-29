@@ -10,10 +10,10 @@ Impressão 3D shows a model, its G-code and the printer in a card. Model so the 
    `ork.orientations()` (overhang and height of the six resting faces, best first). Thin walls: with trimesh, cast rays
    inward from sample points (`mesh.ray.intersects_location`) and report walls under 0.8 mm (two 0.4 mm lines); also
    flag holes under 2 mm and unsupported bridges over 10 mm. Rotate the part in the script to the best orientation.
-5. Slice with OrcaSlicer's command line when the person has it (`orca-slicer.exe`, Windows: `C:\Program
-   Files\OrcaSlicer\`): `orca-slicer.exe --slice 0 --load-settings "machine.json;process.json" --load-filaments
-   filament.json --outputdir . peca.stl` with the Creality K1C profiles exported from OrcaSlicer, then
-   `ork.open('peca.gcode')` and `ork.layer(n)` to show layers.
+5. Slice: `orkestri app "OrcaSlicer" peca.stl` opens OrcaSlicer in a card on the part (the person sees it; the copy
+   installed on the computer, else the package's). `orkestri code "OrcaSlicer" path` prints its exe for the command
+   line: `& "<exe>" --slice 0 --load-settings "machine.json;process.json" --load-filaments filament.json --outputdir .
+   peca.stl` (Creality K1C profiles exported from OrcaSlicer), then `ork.open('peca.gcode')` and `ork.layer(n)`.
 6. Printer (Klipper/Moonraker): `ork.printer('http://IP:7125', 'http://IP:4408/webcam/?action=stream')` saves it and
    answers its status; `ork.status()`. Printing moves a real machine: ask the person first, then
    `ork.print('peca.gcode')`. If the page cannot reach Moonraker, use curl from the terminal:

@@ -367,7 +367,10 @@ unsafe fn framed(h: HWND) -> bool {
     // one of them waited forever, and the card never found Warp's window).
     let style = unsafe { GetWindowLongW(h, GWL_STYLE) as u32 };
     let top = unsafe { GetAncestor(h, GA_ROOT) == h && GetWindow(h, GW_OWNER).is_null() };
-    top && style & WS_CAPTION == WS_CAPTION && style & (WS_SYSMENU | WS_THICKFRAME) != 0
+    // Own (BUGS #403): OrcaSlicer draws its own title bar: its main window is a popup with a sizing frame, a system menu
+    // and the minimise/maximise boxes, and no caption.
+    let chromeless = style & WS_THICKFRAME != 0 && style & WS_SYSMENU != 0 && style & (WS_MINIMIZEBOX | WS_MAXIMIZEBOX) != 0;
+    top && (style & WS_CAPTION == WS_CAPTION || chromeless) && style & (WS_SYSMENU | WS_THICKFRAME) != 0
 }
 
 /// EVENT_OBJECT_CREATE of the program's windows: each new one is moved below and to the right of every screen and kept

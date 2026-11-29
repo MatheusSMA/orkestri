@@ -11,6 +11,7 @@ the person watches.
   re-read every 1.2 s: each new export shows at once.
 - **G-code**: the extruding moves layer by layer (OrcaSlicer's `;TYPE:` comments colour walls, infill, support),
   with a slider, the estimated time and filament.
+- **OrcaSlicer** (AGPL-3.0): its own window in a card ("OrcaSlicer" in Adicionar, or `orkestri app "OrcaSlicer" file`): the copy installed under Program Files, else the official portable 2.5.3 zip (193 MB, pinned sha256) unpacked into Orkestri's folder.
 - **Printer**: Klipper's Moonraker by its address (status, temperatures, progress), send and print, and the camera's
   MJPEG stream.
 - **Agents** (`AGENTS.md`): `orkestri app "Impressão 3D"`, then `orkestri portal eval "Impressão 3D" "ork.…"`:

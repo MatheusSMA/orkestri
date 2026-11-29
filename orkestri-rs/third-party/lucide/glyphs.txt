@@ -166,3 +166,12 @@ minimize-2 minimize-2.svg
 hand hand.svg
 hand-grab hand-grab.svg
 crown crown.svg
+mail mail.svg
+clock clock.svg
+hourglass hourglass.svg
+split split.svg
+funnel funnel.svg
+arrow-up-down arrow-up-down.svg
+reply reply.svg
+sheet sheet.svg
+webhook webhook.svg

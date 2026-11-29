@@ -1656,6 +1656,14 @@ broad file access), which is the only way to deny a native program the network.
   `craft-control/make_packages.py`, controller from `craft-control/`).
 - `extensions-samples/orkestri.token-meter`: unlocks `tokenMeter` (BUGS #395), the pill of tokens, cost and context
   over each agent terminal (`crates/app/src/meter.rs`); nothing runs.
+- `extensions-samples/orkestri.uptime`: unlocks `uptime` (BUGS #403), the Uptime card reading an Uptime Kuma status
+  page from outside (`cards/lists.rs`); nothing runs. Before 0.1.107 it was built in.
+- `extensions-samples/orkestri.print3d` 1.1.0: the 3D viewer page app plus OrcaSlicer as a window app (the copy under
+  Program Files, else the official portable 2.5.3 zip). OrcaSlicer draws its own title bar: `native_window::framed`
+  takes a captionless popup with a sizing frame, system menu and min/max boxes as a main window (BUGS #403).
+- `extensions-samples/orkestri.reacut` 1.1.0: ReaCut built with Orkestri's colours by the registry repo's
+  `build-reacut.yml` (`tools/reacut`: every stylesheet colour reads `ORKESTRI_THEME_FILE`); it names
+  `CRAFT_SUITE_DIR`, so `sync_craft_themes` writes it the theme.
 
 Try it:
 

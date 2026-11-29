@@ -333,7 +333,10 @@ fn canvas_items(app: &App, scene: &Scene, selected: &[String], at: (f64, f64), c
     }
     add.extend(lists);
     // Own (owner request 2026-11-29, BUGS #398): an Uptime Kuma status page read from outside.
-    add.push(Item::row("Uptime".to_owned(), Act::Ask("uptime", at)).icon("radio-tower"));
+    // Own (BUGS #403): while orkestri.uptime unlocks it.
+    if crate::extensions::unlocks(app, "uptime") {
+        add.push(Item::row("Uptime".to_owned(), Act::Ask("uptime", at)).icon("radio-tower"));
+    }
     if !code.is_empty() {
         add.push(Item::sub(x.get("modules.code"), code).icon("code-xml"));
     }
@@ -373,7 +376,13 @@ fn canvas_items(app: &App, scene: &Scene, selected: &[String], at: (f64, f64), c
     if !apps.is_empty() {
         add.push(Item::separator());
     }
-    add.extend(apps.into_iter().map(|(key, name, glyph)| Item::row(name, Act::App(key, at)).icon(glyph)));
+    // Own (owner request 2026-11-29, BUGS #403: "muitas extensões, a barra fica enorme"): past five, in one submenu.
+    let rows: Vec<Item<Act>> = apps.into_iter().map(|(key, name, glyph)| Item::row(name, Act::App(key, at)).icon(glyph)).collect();
+    if rows.len() > 5 {
+        add.push(Item::sub(if x.english { "Extensions" } else { "Extensões" }, rows).icon("box"));
+    } else {
+        add.extend(rows);
+    }
     vec![
         Item::sub(x.get("add"), add).icon("plus"),
         Item::separator(),
@@ -443,6 +452,93 @@ fn module_of(act: &Act) -> Option<&'static str> {
         Act::BandUnload(_) => Some("bands"),
         Act::Unselect(inner) => module_of(inner),
         _ => None,
+    }
+}
+
+/// Own (owner request 2026-11-29, BUGS #403): "Ctrl+P pra pesquisar rápido no que quer usar, tipo tem no VS Code". A box at
+/// the top of the canvas: every row of "Adicionar" (its submenus flattened, "Terminais › Claude"), filtered by the words
+/// typed; Enter (or a click) makes it at the middle of the view, Escape closes. Arrows move the pick.
+pub fn palette(c: &mut Canvas, app: &mut App, ui: &mut egui::Ui, scene: &Scene) {
+    let Some((mut text, mut pick)) = c.palette.take() else { return };
+    let t = app.theme;
+    let centre = c.view_centre(scene.rect);
+    let add = canvas_items(app, scene, &[], centre, None).into_iter().next().map(|i| i.items).unwrap_or_default();
+    let m = c.modules;
+    let add = crate::modules::keep(add, &|a: &Act| module_of(a).is_none_or(|id| m.on(id)));
+    fn flat(items: Vec<Item<Act>>, path: &str, out: &mut Vec<(String, &'static str, Act)>) {
+        for i in items {
+            if i.separator || i.disabled || i.unavailable {
+                continue;
+            }
+            let label = if path.is_empty() { i.label.clone() } else { format!("{path} › {}", i.label) };
+            match i.value {
+                Some(v) => out.push((label, i.icon.unwrap_or("plus"), v)),
+                None => flat(i.items, &label, out),
+            }
+        }
+    }
+    let mut all = vec![];
+    flat(add, "", &mut all);
+    let words: Vec<String> = text.to_lowercase().split_whitespace().map(str::to_owned).collect();
+    let fold = |s: &str| s.to_lowercase().replace(['á', 'à', 'ã', 'â'], "a").replace(['é', 'ê'], "e").replace('í', "i").replace(['ó', 'õ', 'ô'], "o").replace('ú', "u").replace('ç', "c");
+    let shown: Vec<(String, &'static str, Act)> = all.into_iter().filter(|(l, _, _)| words.iter().all(|w| fold(l).contains(&fold(w)))).take(12).collect();
+    pick = pick.min(shown.len().saturating_sub(1));
+    let width = 520.0_f32.min(scene.rect.width() - 40.0);
+    let row_h = 30.0;
+    let height = 46.0 + shown.len().max(1) as f32 * row_h + 8.0;
+    let rect = egui::Rect::from_min_size(egui::pos2(scene.rect.center().x - width / 2.0, scene.rect.top() + 70.0), egui::vec2(width, height));
+    let mut chosen = None;
+    let mut close = false;
+    egui::Area::new(egui::Id::NULL.with("ork-palette")).order(egui::Order::Foreground).fixed_pos(rect.min).show(ui.ctx(), |ui| {
+        let painter = ui.painter();
+        crate::cards::tools::shadow(painter, rect, 12.0, 6.0, 24.0, 0.0, egui::Color32::from_black_alpha(90));
+        crate::draw::rounded(ui, rect, 12.0, t.bg_elevated, egui::Stroke::new(1.0, t.border));
+        app.glyphs.paint(ui, "search", egui::pos2(rect.left() + 14.0, rect.top() + 15.0), 15.0, 2.0, t.fg_muted);
+        let field = egui::Rect::from_min_size(egui::pos2(rect.left() + 38.0, rect.top() + 12.0), egui::vec2(width - 52.0, 22.0));
+        let id = egui::Id::NULL.with("ork-palette-field");
+        let edit = egui::TextEdit::singleline(&mut text).id(id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO)
+            .font(egui::FontId::new(15.0, crate::editor::family(ui, crate::editor::SANS, 0).0)).text_color(t.fg).desired_width(field.width());
+        let response = ui.put(field, edit);
+        response.request_focus();
+        if text.is_empty() {
+            crate::draw::text(ui, field.left(), field.top(), 22.0, if app.texts.english { "Search what to add…" } else { "Buscar o que adicionar…" }, crate::draw::sans(15.0, 400.0), t.fg_muted, egui::Align2::LEFT_TOP, None);
+        }
+        ui.painter().hline(rect.x_range(), rect.top() + 44.0, egui::Stroke::new(1.0, t.border));
+        if shown.is_empty() {
+            crate::draw::text(ui, rect.left() + 16.0, rect.top() + 52.0, 20.0, if app.texts.english { "Nothing found" } else { "Nada encontrado" }, crate::draw::sans(13.0, 400.0), t.fg_muted, egui::Align2::LEFT_TOP, None);
+        }
+        for (i, (label, icon, _)) in shown.iter().enumerate() {
+            let r = egui::Rect::from_min_size(egui::pos2(rect.left() + 6.0, rect.top() + 48.0 + i as f32 * row_h), egui::vec2(width - 12.0, row_h - 2.0));
+            let hit = ui.interact(r, egui::Id::NULL.with(("ork-palette-row", i)), egui::Sense::click());
+            if hit.hovered() && ui.input(|inp| inp.pointer.delta() != egui::Vec2::ZERO) {
+                pick = i;
+            }
+            if i == pick {
+                crate::draw::fill(ui, r, 7.0, t.bg_active);
+            }
+            app.glyphs.paint(ui, icon, egui::pos2(r.left() + 10.0, r.center().y - 7.0), 14.0, 2.0, if i == pick { t.accent } else { t.fg_muted });
+            crate::draw::text(ui, r.left() + 34.0, r.top() + 5.0, 18.0, label, crate::draw::sans(13.0, if i == pick { 600.0 } else { 500.0 }), t.fg, egui::Align2::LEFT_TOP, Some(r.width() - 44.0));
+            if hit.clicked() {
+                chosen = Some(i);
+            }
+        }
+        let (down, up, enter, escape) = ui.input_mut(|inp| (inp.consume_key(egui::Modifiers::NONE, egui::Key::ArrowDown), inp.consume_key(egui::Modifiers::NONE, egui::Key::ArrowUp),
+            inp.key_pressed(egui::Key::Enter), inp.key_pressed(egui::Key::Escape)));
+        if down { pick = (pick + 1).min(shown.len().saturating_sub(1)); }
+        if up { pick = pick.saturating_sub(1); }
+        if enter && !shown.is_empty() { chosen = Some(pick); }
+        let outside = ui.input(|inp| inp.pointer.any_pressed() && inp.pointer.interact_pos().is_some_and(|p| !rect.contains(p)));
+        close = escape || outside;
+    });
+    match chosen {
+        Some(i) => {
+            let act = shown.into_iter().nth(i).map(|(_, _, a)| a);
+            if let Some(act) = act {
+                run(c, app, ui, scene, act);
+            }
+        }
+        None if close => {}
+        None => c.palette = Some((text, pick)),
     }
 }
 

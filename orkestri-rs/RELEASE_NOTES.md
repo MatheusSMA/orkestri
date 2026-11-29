@@ -20,6 +20,24 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.107 (2026-11-29)
+
+### New
+
+- Ctrl+P on the canvas: search everything you can add (cards, terminals, extension apps) by name and press Enter to make it.
+- With more than five extension apps, Adicionar keeps them in one Extensões submenu.
+- n8n blocks have a face: an icon and colour per node, a line saying what it does, and an animation while it runs, succeeds or fails; the fields show when the block is selected.
+
+### Fixes
+
+- Programs that draw their own title bar (OrcaSlicer) now open inside their card instead of loose on the screen.
+
+### Extensions
+
+- orkestri.uptime: the Uptime card is now an extension (install it in the store to keep using it).
+- orkestri.print3d: OrcaSlicer in a card beside the viewer, the one installed on the computer or downloaded with the extension.
+- orkestri.reacut: ReaCut in Orkestri's colours.
+
 ## 0.1.106 (2026-11-29)
 
 ### New

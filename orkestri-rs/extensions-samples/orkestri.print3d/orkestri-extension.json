@@ -1,15 +1,19 @@
 {
   "id": "orkestri.print3d",
   "name": "Impressão 3D",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "publisher": "orkestri",
-  "description": "3D printing in a card: the model a linked agent writes in the workspace's folder (STL, OBJ, 3MF, GLB) shown live as it changes, its unsupported overhangs in red, its size, volume and whether it fits; a G-code's layers one by one; the printer through Klipper's Moonraker (status, send and print, camera; made for the Creality K1C). The page comes in this package (three.js, MIT): no server, no browser.",
-  "minAppVersion": "0.1.105",
+  "description": "3D printing in a card: the model a linked agent writes in the workspace's folder (STL, OBJ, 3MF, GLB) shown live, its overhangs in red, size, volume and fit; a G-code's layers; a Klipper/Moonraker printer (Creality K1C) with its camera. OrcaSlicer comes along as its own window in a card: the one installed on the computer, else its official portable build (pinned sha256). Viewer: three.js (MIT); OrcaSlicer: AGPL-3.0.",
+  "minAppVersion": "0.1.107",
   "icon": "icon.png",
   "kinds": [
     "app"
   ],
-  "permissions": [],
+  "permissions": [
+    "process",
+    "network",
+    "files"
+  ],
   "agents": {
     "manual": "AGENTS.md"
   },
@@ -20,6 +24,33 @@
         "name": "Impressão 3D",
         "icon": "box",
         "page": "page/index.html"
+      },
+      {
+        "id": "orcaslicer",
+        "name": "OrcaSlicer",
+        "icon": "layers",
+        "window": true,
+        "download": {
+          "url": "https://github.com/OrcaSlicer/OrcaSlicer/releases/download/v2.5.3/OrcaSlicer_Windows_V2.5.3_x64_portable.zip",
+          "sha256": "b584b648c650e317fa506490317a57f38d1cf9b71d94656c717ce8ed395ea5e2",
+          "size": 202093883,
+          "version": "2.5.3"
+        },
+        "command": "${appPath}/orca-slicer.exe",
+        "installed": [
+          "{ProgramFiles}\\OrcaSlicer"
+        ],
+        "args": [
+          "${file}"
+        ],
+        "controller": {
+          "command": "cmd.exe",
+          "args": [
+            "/d",
+            "/c",
+            "echo %ORKESTRI_APP%\\orca-slicer.exe& rem"
+          ]
+        }
       }
     ]
   }

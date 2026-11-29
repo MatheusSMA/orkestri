@@ -6,6 +6,24 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.107 (2026-11-29)
+
+### New
+
+- Ctrl+P no canvas: busque tudo o que dá para adicionar (cards, terminais, apps das extensões) pelo nome e aperte Enter para criar.
+- Com mais de cinco apps de extensões, o Adicionar junta todos num submenu Extensões.
+- Os blocos do n8n ganharam cara: ícone e cor por nó, uma linha dizendo o que ele faz e animação enquanto roda, dá certo ou falha; os campos aparecem com o bloco selecionado.
+
+### Fixes
+
+- Programas que desenham a própria barra de título (OrcaSlicer) agora abrem dentro do card, e não soltos na tela.
+
+### Extensions
+
+- orkestri.uptime: o card Uptime agora é uma extensão (instale na Loja para continuar usando).
+- orkestri.print3d: OrcaSlicer num card ao lado do visualizador, o instalado no computador ou baixado com a extensão.
+- orkestri.reacut: ReaCut com as cores do Orkestri.
+
 ## 0.1.106 (2026-11-29)
 
 ### New

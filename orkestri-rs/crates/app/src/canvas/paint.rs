@@ -730,6 +730,7 @@ impl Canvas {
         self.overlays = overlays;
 
         menus::show(self, app, ui, scene);
+        menus::palette(self, app, ui, scene);
         if let Some((link, at)) = self.picked.clone() {
             super::link_pill::show(self, app, ui, scene, &link, at, now);
         }

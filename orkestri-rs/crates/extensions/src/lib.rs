@@ -40,6 +40,8 @@ pub const CARDS: &[&str] = &[
     "music",
     // Own (owner request 2026-11-29, BUGS #395): the token meter over each terminal (orkestri.token-meter).
     "tokenMeter",
+    // Own (owner request 2026-11-29, BUGS #403: "uptime é extensão, não nativo"): the Uptime card (orkestri.uptime).
+    "uptime",
 ];
 /// The colour tokens a theme may set: the fields of the app's `Theme` (DESIGN.md, "Colours").
 pub const THEME_TOKENS: &[&str] = &[

@@ -286,6 +286,9 @@ pub struct Canvas {
     tool: Option<&'static str>,
     picked: Option<(String, Pos2)>,
     menu: Option<(crate::menu::Menu, MenuOf)>,
+    /// Own (owner request 2026-11-29, BUGS #403): Ctrl+P's search of everything "Adicionar" offers: its text and the row
+    /// picked.
+    palette: Option<(String, usize)>,
     deleting: Option<Vec<String>>,
     clearing: Option<String>,
     group_naming: Option<(String, String)>,
@@ -1175,6 +1178,11 @@ impl Canvas {
         }
         if crate::settings::shortcuts::action_of(key, m, preferences) == Some("zoomToSelection") {
             self.zoom_to_selection(scene, preferences, now);
+            return;
+        }
+        // Own (BUGS #403): Ctrl+P opens the quick search of what can be added (cards, terminals, extensions' apps).
+        if m.ctrl && !m.shift && !m.alt && key == Key::P {
+            self.palette = Some((String::new(), 0));
             return;
         }
         // Ctrl+T asks for a new terminal, wherever the focus is (but a terminal's screen, which types it).

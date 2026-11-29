@@ -1,0 +1,24 @@
+{
+  "id": "orkestri.uptime",
+  "name": "Uptime",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "description": "A card that watches an Uptime Kuma status page from outside (the Kuma you run on your server): each monitor up or down, its 24 h uptime, ping and last beats, read every minute; a monitor that goes down is told, and linked agents read the card. Nothing is installed or run on this computer. Not made or endorsed by Uptime Kuma.",
+  "minAppVersion": "0.1.107",
+  "icon": "icon.png",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "cards": [
+      {
+        "id": "uptime",
+        "kind": "uptime"
+      }
+    ]
+  }
+}
