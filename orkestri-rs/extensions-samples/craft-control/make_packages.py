@@ -62,7 +62,7 @@ for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open
         "description": f"{name}, {what}, open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. "
                        f"Installing it downloads {name} {ver}'s portable build for Windows x64 from its GitHub release (pinned sha256). "
                        f"Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
-        "minAppVersion": "0.1.100", "icon": glyph, "kinds": ["app"],
+        "minAppVersion": "0.1.100", "icon": "icon.png", "kinds": ["app"],
         "permissions": ["process", "localhost", "network", "files"],
         "agents": {"manual": "AGENTS.md"},
         "contributes": {"apps": [{

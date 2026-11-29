@@ -7,7 +7,7 @@
   "authorUrl": "https://github.com/storytold/anicraft",
   "description": "AniCraft, a 2D animation editor (timeline, frames, tweens, a Flash-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads AniCraft 0.3.0's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
   "minAppVersion": "0.1.100",
-  "icon": "sparkles",
+  "icon": "icon.png",
   "kinds": [
     "app"
   ],
