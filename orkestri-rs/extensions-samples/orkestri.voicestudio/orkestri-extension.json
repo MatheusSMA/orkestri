@@ -1,0 +1,71 @@
+{
+  "id": "orkestri.voicestudio",
+  "name": "VoiceStudio",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "debpalash",
+  "authorUrl": "https://github.com/debpalash/VoiceStudio",
+  "description": "VoiceStudio, the open-source local ElevenLabs alternative (AGPL-3.0): text to speech, voice cloning and transcription on this computer, as its own window inside a card. Installing it downloads VoiceStudio 0.5.9-beta.11 for Windows (150 MB, GitHub release, pinned sha256) and 7-Zip's 7zr.exe to unpack it into Orkestri's folder. Its first start downloads a Python runtime and voice models (5 to 12 GB). Linked agents use its local API. Not made or endorsed by VoiceStudio's authors.",
+  "minAppVersion": "0.1.105",
+  "icon": "icon.png",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [
+    "process",
+    "localhost",
+    "network",
+    "files"
+  ],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "voicestudio",
+        "name": "VoiceStudio",
+        "icon": "mic",
+        "window": true,
+        "download": [
+          {
+            "url": "https://github.com/debpalash/VoiceStudio/releases/download/v0.5.9-beta.11/VoiceStudio-0.5.9-beta.11-win-x64.exe",
+            "sha256": "67e24e4213975b6ba0d336a1ff836fa1fcce314aded1b8e3064de6aba42b50c7",
+            "size": 156818124,
+            "version": "0.5.9-beta.11"
+          },
+          {
+            "url": "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe",
+            "sha256": "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc",
+            "size": 600064,
+            "version": "26.06"
+          }
+        ],
+        "setup": [
+          {
+            "command": "${appPath}\\7zr.exe",
+            "args": [
+              "x",
+              "-t7z",
+              "-y",
+              "-bd",
+              "-o${appPath}\\voicestudio",
+              "${appPath}\\VoiceStudio-0.5.9-beta.11-win-x64.exe"
+            ]
+          }
+        ],
+        "command": "${appPath}/voicestudio/VoiceStudio.exe",
+        "args": [
+          "--user-data-dir=${dataPath}\\app"
+        ],
+        "env": {
+          "OMNIVOICE_DATA_DIR": "${dataPath}\\data",
+          "OMNIVOICE_CACHE_DIR": "${dataPath}\\models",
+          "OMNIVOICE_MCP_OUTPUT_MODE": "files",
+          "OMNIVOICE_MCP_BASE_PATH": "${folder}",
+          "VOICESTUDIO_DISABLE_UPDATER": "1"
+        }
+      }
+    ]
+  }
+}

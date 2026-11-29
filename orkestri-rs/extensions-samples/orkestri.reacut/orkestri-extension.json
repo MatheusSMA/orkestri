@@ -1,0 +1,77 @@
+{
+  "id": "orkestri.reacut",
+  "name": "ReaCut",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "Xiangyu-CAS",
+  "authorUrl": "https://github.com/Xiangyu-CAS/ReaCut",
+  "description": "ReaCut, the open-source AI video editor (a CapCut alternative, MIT), as its own window inside a card. Installing it downloads ReaCut 0.9.1's Windows installer (140 MB, from its GitHub release, pinned sha256) and 7-Zip's standalone 7zr.exe, which unpacks it into Orkestri's own folder: nothing is installed on the computer. Linked agents edit through ReaCut's own MCP server. Not made or endorsed by ReaCut's authors.",
+  "minAppVersion": "0.1.105",
+  "icon": "icon.png",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [
+    "process",
+    "network",
+    "files"
+  ],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "reacut",
+        "name": "ReaCut",
+        "icon": "clapperboard",
+        "window": true,
+        "download": [
+          {
+            "url": "https://github.com/Xiangyu-CAS/ReaCut/releases/download/v0.9.1/ReaCut-0.9.1-x64-Setup.exe",
+            "sha256": "3ccda03a8445dc51a26892e835d42f746bcde7dda37f54998b61787e71d74a9b",
+            "size": 146912994,
+            "version": "0.9.1"
+          },
+          {
+            "url": "https://github.com/ip7z/7zip/releases/download/26.06/7zr.exe",
+            "sha256": "e80db2dad715a6c5adabe292d31ed54e11f4e9b99ca349827b50573b175891bc",
+            "size": 600064,
+            "version": "26.06"
+          }
+        ],
+        "setup": [
+          {
+            "command": "${appPath}\\7zr.exe",
+            "args": [
+              "x",
+              "-t7z",
+              "-y",
+              "-bd",
+              "-o${appPath}\\reacut",
+              "${appPath}\\ReaCut-0.9.1-x64-Setup.exe"
+            ]
+          }
+        ],
+        "command": "${appPath}/reacut/ReaCut.exe",
+        "installed": [
+          "{LocalAppData}\\Programs"
+        ],
+        "args": [
+          "${file}"
+        ],
+        "env": {
+          "REACUT_USER_DATA": "${instancePath}"
+        },
+        "controller": {
+          "command": "cmd.exe",
+          "args": [
+            "/d",
+            "/c",
+            "echo %ORKESTRI_APP%\\reacut\\ReaCut.exe& rem"
+          ]
+        }
+      }
+    ]
+  }
+}
