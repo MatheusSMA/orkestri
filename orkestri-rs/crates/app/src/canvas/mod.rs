@@ -1334,6 +1334,11 @@ impl Canvas {
 
     /// A card kind that asks something first opens its form; any other is made at once.
     fn ask(&mut self, app: &mut App, scene: &Scene, kind: &str, at: Option<(f64, f64)>, frame: Option<Frame>) {
+        // Own (owner request 2026-11-29, BUGS #401): Design is FigCraft in its card.
+        if kind == "design" {
+            crate::extensions::open_design(app, at);
+            return;
+        }
         if cards_has_form(kind) {
             self.form = Some((kind.to_owned(), at, frame));
         } else {

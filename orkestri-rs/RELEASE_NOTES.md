@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.106 (2026-11-29)
+
+### New
+
+- Design is FigCraft: the Design tool opens FigCraft in a card (interface design and prototyping, opens .fig, Penpot and Sketch files); the first time Orkestri fetches it on its own, and it no longer shows in the store.
+
 ## 0.1.105 (2026-11-29)
 
 ### New

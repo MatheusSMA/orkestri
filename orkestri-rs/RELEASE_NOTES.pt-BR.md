@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.106 (2026-11-29)
+
+### New
+
+- O Design agora é o FigCraft: a ferramenta Design abre o FigCraft num card (design de interface e protótipos, abre arquivos .fig, Penpot e Sketch); na primeira vez o Orkestri baixa sozinho, e ele não aparece mais na Loja.
+
 ## 0.1.105 (2026-11-29)
 
 ### New

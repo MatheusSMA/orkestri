@@ -48,6 +48,9 @@ pub struct Extensions {
     /// that waits for the port.
     starting: Vec<(String, String, Option<(f64, f64)>, Receiver<Result<ork_ext::Running, String>>)>,
     asking: Option<(ork_ext::Staged, bool)>,
+    /// Own (owner request 2026-11-29, BUGS #401): Design is FigCraft: fetched from the registry the first time Design is
+    /// asked for (where to put its card), installed without asking, then opened.
+    design: Option<(Option<(f64, f64)>, Receiver<Result<ork_ext::Staged, String>>)>,
     message: Option<(bool, String)>,
     /// Own (item 59): the apps that are a program's window, by card (BUGS #67: one program per card).
     pub(crate) windows: HashMap<String, AppWindow>,
@@ -626,6 +629,21 @@ pub fn frame(app: &mut App, ui: &mut egui::Ui) {
         Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => app.extensions.loading = None,
         _ => {}
     }
+    // Own (BUGS #401): FigCraft for Design, fetched: installed, then its card.
+    match app.extensions.design.as_ref().map(|(_, r)| r.try_recv()) {
+        Some(Ok(got)) => {
+            let at = app.extensions.design.take().and_then(|(at, _)| at);
+            match got {
+                Ok(staged) => {
+                    commit(app, staged);
+                    open_design(app, at);
+                }
+                Err(e) => app.extensions.message = Some((true, format!("Design (FigCraft): {e}"))),
+            }
+        }
+        Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => app.extensions.design = None,
+        _ => {}
+    }
     match app.extensions.installing.as_ref().map(|(_, r)| r.try_recv()) {
         Some(Ok(got)) => {
             app.extensions.installing = None;
@@ -1158,6 +1176,38 @@ pub(crate) fn usable(app: &App, terminals: bool) -> Vec<(String, String, &'stati
     out
 }
 
+/// Own (owner request 2026-11-29, BUGS #401): "o Design vira o FigCraft, tiramos a extensão e ele vira o Design mesmo".
+/// Design opens FigCraft in a card; the first time, its package comes from the registry on a thread (signed, pinned
+/// like any) and is installed without the store's questions: it is Orkestri's own Design, not an extension the person
+/// picks (the store does not list it).
+pub(crate) const DESIGN: &str = "orkestri.figcraft";
+pub(crate) fn open_design(app: &mut App, at: Option<(f64, f64)>) {
+    if let Some(spec) = enabled_spec(app, &format!("{DESIGN}/figcraft")) {
+        open_app(app, DESIGN, &spec, at);
+        return;
+    }
+    if app.extensions.manifest(DESIGN).is_some() {
+        set_enabled(app, DESIGN, true);
+        if let Some(spec) = enabled_spec(app, &format!("{DESIGN}/figcraft")) {
+            open_app(app, DESIGN, &spec, at);
+        }
+        return;
+    }
+    if app.extensions.design.is_some() {
+        return;
+    }
+    app.extensions.message = Some((false, pick(app, "Preparando o Design (FigCraft)…", "Preparing Design (FigCraft)…").into()));
+    let root = root();
+    app.extensions.design = Some((at, on_thread(move || {
+        let index = ork_ext::load_index(ork_ext::REGISTRY_INDEX)?;
+        let entry = index["extensions"].as_array().into_iter().flatten().find(|e| e["id"] == DESIGN).cloned().ok_or("FigCraft is not in the registry")?;
+        let (file, _) = ork_ext::download(&root, &index, ork_ext::REGISTRY_INDEX, &entry)?;
+        let staged = ork_ext::stage(&root, &file, version())?;
+        ork_ext::matches_entry(&staged.manifest, &entry)?;
+        Ok(staged)
+    })));
+}
+
 /// Opens app `key` from the canvas menu, its card centred at `at`.
 pub(crate) fn open_at(app: &mut App, key: &str, at: (f64, f64)) {
     if let Some(spec) = enabled_spec(app, key) {
@@ -1420,7 +1470,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     }
     let tabs = stores.translate(Vec2::new(0.0, 28.0 + 6.0));
     let themes = app.extensions.themes;
-    let mine = app.extensions.list.iter().filter(|(_, m)| m.as_ref().is_ok_and(is_theme) == themes).count();
+    let mine = app.extensions.list.iter().filter(|(id, m)| m.as_ref().is_ok_and(is_theme) == themes && id != DESIGN).count();
     let count = tx.call("store.installed", &[&mine.to_string()]);
     if let Some(tab) = crate::ui::tabs(app, ui, Id::unique("ork-store-tabs"), tabs, &[count.as_str(), tx.get("store.available")], app.extensions.available as usize) {
         app.extensions.available = tab == 1;
@@ -1555,7 +1605,7 @@ fn installed(app: &mut App, ui: &mut egui::Ui, x: f32, w: f32, y: &mut f32) -> b
     let t = app.theme;
     let themes = app.extensions.themes;
     let mut shown = if themes { theme_center(app, ui, x, w, y) } else { essentials(app, ui, x, w, y) };
-    let mine: Vec<_> = app.extensions.list.iter().filter(|(_, m)| m.as_ref().is_ok_and(is_theme) == themes).cloned().collect();
+    let mine: Vec<_> = app.extensions.list.iter().filter(|(id, m)| m.as_ref().is_ok_and(is_theme) == themes && id != DESIGN).cloned().collect();
     if mine.is_empty() && app.extensions.filter.trim().is_empty() {
         let none = if themes { pick(app, "Nenhum tema instalado. Veja os disponíveis.", "No theme installed. See the available ones.") } else { pick(app, "Nenhuma extensão instalada. Veja as disponíveis.", "No extension installed. See the available ones.") };
         *y += crate::ui::lines(ui, x + 8.0, *y + 4.0, w - 16.0, 18.2, none, crate::ui::type_::BODY.0, t.fg_muted) + 12.0;
@@ -1644,7 +1694,8 @@ fn available(app: &mut App, ui: &mut egui::Ui, x: f32, w: f32, y: &mut f32) -> b
             shown = false;
             let busy = app.extensions.installing.as_ref().map(|(id, _)| id.clone());
             for entry in index["extensions"].as_array().cloned().unwrap_or_default() {
-                if !matches(&app.extensions.filter, &entry) || is_theme(&entry) != app.extensions.themes {
+                // Own (BUGS #401): FigCraft is Orkestri's Design, not an extension to pick.
+                if !matches(&app.extensions.filter, &entry) || is_theme(&entry) != app.extensions.themes || entry["id"] == DESIGN {
                     continue;
                 }
                 shown = true;
