@@ -6,6 +6,23 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.110 (2026-11-29)
+
+### New
+
+- Calendário: a caixa de novo evento mostra os calendários como tags para escolher, e um evento aberto troca de calendário pela tag.
+
+### Fixes
+
+- A caixa de novo evento do calendário fecha quando você clica fora dela.
+- Um agente com responsabilidade (Claude Code) começa na pasta do projeto, não em `.orkestri/roles/...`; as instruções da responsabilidade continuam chegando nele.
+- O Claude Code num terminal do WSL volta para a conversa quando o Orkestri abre de novo.
+- Um terminal que roda no WSL não oferece mais os shells do Windows: ele diz que usa o shell padrão da distro.
+
+### Extensions
+
+- orkestri.lucid-volcano: Lucid Volcano com as cores atualizadas pelo autor (os dois temas azul-marinho, seleção rosa).
+
 ## 0.1.109 (2026-11-29)
 
 ### New

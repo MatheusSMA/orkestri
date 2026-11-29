@@ -328,6 +328,26 @@ fn terminal_process_stop_asks_the_core_for_that_terminal_pid_and_start_time_and_
 
 // main.cjs: Descarregar and Recarregar. The mark is stored first, then the checked stop, reported as terminal.onStopped.
 
+// Own (a friend's report 2026-11-29): Claude Code of a role starts in the project, the role's CLAUDE.md appended to its
+// system prompt; another command still starts in the role's folder.
+#[test]
+fn claude_of_a_role_starts_in_the_project_with_the_role_prompt() {
+    let project = std::env::temp_dir().join("ork-role-project");
+    let role = project.join(".orkestri").join("roles").join("r1");
+    std::fs::create_dir_all(&role).unwrap();
+    let d = seeded(vec![(PRESET, json!({ "command": "claude" })), (SHELL, json!({ "command": "codex" }))]);
+    let app = run(&d, "ready", silent());
+    *app.run.role.lock().unwrap() = Some(role.to_string_lossy().into_owned());
+    app.service.start_stored();
+    let claude = app.pty(PRESET).unwrap();
+    assert_eq!(claude.spec.cwd, project.to_string_lossy());
+    assert_eq!(claude.written(), [format!("claude --append-system-prompt-file \"{}\"\r", role.join("CLAUDE.md").display())]);
+    let codex = app.pty(SHELL).unwrap();
+    assert_eq!(codex.spec.cwd, role.to_string_lossy());
+    assert_eq!(codex.written(), ["codex\r"]);
+    app.service.quit();
+}
+
 // Own (BUGS #138): a workspace of a WSL distribution runs its terminals there: `wsl.exe` in the distro, in the card's
 // folder as Linux names it, the orkestri command's variables carried by WSLENV, the place told to the core, and the
 // card's agent typed into the distro's shell. Without a folder it starts in the distro's home. A card set to Local runs

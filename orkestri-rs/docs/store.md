@@ -1626,7 +1626,7 @@ broad file access), which is the only way to deny a native program the network.
 - `crates/app/src/native_window.rs` (a window app's window over its card), `crates/app/src/cards/app_window.rs` (its
   card), `crates/app/src/app_bridge.rs` (Orkestri's side of the bridge, `orkestri code` and the zoom); `tools/native.py` (info, composed screenshot, posted typing, keys and clicks for test runs off screen).
 - `extensions-samples/`: `orkestri.sepia` (theme), `orkestri.files` (python `http.server` in a card),
-  `orkestri.vscodium` (VSCodium as a window app), `orkestri.lucid-volcano` (two themes, Lava and Magma, from Marcos
+  `orkestri.vscodium` (VSCodium as a window app), `orkestri.lucid-volcano` (two navy themes, Lava and Magma, from Marcos
   Gabriel's Lucid Volcano for VS Code: its palette only, the original states no licence), `orkestri.duck-mode` (two
   themes, Duck in the Dream and Duck in the Lake, from MEvesalTR's Duck Mode! for VS Code, MIT), `orkestri.neon-sunset`
   (a dark theme in the GTA VI sunset palette with an 8 s animated canvas backdrop, `media/sunset.mp4`, rendered by

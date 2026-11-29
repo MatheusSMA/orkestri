@@ -112,6 +112,20 @@ pub fn install_skills(distro: &str, skills: &[(&str, String)]) {
     DONE.lock().unwrap().push(distro.to_owned());
 }
 
+/// Own (a friend's report 2026-11-29: Claude Code in WSL never came back after a restart): the conversation of the
+/// Claude Code that runs in `distro` for terminal `terminal_id`. Its `~/.claude/sessions/<pid>.json` names a Linux pid,
+/// which Windows' process table does not have: the process whose environment holds the terminal's id is the one (WSLENV
+/// hands ORKESTRI_TERMINAL_ID in), and only a conversation with its transcript is answered.
+pub fn claude_session(distro: &str, user: Option<&str>, terminal_id: &str) -> Option<String> {
+    const SCRIPT: &str = r#"for f in "$HOME"/.claude/sessions/*.json; do p=${f##*/}; p=${p%.json}; tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep -qx "ORKESTRI_TERMINAL_ID=$1" || continue; id=$(sed -n 's/.*"sessionId" *: *"\([^"]*\)".*/\1/p' "$f"); [ -n "$id" ] && ls "$HOME"/.claude/projects/*/"$id.jsonl" >/dev/null 2>&1 && echo "$id" && exit 0; done"#;
+    let mut args = vec!["-d", distro];
+    if let Some(user) = user { args.extend(["-u", user]); }
+    args.extend(["--exec", "sh", "-c", SCRIPT, "sh", terminal_id]);
+    let out = Command::new("wsl.exe").args(args).no_window().output().ok()?;
+    let id = String::from_utf8_lossy(&out.stdout).trim().to_owned();
+    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')).then_some(id)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

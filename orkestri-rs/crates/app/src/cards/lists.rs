@@ -759,6 +759,21 @@ static FETCHED: std::sync::Mutex<Vec<(String, Vec<Value>)>> = std::sync::Mutex::
 /// Own (BUGS #242): a sign-in with Google that came back: (the card, its refresh token or why not).
 static SIGNED: std::sync::Mutex<Vec<(String, Result<String, String>)>> = std::sync::Mutex::new(Vec::new());
 
+/// Own (owner request 2026-11-29: "calendário tem tags mas não dá pra dar tags em nada"): a calendar as a chip, its
+/// colour's dot and its name, filled when `on`; true when clicked.
+fn cal_chip(app: &App, ui: &mut Ui, cal: &Value, on: bool, z: f32) -> bool {
+    let t = app.theme;
+    let name = cal["name"].as_str().unwrap_or_default();
+    let font = sans(11.0 * z, 500.0);
+    let (r, hit) = ui.allocate_exact_size(Vec2::new(draw::width(ui, name, font) + 26.0 * z, 20.0 * z), Sense::click());
+    let color = cal["color"].as_str().and_then(draw::css_color).unwrap_or(t.accent);
+    let fill = if on { color.gamma_multiply(0.3) } else { Color32::TRANSPARENT };
+    draw::rounded(ui, r, 10.0 * z, fill, Stroke::new(z, if on || hit.hovered() { color } else { t.border }));
+    ui.painter().circle_filled(Pos2::new(r.left() + 10.0 * z, r.center().y), 4.0 * z, color);
+    draw::text(ui, r.left() + 18.0 * z, r.top() + 3.0 * z, 14.0 * z, name, font, t.fg, Align2::LEFT_TOP, None);
+    hit.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
+}
+
 /// Own (owner request 2026-11-25, BUGS #266): a box of `size` opened at `at` (what was clicked: its top left under it,
 /// or its right edge for a button at the right), kept inside `bounds`.
 fn near(at: Pos2, size: Vec2, bounds: Rect) -> Rect {
@@ -1133,6 +1148,7 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
     let keep_anchor = |ui: &Ui, at: Pos2| ui.data_mut(|d| d.insert_temp(anchor_id, (at - body.min) / z));
     // The day a new event goes to: today with + Novo, or a day (and hour) double-clicked.
     let adding = Id::NULL.with(("cal-adding", &node));
+    let just_opened = new_hit.clicked() || asked.add.is_some();
     if new_hit.clicked() {
         keep_anchor(ui, Pos2::new(new_r.left(), new_r.bottom() + 6.0 * z));
         ui.data_mut(|d| d.insert_temp(adding, format!("{ty:04}-{tm:02}-{td:02}")));
@@ -1158,8 +1174,11 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
         }
     }
     ui.data_mut(|d| d.insert_temp(state_id, (view, focus, by_card)));
-    // The calendar a new event goes in: the first one shown.
-    let new_cal = cals.iter().find(|c| c["hidden"] != true && c["id"] != "google").cloned();
+    // The calendar a new event goes in: the one picked in its box, else the first one shown.
+    let own_cals: Vec<Value> = cals.iter().filter(|c| c["id"] != "google").cloned().collect();
+    let picked_cal = Id::NULL.with(("cal-add-cal", &node));
+    let new_cal = ui.data(|d| d.get_temp::<String>(picked_cal)).and_then(|id| own_cals.iter().find(|c| c["id"] == id.as_str()).cloned())
+        .or_else(|| own_cals.iter().find(|c| c["hidden"] != true).cloned());
     if let Some(eid) = ui.data_mut(|d| d.remove_temp::<String>(pick_id)) {
         events.retain(|e| e["id"] != eid.as_str());
         changed = true;
@@ -1187,7 +1206,7 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
             let inner = Rect::from_min_max(boxr.min + Vec2::new(14.0, 12.0) * z, boxr.max - Vec2::new(14.0, 10.0) * z);
             let mut child = ui.new_child(egui::UiBuilder::new().max_rect(inner));
             child.set_clip_rect(inner.intersect(ui.clip_rect()));
-            let (mut delete, mut join) = (None, None);
+            let (mut delete, mut join, mut retag) = (None, None, None);
             egui::ScrollArea::vertical().id_salt(("cal-open-scroll", &node)).auto_shrink([false, false]).show(&mut child, |ui| {
                 ui.spacing_mut().item_spacing = Vec2::new(0.0, 4.0 * z);
                 let text = |ui: &mut Ui, s: &str, size: f32, weight: f32, ink: Color32| {
@@ -1218,6 +1237,17 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
                         let plain: String = notes.replace("<br>", "\n").split('<').map(|p| p.split_once('>').map_or(p, |(_, r)| r)).collect();
                         text(ui, plain.trim(), 11.5, 400.0, t.fg);
                     }
+                    // The card's own event goes in another calendar by its chip.
+                    if e["google"] != true {
+                        ui.horizontal_wrapped(|ui| {
+                            ui.spacing_mut().item_spacing = Vec2::splat(4.0 * z);
+                            for cal in own_cals.iter() {
+                                if cal_chip(app, ui, cal, e["calendar"] == cal["id"], z) {
+                                    retag = Some((e["id"].clone(), cal.clone()));
+                                }
+                            }
+                        });
+                    }
                     ui.horizontal(|ui| {
                         if let Some(meet) = e["meet"].as_str() {
                             if ui.link(egui::RichText::new(pick(app, "Entrar na reunião", "Join meeting")).size(11.5 * zs).color(t.accent)).clicked() {
@@ -1235,6 +1265,12 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
                     });
                 }
             });
+            if let Some((eid, cal)) = retag
+                && let Some(e) = events.iter_mut().find(|e| e["id"] == eid) {
+                    e["calendar"] = cal["id"].clone();
+                    e["color"] = cal["color"].clone();
+                    changed = true;
+                }
             if let Some(eid) = delete {
                 events.retain(|e| e["id"] != eid.as_str());
                 changed = true;
@@ -1252,7 +1288,7 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
     }
     // The new event's field over the grid: "HH:MM title" or a title; Enter adds it, Escape leaves.
     if let Some(date) = ui.data(|d| d.get_temp::<String>(adding)) {
-        let boxr = near(anchor(ui), Vec2::new(320.0 * z, 74.0 * z), body.shrink(6.0 * z));
+        let boxr = near(anchor(ui), Vec2::new(320.0 * z, 104.0 * z), body.shrink(6.0 * z));
         draw::rounded(ui, boxr, 10.0 * z, t.bg, Stroke::new(z, t.accent));
         draw::text(ui, boxr.left() + 14.0 * z, boxr.top() + 10.0 * z, 16.0 * z, &format!("{} {date}", pick(app, "Novo evento em", "New event on")), sans(11.0 * z, 600.0), t.fg_muted, Align2::LEFT_TOP, None);
         let text = Rect::from_min_size(Pos2::new(boxr.left() + 14.0 * z, boxr.top() + 36.0 * z), Vec2::new(boxr.width() - 28.0 * z, 22.0 * z));
@@ -1273,7 +1309,21 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
             changed = true;
             ui.data_mut(|d| d.remove::<String>(adding));
         }
-        if ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+        // Its calendar (tag), by chip.
+        let row = Rect::from_min_size(Pos2::new(boxr.left() + 14.0 * z, boxr.top() + 68.0 * z), Vec2::new(boxr.width() - 28.0 * z, 24.0 * z));
+        let mut chips = ui.new_child(egui::UiBuilder::new().max_rect(row).layout(egui::Layout::left_to_right(egui::Align::Center)));
+        chips.set_clip_rect(row.intersect(ui.clip_rect()));
+        chips.spacing_mut().item_spacing = Vec2::splat(4.0 * z);
+        for cal in &own_cals {
+            if cal_chip(app, &mut chips, cal, new_cal.as_ref().is_some_and(|c| c["id"] == cal["id"]), z) {
+                let id = cal["id"].as_str().unwrap_or_default().to_owned();
+                ui.data_mut(|d| d.insert_temp(picked_cal, id));
+                ui.memory_mut(|mm| mm.request_focus(fid));
+            }
+        }
+        // Escape or a click outside leaves it (owner request 2026-11-29).
+        let outside = !just_opened && ui.input(|i| i.pointer.any_pressed() && i.pointer.latest_pos().is_some_and(|p| !boxr.contains(p)));
+        if ui.input(|i| i.key_pressed(egui::Key::Escape)) || outside {
             ui.data_mut(|d| d.remove::<String>(adding));
         }
     }

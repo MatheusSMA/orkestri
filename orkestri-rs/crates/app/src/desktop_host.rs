@@ -517,9 +517,18 @@ impl Host for Wiring {
         self.stored(move |i| i.ws.set_terminal_resume_unresolved(&w, &t, unresolved))
     }
     fn agent_session(&self, workspace_id: &str, terminal_id: &str, program: &str, pids: &[u32]) -> Option<String> {
-        let cwd = || {
-            let w = <Self as Host>::workspace(self, workspace_id).ok()?;
+        let site = || {
+            let w = <Self as Host>::workspace(self, workspace_id).ok()?["workspace"].clone();
             let t = w["nodes"].as_array()?.iter().map(|n| &n["content"]["terminal"]["_0"]).find(|t| t["id"] == terminal_id)?.clone();
+            Some((w, t))
+        };
+        // Own (a friend's report 2026-11-29): Claude Code in a WSL terminal keeps its sessions in the distro's home.
+        if program == "claude" && <Self as Host>::preferences(self)["wslEnabled"] != false
+            && let Some((distro, user)) = site().and_then(|(w, t)| ork_pty::wsl::place(&w, &t)) {
+            return ork_pty::wsl::claude_session(&distro, user.as_deref(), terminal_id).map(|id| format!("claude --resume {id}"));
+        }
+        let cwd = || {
+            let (_, t) = site()?;
             t["workingDirectory"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).or_else(|| self.cwd_of(workspace_id, &t))
         };
         agent_session(&self.layout.home, program, pids, cwd)
@@ -527,6 +536,10 @@ impl Host for Wiring {
     fn cwd_of(&self, workspace_id: &str, terminal: &Value) -> Option<String> {
         let (w, t) = (workspace_id.to_owned(), terminal.clone());
         self.store(move |i| i.cwd_of(&w, &t)).flatten().map(|p| p.to_string_lossy().into_owned())
+    }
+    fn role_dir(&self, workspace_id: &str, terminal: &Value) -> Option<String> {
+        let (w, t) = (workspace_id.to_owned(), terminal.clone());
+        self.store(move |i| i.role_cwd_of(&w, &t)).flatten().map(|p| p.to_string_lossy().into_owned())
     }
     fn emit(&self, event: &str, payload: Value) {
         self.send_event(event, payload);

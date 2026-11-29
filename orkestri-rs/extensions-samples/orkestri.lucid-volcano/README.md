@@ -1,17 +1,18 @@
 # Lucid Volcano
 
-Two dark themes for Orkestri with a pink-red accent, from the colours of **Lucid Volcano**, the VS Code theme by
+Two dark navy themes for Orkestri with a pink-red accent, from the colours of **Lucid Volcano**, the VS Code theme by
 Marcos Gabriel:
 
-- original: https://marketplace.visualstudio.com/items?itemName=MarcosGabriel.lucid-volcano
 - its source: https://github.com/Resmung0/Lucid-Volcano
+- original listing: https://marketplace.visualstudio.com/items?itemName=MarcosGabriel.lucid-volcano
 
 | Theme | Looks like |
 | --- | --- |
-| Lava | greys (`#1f1f1f` around, `#292929` canvas) with the pink-red `#f20d63` |
-| Magma | navy (`#181b28` around, `#1e2031` canvas) with the pink-red `#f20d63` |
+| Lava | the darker navy `#181b28` canvas under a `#1e2031` frame, with the pink-red `#f20d63` |
+| Magma | the lighter navy `#1e2031` canvas under a `#181b28` frame, with the pink-red `#f20d63` |
 
-Both keep the original's popup black, greys and purple (`#252234`, `#474c60`, `#891fff`, on the ropes between cards).
+Both keep the original's popup black, purple (`#252234`, `#474c60`, `#891fff` on the ropes between cards) and, since
+its 2026 update, the pink selection (`#8d184b`) of the active item in the sidebar.
 The terminals' own colours are not part of an Orkestri theme: Settings › Terminal › Aparência chooses them.
 
 Licence: the original states no licence. This package holds none of its files (no theme file, image or logo; the icon

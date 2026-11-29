@@ -118,6 +118,8 @@ pub struct Run {
     pub answer: Mutex<Value>,
     /// The terminal cards as they were stored each time a merge was asked.
     pub during_merge: Mutex<Vec<Vec<Value>>>,
+    /// The folder of every terminal's role (the real host's cwd_of answers it too).
+    pub role: Mutex<Option<String>>,
     /// The frames sent to the core.
     pub sent: Mutex<Vec<(String, Value)>>,
 }
@@ -126,7 +128,7 @@ impl Run {
     pub fn open(disk: &Arc<Mutex<Disk>>, core_state: &str) -> Arc<Run> {
         let ws = open(&disk.lock().unwrap().root);
         Arc::new(Run { disk: disk.clone(), ws: Mutex::new(Stores(ws)), core_state: Mutex::new(core_state.into()), merges: Mutex::default(), asked: Mutex::default(), events: Mutex::default(),
-            policy: Mutex::new(core_resume::policy()), failing: Mutex::default(), answer: Mutex::new(Value::Null), during_merge: Mutex::default(), sent: Mutex::default() })
+            policy: Mutex::new(core_resume::policy()), failing: Mutex::default(), answer: Mutex::new(Value::Null), during_merge: Mutex::default(), role: Mutex::default(), sent: Mutex::default() })
     }
     /// Own (BUGS #138): the workspace runs in a WSL distribution (`wslConfig`).
     pub fn set_wsl(&self, config: Value) {
@@ -180,7 +182,8 @@ impl Host for Run {
     fn set_terminal_running_resume_command(&self, ws: &str, id: &str, running: Option<&str>) -> Result<(), Error> { self.ws.lock().unwrap().set_terminal_running_resume_command(ws, id, running).map_err(error) }
     fn set_terminal_resume_command(&self, ws: &str, id: &str, command: Option<&str>) -> Result<bool, Error> { self.ws.lock().unwrap().set_terminal_resume_command(ws, id, command).map_err(error) }
     fn set_terminal_resume_unresolved(&self, ws: &str, id: &str, unresolved: bool) -> Result<bool, Error> { self.ws.lock().unwrap().set_terminal_resume_unresolved(ws, id, unresolved).map_err(error) }
-    fn cwd_of(&self, _ws: &str, _terminal: &Value) -> Option<String> { None }
+    fn cwd_of(&self, _ws: &str, _terminal: &Value) -> Option<String> { self.role.lock().unwrap().clone() }
+    fn role_dir(&self, _ws: &str, _terminal: &Value) -> Option<String> { self.role.lock().unwrap().clone() }
     fn emit(&self, event: &str, payload: Value) { self.events.lock().unwrap().push((event.into(), payload)); }
     fn log(&self, _line: &str) {}
 }

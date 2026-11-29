@@ -44,6 +44,8 @@ pub trait Host: Send + Sync {
     fn set_terminal_resume_unresolved(&self, workspace_id: &str, terminal_id: &str, unresolved: bool) -> Result<bool, Error>;
     /// The folder a terminal starts in when it is not its own working folder (a floor, a role), or None.
     fn cwd_of(&self, workspace_id: &str, terminal: &Value) -> Option<String>;
+    /// The folder of the terminal's role (`<project>/.orkestri/roles/<id>`, its CLAUDE.md and AGENTS.md), or None.
+    fn role_dir(&self, _workspace_id: &str, _terminal: &Value) -> Option<String> { None }
     fn emit(&self, event: &str, payload: Value);
     fn log(&self, line: &str);
     /// Own (BUGS #138): before a terminal starts in WSL distro `distro`, its `orkestri` command is put there
@@ -204,7 +206,13 @@ impl TerminalService {
         // the settings.
         let wsl = self.host.workspace(workspace_id).ok().and_then(|w| crate::wsl::place(&w["workspace"], terminal))
             .filter(|_| preferences.get("wslEnabled") != Some(&Value::Bool(false)));
+        // Own (a friend's report 2026-11-29: the agent of a role opened in `.orkestri/roles/<id>`, not in the project):
+        // Claude Code starts in the project and is given the role's CLAUDE.md as `--append-system-prompt-file`; other
+        // agents still start in the role's folder, where their AGENTS.md is read.
+        let role = self.host.role_dir(workspace_id, terminal)
+            .filter(|_| decided.command.as_deref().is_some_and(|c| c.split_whitespace().next() == Some("claude")));
         let cwd = self.host.cwd_of(workspace_id, terminal)
+            .map(|dir| match &role { Some(r) if *r == dir => Path::new(r).ancestors().nth(3).map_or(dir.clone(), |p| p.to_string_lossy().into_owned()), _ => dir })
             .or_else(|| text(terminal.get("workingDirectory")).filter(|dir| wsl.is_some() || Path::new(dir).is_dir()));
         let address = self.host.core_address();
         if address.is_none() { self.host.log(&format!("terminal {id} starts without the core: its command line will not reach it")); }
@@ -248,7 +256,10 @@ impl TerminalService {
         // `place` is what makes the core measure this terminal: only a local one is sampled.
         self.to_core("terminalProcess", json!({ "terminalId": id, "pid": pid, "place": place }));
         // The command is typed into the shell, as a person would.
-        if let Some(command) = decided.command { self.manager.write(id, &format!("{command}\r"))?; }
+        let prompt = role.map(|r| Path::new(&r).join("CLAUDE.md").to_string_lossy().into_owned())
+            .map(|f| wsl.as_ref().map_or_else(|| f.clone(), |(distro, _)| crate::wsl::linux_dir(&f, distro).replace('\\', "/")));
+        let command = decided.command.map(|c| prompt.map_or_else(|| c.clone(), |p| format!("{c} --append-system-prompt-file \"{p}\"")));
+        if let Some(command) = command { self.manager.write(id, &format!("{command}\r"))?; }
         Ok(pid)
     }
 

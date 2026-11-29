@@ -20,6 +20,23 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.110 (2026-11-29)
+
+### New
+
+- Calendar: the new-event box has the calendars as tags to choose from, and an opened event can move to another calendar by its tag.
+
+### Fixes
+
+- The new-event box of the calendar closes when you click outside it.
+- An agent with a role (Claude Code) starts in the project's folder, not in `.orkestri/roles/...`; the role's instructions still reach it.
+- Claude Code in a WSL terminal comes back to its conversation when Orkestri opens again.
+- A terminal that runs in WSL no longer offers the Windows shells: it says it uses the distro's default shell.
+
+### Extensions
+
+- orkestri.lucid-volcano: Lucid Volcano with the author's updated colours (both themes navy, pink selection).
+
 ## 0.1.109 (2026-11-29)
 
 ### New

@@ -12,7 +12,7 @@ struct L {
     title: &'static str, new_title: &'static str, create: &'static str, quick_start: &'static str, tabs: [&'static str; 3],
     name: &'static str, name_hint: &'static str, command: &'static str, command_hint: &'static str, presets_hint: &'static str,
     codex_daemon: &'static str, runs_in: &'static str, runs_in_workspace: &'static str, local: &'static str,
-    folder: &'static str, folder_hint: &'static str, browse: &'static str, shell: &'static str, shell_workspace: &'static str, shell_next: &'static str,
+    folder: &'static str, folder_hint: &'static str, browse: &'static str, shell: &'static str, shell_workspace: &'static str, shell_next: &'static str, shell_wsl: &'static str,
     monitor: &'static str, monitor_hint: &'static str, maestro: &'static str, maestro_hint: &'static str, maestro_about: &'static str, maestro_body: &'static str,
     maestro_can: [(&'static str, &'static str); 4],
     agent_about: &'static str, search_roles: &'static str, all: &'static str, global: &'static str, new_role: &'static str, show_prompt: &'static str,
@@ -31,7 +31,7 @@ const PT: L = L {
     codex_daemon: "Versões recentes do Codex precisam de --no-daemon para se comunicar corretamente com outros agentes no Orkestri.",
     runs_in: "Executa em", runs_in_workspace: "Padrão do Espaço de Trabalho", local: "Local", folder: "Diretório de Trabalho",
     folder_hint: "ex. ~/projeto ou /home/usuario/projeto", browse: "Procurar...", shell: "Shell", shell_workspace: "Padrão do espaço de trabalho",
-    shell_next: "Terá efeito na próxima vez que este terminal iniciar.", monitor: "Monitorar Atividade", monitor_hint: "Detecta a saída do terminal e avisa quando o trabalho termina.",
+    shell_next: "Terá efeito na próxima vez que este terminal iniciar.", shell_wsl: "No WSL o terminal usa o shell padrão da distro (o de login do seu usuário).", monitor: "Monitorar Atividade", monitor_hint: "Detecta a saída do terminal e avisa quando o trabalho termina.",
     maestro: "Maestro", maestro_hint: "Promove este terminal a maestro, capaz de reger o restante do canvas.", maestro_about: "Sobre o Modo Maestro",
     maestro_body: "Promove este terminal a um maestro que pode reger o resto da tela:",
     maestro_can: [("Recrutar agentes", "Crie novos terminais conectados em qualquer andar e atribua responsabilidades a eles."),
@@ -55,7 +55,7 @@ const EN: L = L {
     presets_hint: "Fills the command with one of your preset agents.",
     codex_daemon: "Recent versions of Codex need --no-daemon to communicate correctly with other agents in Orkestri.",
     runs_in: "Runs in", runs_in_workspace: "Workspace Default", local: "Local", folder: "Working Directory", folder_hint: "e.g. ~/project or /home/user/project",
-    browse: "Browse...", shell: "Shell", shell_workspace: "Workspace default", shell_next: "Takes effect the next time this terminal starts.",
+    browse: "Browse...", shell: "Shell", shell_workspace: "Workspace default", shell_next: "Takes effect the next time this terminal starts.", shell_wsl: "In WSL the terminal uses the distro's default shell (your user's login shell).",
     monitor: "Monitor Activity", monitor_hint: "Detects the output of the terminal and tells you when the work ends.", maestro: "Maestro",
     maestro_hint: "Promotes this terminal to maestro, able to conduct the rest of the canvas.", maestro_about: "About Maestro Mode",
     maestro_body: "Promotes this terminal to a maestro that can conduct the rest of the canvas:",
@@ -853,7 +853,13 @@ fn details(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, panel: Rect, mut y
         d.draft.working_directory = browse_picked(&folder, distro.as_deref());
     }
     y += 18.5714 + 29.25 + 16.25;
-    if !creating {
+    // Own (a friend's report 2026-11-29): a terminal in WSL is `wsl.exe` with the distro's own shell; the Windows
+    // shells were offered there and did nothing.
+    if !creating && distro.is_some() {
+        label(u, x, y, l.shell);
+        y += 18.5714;
+        y += hint(u, x, y, l.shell_wsl, 454.0) + 16.25;
+    } else if !creating {
         label(u, x, y + 3.71, l.shell);
         let shell = d.draft.shell_path.clone();
         let mut options: Vec<(String, String)> = vec![(String::new(), l.shell_workspace.to_owned())];
