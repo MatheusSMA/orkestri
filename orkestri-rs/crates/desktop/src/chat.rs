@@ -212,6 +212,7 @@ impl Inner {
                 // Own (owner report 2026-11-28, BUGS #388: "tem msg que some"): a transcript read again from its start
                 // (another session file: compacted, resumed, the agent found again) keeps the chat as it is; what it says
                 // that the chat already holds is not kept twice.
+                Heard::Tokens(_) => {}
                 Heard::Cleared => {
                     replay = true;
                     at.sent.clear();

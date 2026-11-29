@@ -1036,7 +1036,9 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
             watches.retain(|id, _| service.manager().is_running(id));
             let shown: Vec<(String, u32, Value)> = CoreDesktop::workspaces(&*w).iter().flat_map(|row| {
                 let ws = row["workspace"]["id"].as_str().unwrap_or_default().to_owned();
-                let terminals = row["workspace"]["nodes"].as_array().into_iter().flatten().map(|n| &n["content"]["terminal"]["_0"]).filter(|t| t["prefersChatMode"] == true || t["id"].as_str().is_some_and(crate::voice::speaking)); // Own (BUGS #224): a speaker follows it too
+                // Own (BUGS #395): with the token meter on, every agent terminal is read (its chat only when shown).
+                let meter = crate::meter::on();
+                let terminals = row["workspace"]["nodes"].as_array().into_iter().flatten().map(|n| &n["content"]["terminal"]["_0"]).filter(|t| meter || t["prefersChatMode"] == true || t["id"].as_str().is_some_and(crate::voice::speaking)); // Own (BUGS #224): a speaker follows it too
                 terminals.filter_map(|t| Some((ws.clone(), service.manager().pid(t["id"].as_str()?)?, t.clone()))).collect::<Vec<_>>()
             }).collect();
             // A chat switched off forgets its watch: switched on again it reads the conversation as it is then.
@@ -1074,6 +1076,17 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
                     heard.push(transcript::Heard::Cleared);
                 }
                 heard.extend(watch.tail.as_mut().map(Tail::read).unwrap_or_default());
+                // Own (BUGS #395): the tokens go to the meter; a terminal followed only for it gives its chat nothing.
+                for h in &heard {
+                    match h {
+                        transcript::Heard::Cleared => crate::meter::clear(&id),
+                        transcript::Heard::Tokens(tokens) => crate::meter::record(&id, tokens),
+                        _ => {}
+                    }
+                }
+                if !(t["prefersChatMode"] == true || crate::voice::speaking(&id)) {
+                    continue;
+                }
                 // A Claude whose session file names no transcript of its own is read nowhere: it keeps the framed prompt.
                 let native = kind == Agent::Codex || watch.tail.is_some();
                 if !heard.is_empty() || watch.told != Some(native) {

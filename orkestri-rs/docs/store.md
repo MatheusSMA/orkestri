@@ -1645,6 +1645,8 @@ broad file access), which is the only way to deny a native program the network.
 - `extensions-samples/orkestri.figcraft`, `photocraft`, `anicraft`, `filmcraft`, `vectorcraft`, `gridcraft`,
   `wordcraft`, `deckcraft`, `soundcraft`: the ArtCraft apps as window apps agents drive (BUGS #393; written by
   `craft-control/make_packages.py`, controller from `craft-control/`).
+- `extensions-samples/orkestri.token-meter`: unlocks `tokenMeter` (BUGS #395), the pill of tokens, cost and context
+  over each agent terminal (`crates/app/src/meter.rs`); nothing runs.
 
 Try it:
 

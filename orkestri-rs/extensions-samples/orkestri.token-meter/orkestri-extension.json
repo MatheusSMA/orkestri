@@ -1,0 +1,22 @@
+{
+  "id": "orkestri.token-meter",
+  "name": "Medidor de tokens",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "description": "A small pill over each agent terminal with its conversation's tokens, what they cost and how much of the context is in use (a bar that turns amber past 60 % and red past 85 %). Read from the agent's own transcript (Claude Code, Codex); cost by Anthropic's API prices for Claude models, tokens and context only for Codex. Disable it to hide the pills.",
+  "minAppVersion": "0.1.101",
+  "icon": "icon.png",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [],
+  "agents": false,
+  "contributes": {
+    "cards": [
+      {
+        "id": "token-meter",
+        "kind": "tokenMeter"
+      }
+    ]
+  }
+}

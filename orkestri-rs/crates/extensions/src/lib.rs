@@ -38,6 +38,8 @@ pub const CARDS: &[&str] = &[
     "dictation",
     // Own (owner request 2026-11-27, BUGS #370): music players (orkestri.music): Orkestri's own, nothing to run.
     "music",
+    // Own (owner request 2026-11-29, BUGS #395): the token meter over each terminal (orkestri.token-meter).
+    "tokenMeter",
 ];
 /// The colour tokens a theme may set: the fields of the app's `Theme` (DESIGN.md, "Colours").
 pub const THEME_TOKENS: &[&str] = &[
@@ -1715,7 +1717,8 @@ mod tests {
     #[test]
     fn samples_are_valid_and_the_bridge_package_is_its_sources() {
         let samples = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../extensions-samples");
-        for e in fs::read_dir(&samples).unwrap().flatten() {
+        // A package's folder is named after its id; others (`craft-control`, the Craft packages' shared controller) are not.
+        for e in fs::read_dir(&samples).unwrap().flatten().filter(|e| e.file_name().to_string_lossy().contains('.')) {
             let m = read_manifest(&e.path()).unwrap();
             validate(&m, "99.0.0", &e.path()).unwrap();
             assert!(m.get("agents").is_some(), "{} says whether it works with the agents", e.path().display());

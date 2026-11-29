@@ -31,6 +31,25 @@ pub enum Heard {
     /// Own (owner request 2026-11-24): the agent began another conversation (/clear, /new, a session resumed): the
     /// chat starts over from what follows.
     Cleared,
+    /// Own (owner request 2026-11-29, BUGS #395): the tokens of one answer (or, `total`, the conversation's so far).
+    Tokens(Tokens),
+}
+
+/// Own (BUGS #395): tokens as the transcript records them. Claude Code: each answer's `message.usage` (one answer may be
+/// written on several lines with the same `id`: counted once); Codex: `token_count` events carry the running totals.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct Tokens {
+    pub id: String,
+    pub model: String,
+    pub input: u64,
+    pub cache_write: u64,
+    pub cache_read: u64,
+    pub output: u64,
+    /// What the last request held (the context in use).
+    pub context: u64,
+    /// The model's context window, when the transcript says it (Codex).
+    pub window: u64,
+    pub total: bool,
 }
 
 /// The agent a process of a terminal is: Codex by its program, Claude Code by its session file in `claude_dirs`.
@@ -235,6 +254,13 @@ pub fn claude(line: &Value) -> Vec<Heard> {
             }).collect();
             heard.extend(message["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_use").map(|b| tool(&b["id"], b["name"].as_str().unwrap_or(""), &b["input"])));
             if message["stop_reason"] == "end_turn" { heard.push(Heard::Done); }
+            let u = &message["usage"];
+            if u.is_object() {
+                let n = |k: &str| u[k].as_u64().unwrap_or(0);
+                heard.push(Heard::Tokens(Tokens { id: message["id"].as_str().unwrap_or("").to_owned(), model: message["model"].as_str().unwrap_or("").to_owned(),
+                    input: n("input_tokens"), cache_write: n("cache_creation_input_tokens"), cache_read: n("cache_read_input_tokens"), output: n("output_tokens"),
+                    context: n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens"), window: 0, total: false }));
+            }
             heard
         }
         Some("system") if line["subtype"] == "turn_duration" => vec![Heard::Done],
@@ -262,6 +288,14 @@ pub fn codex(line: &Value) -> Vec<Heard> {
         (Some("response_item"), Some("local_shell_call")) => vec![doing("shell", &p["action"]), tool(&p["call_id"], "shell", &p["action"])],
         (Some("response_item"), Some("function_call_output" | "custom_tool_call_output")) => vec![output(&p["call_id"], &p["output"])],
         (Some("event_msg"), Some("task_complete" | "turn_complete" | "turn_aborted")) => vec![Heard::Done],
+        // Own (BUGS #395): Codex's running totals, and the model of the turn.
+        (Some("event_msg"), Some("token_count")) if p["info"].is_object() => {
+            let (t, last) = (&p["info"]["total_token_usage"], &p["info"]["last_token_usage"]);
+            let n = |v: &Value, k: &str| v[k].as_u64().unwrap_or(0);
+            vec![Heard::Tokens(Tokens { input: n(t, "input_tokens").saturating_sub(n(t, "cached_input_tokens")), cache_read: n(t, "cached_input_tokens"), output: n(t, "output_tokens"),
+                context: n(last, "input_tokens"), window: p["info"]["model_context_window"].as_u64().unwrap_or(0), total: true, ..Default::default() })]
+        }
+        (Some("turn_context"), _) if line["payload"]["model"].is_string() => vec![Heard::Tokens(Tokens { model: line["payload"]["model"].as_str().unwrap_or("").to_owned(), ..Default::default() })],
         _ => vec![],
     }
 }
@@ -312,6 +346,19 @@ mod tests {
         assert_eq!(claude(&json!({ "type": "system", "subtype": "stop_hook_summary" })), []);
         let Heard::Doing(long) = doing("Grep", &json!({ "pattern": "x".repeat(200) })) else { panic!() };
         assert_eq!(long.chars().count(), 80);
+    }
+
+    #[test]
+    fn the_tokens_of_each_answer_are_read() {
+        let mut line = assistant(json!([{ "type": "text", "text": "ok" }]), json!(null));
+        line["message"]["id"] = json!("msg_1");
+        line["message"]["model"] = json!("claude-opus-5-5");
+        line["message"]["usage"] = json!({ "input_tokens": 10, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 50 });
+        assert_eq!(claude(&line).last(), Some(&Heard::Tokens(Tokens { id: "msg_1".into(), model: "claude-opus-5-5".into(), input: 10, cache_write: 100, cache_read: 1000, output: 50, context: 1110, window: 0, total: false })));
+        let count = json!({ "type": "event_msg", "payload": { "type": "token_count", "info": { "total_token_usage": { "input_tokens": 900, "cached_input_tokens": 400, "output_tokens": 70 },
+            "last_token_usage": { "input_tokens": 300 }, "model_context_window": 272000 } } });
+        assert_eq!(codex(&count), [Heard::Tokens(Tokens { input: 500, cache_read: 400, output: 70, context: 300, window: 272000, total: true, ..Default::default() })]);
+        assert_eq!(codex(&json!({ "type": "turn_context", "payload": { "model": "gpt-5-codex" } })), [Heard::Tokens(Tokens { model: "gpt-5-codex".into(), ..Default::default() })]);
     }
 
     #[test]

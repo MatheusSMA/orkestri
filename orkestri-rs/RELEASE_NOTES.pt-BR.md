@@ -6,6 +6,16 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.101 (2026-11-29)
+
+### New
+
+- Medidor de tokens: com a extensão ligada, cada terminal de agente ganha uma pílula com os tokens da conversa, o custo e o contexto em uso (Claude Code e Codex).
+
+### Extensions
+
+- orkestri.token-meter: Medidor de tokens, a pílula de tokens, custo e contexto em cima de cada terminal de agente.
+
 ## 0.1.100 (2026-11-29)
 
 ### New

@@ -27,6 +27,7 @@ mod theme;
 mod brand; // Own (owner request 2026-11-20, BUGS #123): the logo's colours (the introduction, the Orkestri theme)
 mod ui;
 mod usage;
+mod meter; // Own (owner request 2026-11-29, BUGS #395): tokens, cost and context over each terminal
 mod notifications;
 #[cfg(windows)]
 mod webview;

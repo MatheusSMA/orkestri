@@ -20,6 +20,16 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.101 (2026-11-29)
+
+### New
+
+- Token meter: with the extension on, each agent terminal wears a small pill with its conversation's tokens, cost and the context in use (Claude Code and Codex).
+
+### Extensions
+
+- orkestri.token-meter: Medidor de tokens, the tokens, cost and context pill over each agent terminal.
+
 ## 0.1.100 (2026-11-29)
 
 ### New
