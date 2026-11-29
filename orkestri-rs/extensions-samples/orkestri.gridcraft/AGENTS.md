@@ -14,7 +14,7 @@ Files: .xlsx (also csv, tsv, json, html, pdf; opens xls, xlsb, ods). Use absolut
 - save: `call app.save {"path":"C:/x/a.xlsx"}`
 - example: `run cell.set {"cell":"A1","input":"Hello"}`
 
-Result only (the card's eye button does the same): `call ui.set {"ribbonCollapsed":true,"formulaBar":false}`; tools back: `call ui.set {"ribbonCollapsed":false,"formulaBar":true}`.
+Opened by you, the card shows only the result (the person may switch it): `orkestri code "GridCraft" view tools` shows the tools, `view result` only the result. Open or create the document first: in result view the person sees it, not the start screen.
 
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
 It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

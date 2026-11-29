@@ -31,7 +31,9 @@ pub fn show(c: &mut Canvas, app: &mut App, ui: &mut egui::Ui, scene: &Scene, lin
     let chips = [0, 1].map(|i| 8.125 * 2.0 + 11.0 + 4.875 + draw::width(ui, &ends[i].1, font).min(160.0));
     let inner = chips[0] + 4.875 + 28.0 + 4.875 + chips[1] + 4.875 + (8.125 + 1.0 + 3.25) + 4.875 + 26.0;
     // ponytail: 8 px under the click; the reference opens it under the click too, that distance was not measured.
-    let pill = Rect::from_min_size(Pos2::new(at.x - (inner + 18.0) / 2.0, at.y + 8.0), Vec2::new(inner + 18.0, 46.0));
+    // Own (BUGS #408): with the token meter on, what the calls through it spent, on a second line.
+    let spent = crate::meter::on().then(|| crate::meter::spent(link)).flatten();
+    let pill = Rect::from_min_size(Pos2::new(at.x - (inner + 18.0) / 2.0, at.y + 8.0), Vec2::new(inner + 18.0, if spent.is_some() { 66.0 } else { 46.0 }));
 
     let id = Id::NULL.with(("ork-link-pill", link));
     let layer = LayerId::new(Order::Foreground, id);
@@ -62,7 +64,13 @@ pub fn show(c: &mut Canvas, app: &mut App, ui: &mut egui::Ui, scene: &Scene, lin
     let free = |r: Rect, radius: f32, fill, stroke| egui::Shape::Rect(egui::epaint::RectShape::new(r, draw::radius_of(radius), fill, stroke, StrokeKind::Inside).with_round_to_pixels(false));
     painter.add(free(pill, 23.0, t.bg, Stroke::new(1.0, t.border)));
     let _ = fg.interact(pill, id.with("pill"), Sense::click_and_drag());
-    let mid = pill.center().y;
+    let mid = pill.top() + 23.0;
+    if let Some(s) = spent {
+        let money = if s.cost > 0.0 { format!(" · US$ {:.2}", s.cost) } else { String::new() };
+        let calls = if s.calls == 1 { crate::cards::tools::pick(app, "1 chamada", "1 call").to_owned() } else { format!("{} {}", s.calls, crate::cards::tools::pick(app, "chamadas", "calls")) };
+        let line = format!("{calls} · {} tokens{money}", crate::meter::short(s.tokens));
+        draw::text(&fg, pill.center().x, pill.bottom() - 24.0, 16.0, &line, sans(11.0, 400.0), t.fg_muted, Align2::CENTER_TOP, None);
+    }
     let mut left = pill.left() + 9.0;
     let mut chosen = None;
     for (i, (node, title, glyph, tint)) in ends.iter().enumerate() {

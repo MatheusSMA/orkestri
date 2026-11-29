@@ -16,6 +16,11 @@
   #empty { position: absolute; inset: 41px 0 0 0; display: flex; align-items: center; justify-content: center; color: var(--muted); text-align: center; padding: 24px; pointer-events: none; }
   #layers { position: absolute; left: 12px; right: 12px; bottom: 12px; display: none; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; z-index: 2; }
   #layers input { flex: 1; accent-color: var(--accent); }
+  #steps { position: absolute; left: 12px; right: 12px; bottom: 12px; display: none; align-items: center; gap: 4px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 6px 10px; z-index: 2; overflow-x: auto; }
+  #steps button { min-width: 26px; height: 24px; background: transparent; color: var(--muted); border: 1px solid var(--line); border-radius: 6px; font: inherit; font-size: 12px; cursor: pointer; flex: none; }
+  #steps button.on { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  #steps .label { color: var(--muted); margin-right: 4px; flex: none; }
+  #steps .note { color: var(--text); margin: 0 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 60px; }
   #printer { position: absolute; top: 41px; left: 0; right: 0; bottom: 0; display: none; padding: 14px; overflow: auto; z-index: 2; background: var(--bg); }
   #printer .row { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; }
   #printer input { flex: 1; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; font: inherit; }
@@ -40,6 +45,7 @@
 <div id="view"></div>
 <div id="empty">Peça a um terminal ligado a este card: "modela X" — ele escreve o STL na pasta do espaço e a peça aparece aqui, atualizando a cada versão.</div>
 <div class="legend" id="legend"><span class="dot" style="background:#ff453a"></span>balanço sem apoio (&gt; 45°)</div>
+<div id="steps"></div>
 <div id="layers"><span id="layerText">Camada</span><input id="layer" type="range" min="1" max="1" value="1"></div>
 <div id="printer">
   <div class="row"><input id="moon" placeholder="Moonraker da impressora: http://192.168.0.50:7125"><button id="saveMoon">Salvar</button></div>

@@ -9,6 +9,8 @@ the person watches.
 - **Model** (STL, OBJ, 3MF, GLB): placed on a 220 x 220 mm bed (Creality K1C), unsupported overhangs (faces steeper
   than 45° facing down, off the bed) in red, size, volume, overhang share, closed mesh or not, fits or not. The file is
   re-read every 1.2 s: each new export shows at once.
+- **Steps**: each version of the model the agent saves is a numbered step at the bottom of the card, named by the agent
+  (`ork.note`); a click shows that version again, ▶ replays them all. The latest is live.
 - **G-code**: the extruding moves layer by layer (OrcaSlicer's `;TYPE:` comments colour walls, infill, support),
   with a slider, the estimated time and filament.
 - **OrcaSlicer** (AGPL-3.0): its own window in a card ("OrcaSlicer" in Adicionar, or `orkestri app "OrcaSlicer" file`): the copy installed under Program Files, else the official portable 2.5.3 zip (193 MB, pinned sha256) unpacked into Orkestri's folder.

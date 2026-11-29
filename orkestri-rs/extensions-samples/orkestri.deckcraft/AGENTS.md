@@ -14,7 +14,7 @@ Files: .deckcraft (also pptx, pdf, png, jpeg, gif; opens .ppt). Use absolute pat
 - save: `call app.save {"path":"C:/x/a.pptx"}`
 - example: `run slide.new {"title":"Hello"}`
 
-Result only (the card's eye button does the same): `call show.start {}`; tools back: `call show.end {}`.
+Opened by you, the card shows only the result (the person may switch it): `orkestri code "DeckCraft" view tools` shows the tools, `view result` only the result. Open or create the document first: in result view the person sees it, not the start screen.
 
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
 It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

@@ -261,6 +261,14 @@ impl Terminals {
             self.light(connection, now);
             if let Some(from) = payload["from"].as_str() {
                 self.fly(connection, from, now);
+                // Own (BUGS #408): the token meter counts what the asked end spends until it replies.
+                if payload["reply"] == true {
+                    crate::meter::answered(from);
+                } else if let Some(to) = payload["to"].as_str().map(str::to_owned).or_else(|| {
+                    workspaces.iter().flat_map(crate::canvas::links_of).find(|(id, _, _)| id == connection).map(|(_, a, b)| if a == from { b } else { a })
+                }) {
+                    crate::meter::asked(&to, connection);
+                }
             }
         }
         if let (Some(a), Some(b), Some(ws)) = (payload["from"].as_str(), payload["to"].as_str(), workspaces.iter().find(|w| w["id"] == payload["workspaceId"])) {

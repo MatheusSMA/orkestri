@@ -645,6 +645,21 @@ impl CoreDesktop for Wiring {
         if content["ssh"]["_0"].is_object() {
             return crate::cards::ssh::agent(&content["ssh"]["_0"], op, &words, cwd);
         }
+        // Own (owner 2026-11-29, BUGS #407): `view result|tools`: the card's result-only switch, as the person's.
+        if op == "view" && item.is_object() {
+            let views = crate::app_bridge::spec(node_id).map(|s| s["views"].clone()).filter(|v| v["result"].is_array()).ok_or("this app has no result-only view")?;
+            let result = match words.first().map(String::as_str) {
+                Some("result") => true,
+                Some("tools") => false,
+                _ => return Err("view result | view tools".into()),
+            };
+            if !crate::cards::app_window::put_view(node_id, &views, result) {
+                return Err("its program did not take it (still starting?): try again in a moment".into());
+            }
+            crate::cards::app_window::mark_applied(node_id);
+            change("node.patch", vec![json!(node_id), json!({ "content": { "kind": "appWindow", "patch": { "resultView": result } } })])?;
+            return Ok(if result { "showing the result only".into() } else { "showing the tools".into() });
+        }
         if let Some(service) = item["service"].as_str().or(content["portal"]["_0"]["app"].as_str())
             && let Some(answer) = crate::blocks::agent_on_card(&canvas, service, node_id, op, &words, item["item"].as_str())
         {

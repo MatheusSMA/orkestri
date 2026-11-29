@@ -178,7 +178,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     let refused_id = Id::NULL.with(("portal-refused", node.as_str()));
     let mut refused = ui.data(|d| d.get_temp::<bool>(refused_id)).unwrap_or(false);
     let mut top = HEADER;
-    if portal["chromeHidden"] != true {
+    if portal["chromeHidden"] != true && crate::extensions::page_app(app, url).is_none() {
         // .ork-portal-bar: 6.5 6.5 6.5 9.75 in, 1.625 apart; buttons of 19.5 in the ink at .8 (disabled .25 and .5).
         let mid = top + 6.5 + 9.75;
         let off = t.fg.gamma_multiply(0.25 * 0.5);
@@ -484,12 +484,20 @@ fn header(app: &mut App, ui: &mut Ui, card: &Card, at: At, portal: &Value, node:
     let t = app.theme;
     let z = at.z;
     let mid = HEADER / 2.0;
-    app.glyphs.paint(ui, "globe", at.p(12.0, mid - 6.0), 12.0 * z, 2.0, t.fg_muted);
+    // Own (BUGS #407): a page app's card wears the app's glyph and none of a web page's tools.
+    let app_glyph = crate::extensions::page_app(app, portal["url"].as_str().unwrap_or_default());
+    app.glyphs.paint(ui, app_glyph.unwrap_or("globe"), at.p(12.0, mid - 6.0), 12.0 * z, 2.0, t.fg_muted);
     let mut right = width - 12.0;
     // Own (owner request 2026-11-24, BUGS #214): the X of the header at its right end, the tools left of it.
     if super::shows_x(app) {
         super::close_x(app, ui, at.r(width - 30.0, mid - 11.0, 22.0, 22.0), z, node);
         right -= 22.0;
+    }
+    if app_glyph.is_some() {
+        let left = 12.0 + 12.0 + 8.0;
+        let p = at.p(left, mid - 8.4);
+        tools::text(ui, p.x, p.y, 16.8 * z, title, sans(12.0 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some((right - left).max(0.0) * z));
+        return;
     }
     // Own (owner request 2026-11-24, BUGS #195): Testar responsividade, pick an element, DevTools, pause the agent.
     let mode = portal["agentControl"].as_str().unwrap_or("interact");
@@ -840,6 +848,15 @@ fn tools_of(app: &mut App, ui: &mut Ui, card: &Card, links: &[Link], connecting:
     let portal = &card.node["content"]["portal"];
     let node = card.node["id"].as_str().unwrap_or_default().to_owned();
     let hidden = portal["chromeHidden"] == true;
+    // Own (BUGS #407): a page app's card: its links and Fechar, as an app's own card.
+    if crate::extensions::page_app(app, portal["url"].as_str().unwrap_or_default()).is_some() {
+        let mut ask = bar.link_tools(app, ui, &node, links, connecting);
+        bar.separator(app, ui);
+        if bar.trash(app, ui, pick(app, "Fechar", "Close")).is_some_and(|r| r.clicked()) {
+            ask = Some(Ask::Delete);
+        }
+        return ask;
+    }
     if bar.tool(app, ui, "rotate-cw", pick(app, "Recarregar", "Reload"), false, false).is_some_and(|r| r.clicked()) {
         if portal["isUnloaded"] == true {
             patch(app, card.workspace_id, &node, json!({ "isUnloaded": false, "status": "idle" }));

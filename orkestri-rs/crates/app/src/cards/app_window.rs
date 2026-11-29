@@ -71,7 +71,23 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     let left = r.left() + (8.0 + 13.0 + 6.0) * z;
     // Own (owner request 2026-11-24, BUGS #214): the X of the header, on an extension's card too.
     super::close_x(app, ui, Rect::from_min_size(Pos2::new(r.right() - 24.0 * z, r.top() + 4.0 * z), Vec2::splat(20.0 * z)), z, &node);
-    draw::text(ui, left, mid - 8.4 * z, 16.8 * z, &name, sans(12.0 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some(r.right() - 32.0 * z - left));
+    // Own (owner 2026-11-29, BUGS #407: "não aparece esse olho"): the result-only switch always in the header, left of
+    // the X (the bar of a selected card has it too).
+    let mut name_right = r.right() - 32.0 * z;
+    if let Some(views) = views_of(app, &key) {
+        let on = f["resultView"] == true;
+        let eye = Rect::from_min_size(Pos2::new(r.right() - 48.0 * z, r.top() + 4.0 * z), Vec2::splat(20.0 * z));
+        let hit = ui.interact(eye, egui::Id::NULL.with(("ork-app-view", node.as_str())), egui::Sense::click()).on_hover_text(view_label(app, on));
+        if hit.hovered() || on {
+            draw::fill(ui, eye, 5.0 * z, if on { t.accent.gamma_multiply(0.18) } else { t.bg_hover });
+        }
+        crate::ui::glyph(app, ui, if on { "wrench" } else { "eye" }, eye.center() - Vec2::splat(6.0 * z), 12.0 * z, if on { t.accent } else { t.fg_muted });
+        if hit.clicked() {
+            switch_view(app, card.workspace_id, &node, &views, !on);
+        }
+        name_right -= 24.0 * z;
+    }
+    draw::text(ui, left, mid - 8.4 * z, 16.8 * z, &name, sans(12.0 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some(name_right - left));
     let body = Rect::from_min_max(Pos2::new(r.left(), r.top() + 28.0 * z), r.max);
     if let Some(spec) = item {
         return super::service_item::paint(app, ui, card, body, &spec);
@@ -95,9 +111,11 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         (true, Some(w)) if w.alive() => Body::Text(format!("{} {name}…", pick(app, "Iniciando", "Starting")), None),
         (true, _) => Body::Text(format!("{name} {}", pick(app, "não está aberto.", "is not open.")), Some((pick(app, "Abrir", "Open"), Do::Start))),
     };
-    // Own (BUGS #406): a program started again shows its tools: the card's choice of the result view goes with it.
-    if f["resultView"] == true && !matches!(state, Body::Window) {
-        let _ = app.store.change("node.patch", card.workspace_id, vec![json!(node), json!({ "content": { "kind": "appWindow", "patch": { "resultView": false } } })]);
+    // Own (owner 2026-11-29, BUGS #407: "quando é um agente que chama ... já vem com ela ativada ... e só muda se a
+    // pessoa for lá e mudar"): the card's choice is put on each run of its program once its window is in the card (an
+    // agent's card is made with `resultView`, core `app_op`).
+    if f["resultView"] == true && matches!(state, Body::Window) && let Some(views) = views_of(app, &key) {
+        apply_once(&node, &views);
     }
     let radius = draw::radius_of(8.125 * z);
     let corners = CornerRadius { nw: 0, ne: 0, sw: radius.sw, se: radius.se };
@@ -250,22 +268,11 @@ fn tools_of(app: &mut App, ui: &mut Ui, card: &Card, links: &[super::Link], conn
         bar.separator(app, ui);
     }
     // Own (owner request 2026-11-29, BUGS #406: "uma janela só do visualizador ... escolhemos se queremos a visão da
-    // ferramenta normal, ou só ver o resultado"): a program whose package names `views` (`result`, `tools`: an op of its
-    // controller and its words) is switched between them here, and the card keeps which (`resultView`).
-    if let Some(views) = crate::extensions::enabled_spec(app, &key).map(|s| s["views"].clone()).filter(|v| v["result"].is_array() && v["tools"].is_array()) {
+    // ferramenta normal, ou só ver o resultado"): the result-only switch (also in the header, BUGS #407).
+    if let Some(views) = views_of(app, &key) {
         let on = card.node["content"]["appWindow"]["resultView"] == true;
-        let label = if on { pick(app, "Mostrar as ferramentas", "Show the tools") } else { pick(app, "Só o resultado", "Result only") };
-        if bar.tool(app, ui, if on { "wrench" } else { "eye" }, label, on, false).is_some_and(|r| r.clicked()) {
-            let words = views[if on { "tools" } else { "result" }].as_array().cloned().unwrap_or_default();
-            let id = node.to_owned();
-            std::thread::spawn(move || {
-                if let Some((op, args)) = words.split_first() {
-                    if let Err(e) = crate::app_bridge::call(&id, &id, op.as_str().unwrap_or_default(), args, "", std::time::Duration::from_secs(10)) {
-                        eprintln!("views of {id}: {e}");
-                    }
-                }
-            });
-            patch(app, card.workspace_id, node, json!({ "resultView": !on }));
+        if bar.tool(app, ui, if on { "wrench" } else { "eye" }, view_label(app, on), on, false).is_some_and(|r| r.clicked()) {
+            switch_view(app, card.workspace_id, node, &views, !on);
         }
         bar.separator(app, ui);
     }
@@ -300,6 +307,76 @@ fn tools_of(app: &mut App, ui: &mut Ui, card: &Card, links: &[super::Link], conn
         ask = Some(Ask::Delete);
     }
     ask
+}
+
+/// A program whose package names `views` (`result`, `tools`: an op of its controller and its words) shows either.
+fn views_of(app: &App, key: &str) -> Option<Value> {
+    crate::extensions::enabled_spec(app, key).map(|s| s["views"].clone()).filter(|v| v["result"].is_array() && v["tools"].is_array())
+}
+
+fn view_label(app: &App, on: bool) -> &'static str {
+    if on { pick(app, "Mostrar as ferramentas", "Show the tools") } else { pick(app, "Só o resultado", "Result only") }
+}
+
+/// Its program switched to the result only (`result`) or its tools, on a thread; the card keeps which (`resultView`).
+fn switch_view(app: &mut App, workspace: &str, node: &str, views: &Value, result: bool) {
+    let (id, v) = (node.to_owned(), views.clone());
+    std::thread::spawn(move || put_view(&id, &v, result));
+    APPLIED.lock().unwrap().get_or_insert_with(Default::default).insert(node.to_owned(), crate::native_window::window_of(node));
+    patch(app, workspace, node, json!({ "resultView": result }));
+}
+
+/// Its window has the view the card says (put by an agent's `view`): not put again.
+pub(crate) fn mark_applied(node: &str) {
+    APPLIED.lock().unwrap().get_or_insert_with(Default::default).insert(node.to_owned(), crate::native_window::window_of(node));
+}
+
+/// The windows the result view was put on, by card (a new window of the program gets it again).
+static APPLIED: std::sync::Mutex<Option<std::collections::HashMap<String, isize>>> = std::sync::Mutex::new(None);
+
+/// The result view put on card `node`'s program once for its window: its control port may still be starting, so a few
+/// tries.
+fn apply_once(node: &str, views: &Value) {
+    let window = crate::native_window::window_of(node);
+    let mut applied = APPLIED.lock().unwrap();
+    let applied = applied.get_or_insert_with(Default::default);
+    if applied.get(node) == Some(&window) {
+        return;
+    }
+    applied.insert(node.to_owned(), window);
+    let (id, views) = (node.to_owned(), views.clone());
+    std::thread::spawn(move || {
+        for _ in 0..10 {
+            if put_view(&id, &views, true) {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(1500));
+        }
+    });
+}
+
+/// Card `node`'s program shown its result only or its tools (it waits for the program: not on the frame's thread);
+/// whether it took.
+/// Own (BUGS #407): `["file", "<text>"]` is no op: the text written to `orkestri-view.txt` in the card's folder of the
+/// extension's data (`${instancePath}`), which the program reads (ReaCut, ORKESTRI_VIEW_FILE).
+pub(crate) fn put_view(node: &str, views: &Value, result: bool) -> bool {
+    let words = views[if result { "result" } else { "tools" }].as_array().cloned().unwrap_or_default();
+    if words.first().and_then(Value::as_str) == Some("file") {
+        return crate::app_bridge::var(node, "${instancePath}")
+            .is_some_and(|dir| std::fs::write(std::path::Path::new(&dir).join("orkestri-view.txt"), words.get(1).and_then(Value::as_str).unwrap_or_default()).is_ok());
+    }
+    if words.first().and_then(Value::as_str).is_none() {
+        return false;
+    }
+    let id = node.to_owned();
+    let (op, args) = words.split_first().unwrap();
+    match crate::app_bridge::call(&id, &id, op.as_str().unwrap_or_default(), args, "", std::time::Duration::from_secs(10)) {
+        Ok(_) => true,
+        Err(e) => {
+            eprintln!("views of {id}: {e}");
+            false
+        }
+    }
 }
 
 fn patch(app: &mut App, workspace: &str, node: &str, fields: Value) {

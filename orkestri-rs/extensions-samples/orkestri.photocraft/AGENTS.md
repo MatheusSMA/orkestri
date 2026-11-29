@@ -14,7 +14,7 @@ Files: .pcraft (opens psd, png, jpg, tif, webp, exr, ora). Use absolute paths. P
 - save: `call app.save {"path":"C:/x/a.png"}`
 - example: `run paint.stroke {"points":[[10,10,1],[400,300,1]],"size":20,"color":"#ff0000"}`
 
-Result only (the card's eye button does the same): `run view.screenMode.fullScreen {}`; tools back: `run view.screenMode.standard {}`.
+Opened by you, the card shows only the result (the person may switch it): `orkestri code "PhotoCraft" view tools` shows the tools, `view result` only the result. Open or create the document first: in result view the person sees it, not the start screen.
 
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
 It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

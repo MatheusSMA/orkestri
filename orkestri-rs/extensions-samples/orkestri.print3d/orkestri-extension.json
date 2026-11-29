@@ -1,7 +1,7 @@
 {
   "id": "orkestri.print3d",
   "name": "Impressão 3D",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "orkestri",
   "description": "3D printing in a card: the model a linked agent writes in the workspace's folder (STL, OBJ, 3MF, GLB) shown live, its overhangs in red, size, volume and fit; a G-code's layers; a Klipper/Moonraker printer (Creality K1C) with its camera. OrcaSlicer comes along as its own window in a card: the one installed on the computer, else its official portable build (pinned sha256). Viewer: three.js (MIT); OrcaSlicer: AGPL-3.0.",
   "minAppVersion": "0.1.107",

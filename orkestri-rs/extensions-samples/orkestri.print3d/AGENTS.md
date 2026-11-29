@@ -5,7 +5,9 @@ Impressão 3D shows a model, its G-code and the printer in a card. Model so the 
    printable, shapely for 2D outlines you extrude, trimesh to check. Export to the workspace's folder, e.g.
    `cq.exporters.export(part, "peca.stl")`.
 3. `orkestri portal eval "Impressão 3D" "ork.open('peca.stl')"` once; after that the card re-reads the file whenever you
-   write it again: change the script, export, and the person sees each version. Work in steps (base, then holes, fillets).
+   write it again: change the script, export, and the person sees each version. Work in steps (base, then holes, fillets):
+   export after each one, then `ork.note('furos de 5 mm')` names that step in the person's language. Every saved version
+   is a step the person can go back to and replay in the card (`ork.steps()`, `ork.step(n)`, `ork.replay()`).
 4. Check before slicing: `ork.summary()` (size, volume, overhang share, closed mesh, fits the K1C 220x220x250) and
    `ork.orientations()` (overhang and height of the six resting faces, best first). Thin walls: with trimesh, cast rays
    inward from sample points (`mesh.ray.intersects_location`) and report walls under 0.8 mm (two 0.4 mm lines); also

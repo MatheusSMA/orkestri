@@ -6,6 +6,26 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.109 (2026-11-29)
+
+### New
+
+- O olho de "só o resultado" fica no cabeçalho do card do app. Apps que um agente abre já começam mostrando só o resultado; você troca no card, e os agentes também podem trocar.
+- Os cards do Excalidraw, Impressão 3D e drawDB têm cara de Orkestri: ícone e nome do app, sem barra de endereço nem ferramentas de página.
+- Com o medidor de tokens ligado, clicar numa conexão mostra quantas chamadas passaram por ela e os tokens e o custo gastos.
+
+### Extensions
+
+- orkestri.reacut: visão só do resultado (só o player do vídeo; "aguardando um projeto" até ter clipes).
+- orkestri.print3d: cada versão que o agente salva vira um passo que dá para clicar e rever.
+- orkestri.figcraft: o agente abre o documento antes e começa na visão só do resultado.
+- orkestri.photocraft: o agente abre o documento antes e começa na visão só do resultado.
+- orkestri.filmcraft: o agente abre o projeto antes e começa na visão só do resultado.
+- orkestri.vectorcraft: o agente abre o documento antes e começa na visão só do resultado.
+- orkestri.gridcraft: o agente abre a planilha antes e começa na visão só do resultado.
+- orkestri.wordcraft: o agente abre o documento antes e começa na visão só do resultado.
+- orkestri.deckcraft: o agente abre a apresentação antes e começa na visão só do resultado.
+
 ## 0.1.108 (2026-11-29)
 
 ### New

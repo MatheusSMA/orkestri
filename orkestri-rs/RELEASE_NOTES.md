@@ -20,6 +20,26 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.109 (2026-11-29)
+
+### New
+
+- The result-only eye is in the app card's header. Apps an agent opens start showing only the result; you switch it in the card, and agents can switch it too.
+- Excalidraw, Impressão 3D and drawDB cards look like Orkestri's own: the app's icon and name, no address bar or web tools.
+- With the token meter on, clicking a connection shows how many calls went through it and the tokens and cost they spent.
+
+### Extensions
+
+- orkestri.reacut: result-only view (just the video player; "waiting for a project" until it has clips).
+- orkestri.print3d: every version the agent saves is a step you can click back to or replay.
+- orkestri.figcraft: agents open the document first and start in the result-only view.
+- orkestri.photocraft: agents open the document first and start in the result-only view.
+- orkestri.filmcraft: agents open the project first and start in the result-only view.
+- orkestri.vectorcraft: agents open the document first and start in the result-only view.
+- orkestri.gridcraft: agents open the sheet first and start in the result-only view.
+- orkestri.wordcraft: agents open the document first and start in the result-only view.
+- orkestri.deckcraft: agents open the deck first and start in the result-only view.
+
 ## 0.1.108 (2026-11-29)
 
 ### New

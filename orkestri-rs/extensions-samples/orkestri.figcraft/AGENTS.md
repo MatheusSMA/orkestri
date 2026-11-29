@@ -14,7 +14,7 @@ Files: .figcraft (opens .fig, .penpot, .sketch, .svg; exports png, jpg, svg, pdf
 - save: `run file.saveAs {"path":"C:/x/a.figcraft"}`
 - example: `run node.create {"type":"rectangle","x":100,"y":100,"width":200,"height":120}`
 
-Result only (the card's eye button does the same): `run view.toggleUi {"on":true}`; tools back: `run view.toggleUi {"on":false}`.
+Opened by you, the card shows only the result (the person may switch it): `orkestri code "FigCraft" view tools` shows the tools, `view result` only the result. Open or create the document first: in result view the person sees it, not the start screen.
 
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
 It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

@@ -724,7 +724,9 @@ impl Facade {
                         let files = w["workingDirectory"].as_str().filter(|f| !f.is_empty()).map_or(String::new(), |f| format!("&files=file:///{}/", f.replace('\\', "/").replace(' ', "%20")));
                         json!({ "kind": "portal", "portal": { "id": id, "name": name, "url": format!("{url}?card={id}{files}"), "storageScope": "global", "agentTerminalId": t["id"], "chromeHidden": true } })
                     }
-                    None => json!({ "kind": "appWindow", "appWindow": { "app": key, "name": name, "autostart": true, "file": file } }),
+                    // Own (owner 2026-11-29, BUGS #407): an agent's app shows its result only from the start (the person
+                    // switches it in the card; `orkestri code "App" view tools` too).
+                    None => json!({ "kind": "appWindow", "appWindow": { "app": key, "name": name, "autostart": true, "file": file, "resultView": true } }),
                 };
                 let node = json!({ "id": id, "frame": { "x": at["x"], "y": at["y"], "width": size.0, "height": size.1 }, "zIndex": z, "isLocked": false, "isRedacted": false,
                     "groupId": null, "createdAt": now, "lastModifiedAt": now, "content": content });

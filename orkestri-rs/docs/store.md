@@ -1656,7 +1656,10 @@ broad file access), which is the only way to deny a native program the network.
   `craft-control/make_packages.py`, controller from `craft-control/`). 1.2.1 adds `views` (BUGS #406): an app's
   `views: { result, tools }`, each `[op, ...words]` of its controller, gives its card the eye/wrench switch between
   the result only and the full tool (`cards/app_window.rs`, `resultView` on the card, cleared when the program starts
-  again).
+  again). 0.1.109 (BUGS #407): the eye also in the card's header; an agent's card starts in the result view, put on
+  each run of the program; `orkestri code "App" view result|tools`; a view may be `["file", text]`, written to
+  `orkestri-view.txt` in the card's instance folder (ReaCut reads it as ORKESTRI_VIEW_FILE). Page apps' cards show the
+  app's glyph and name and no web tools (`extensions::page_app`).
 - `extensions-samples/orkestri.token-meter`: unlocks `tokenMeter` (BUGS #395), the pill of tokens, cost and context
   over each agent terminal (`crates/app/src/meter.rs`); nothing runs.
 - `extensions-samples/orkestri.uptime`: unlocks `uptime` (BUGS #403), the Uptime card reading an Uptime Kuma status

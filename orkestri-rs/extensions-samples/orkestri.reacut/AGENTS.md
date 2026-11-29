@@ -31,3 +31,5 @@ Work loop:
 
 Limits on Windows: `reacut_transcribe` and ReaCut's text to speech are macOS-only (they answer that they are missing).
 Native dialogs (file picker, output folder) appear on the person's screen and wait for them.
+
+Opened by you (`orkestri app "ReaCut"`), the card shows only the video player (the person may switch it): `orkestri code "ReaCut" view tools` shows the editor, `view result` only the player. Until the project has clips the player shows "Aguardando um projeto…".

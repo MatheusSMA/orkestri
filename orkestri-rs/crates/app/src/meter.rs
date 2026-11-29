@@ -11,6 +11,41 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 static ON: AtomicBool = AtomicBool::new(false);
 static METERS: Mutex<Option<HashMap<String, Meter>>> = Mutex::new(None);
+/// Own (owner request 2026-11-29, BUGS #408: "se clicar na conexão ... mostra o quanto gastou passando por ali nas
+/// chamadas"): per link, what the terminals asked through it spent answering: from the ask (core.transferActive from one
+/// end) to the reply back, every answer the asked terminal's transcript counts goes to that link too.
+static LINKS: Mutex<Option<(HashMap<String, Spent>, HashMap<String, String>)>> = Mutex::new(None);
+
+/// What went through a link: the asks, their tokens and (Claude models) their cost.
+#[derive(Clone, Copy, Default, Debug, PartialEq)]
+pub struct Spent {
+    pub calls: u32,
+    pub tokens: u64,
+    pub cost: f64,
+}
+
+/// Terminal `to` was asked through link `link`: what it spends from now goes to the link too.
+pub fn asked(to: &str, link: &str) {
+    let mut l = LINKS.lock().unwrap();
+    let (spent, asked) = l.get_or_insert_with(Default::default);
+    spent.entry(link.to_owned()).or_default().calls += 1;
+    asked.insert(to.to_owned(), link.to_owned());
+}
+
+/// Terminal `from` replied: what it spends next is its own.
+pub fn answered(from: &str) {
+    if let Some((_, asked)) = LINKS.lock().unwrap().as_mut() {
+        asked.remove(from);
+    }
+}
+
+pub fn spent(link: &str) -> Option<Spent> {
+    LINKS.lock().unwrap().as_ref()?.0.get(link).copied()
+}
+
+fn tokens(m: &Meter) -> u64 {
+    m.input + m.cache_write + m.cache_read + m.output
+}
 
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Meter {
@@ -42,7 +77,15 @@ pub fn clear(id: &str) {
 pub fn record(id: &str, t: &Tokens) {
     let mut all = METERS.lock().unwrap();
     let m = all.get_or_insert_with(HashMap::new).entry(id.to_owned()).or_default();
+    let before = (tokens(m), cost(m).unwrap_or(0.0));
     add(m, t);
+    let mut l = LINKS.lock().unwrap();
+    if let Some((spent, asked)) = l.as_mut()
+        && let Some(s) = asked.get(id).and_then(|link| spent.get_mut(link))
+    {
+        s.tokens += tokens(m).saturating_sub(before.0);
+        s.cost += (cost(m).unwrap_or(0.0) - before.1).max(0.0);
+    }
 }
 
 fn add(m: &mut Meter, t: &Tokens) {
@@ -96,7 +139,7 @@ fn window(m: &Meter) -> u64 {
     if m.window > 0 { m.window } else if m.model.contains("haiku-4") { 200_000 } else { 1_000_000 }
 }
 
-fn short(n: u64) -> String {
+pub fn short(n: u64) -> String {
     match n {
         0..1_000 => n.to_string(),
         1_000..1_000_000 => format!("{:.1}k", n as f64 / 1e3),
@@ -133,6 +176,20 @@ pub fn paint(app: &mut crate::App, ui: &egui::Ui, id: &str, rect: Rect, z: f32) 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // BUGS #408: what an asked terminal spends until it replies goes to the link it was asked through.
+    #[test]
+    fn an_asked_terminal_spends_on_the_link_until_it_replies() {
+        let answer = |id: &str| Tokens { id: id.into(), model: "claude-sonnet-5-5".into(), input: 1_000, output: 100, ..Default::default() };
+        record("t408", &answer("x"));
+        asked("t408", "link408");
+        record("t408", &answer("y"));
+        answered("t408");
+        record("t408", &answer("z"));
+        let s = spent("link408").unwrap();
+        assert_eq!((s.calls, s.tokens), (1, 1_100));
+        assert!((s.cost - 0.003).abs() < 1e-9, "{}", s.cost);
+    }
 
     // BUGS #395: an answer written on several lines counts once; Codex's totals replace; the price follows the model.
     #[test]

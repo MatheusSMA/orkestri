@@ -1163,6 +1163,24 @@ pub(crate) fn open_service_page(app: &mut App, workspace: &str, key: &str, path:
 /// menu: key (`<extension>/<app>`), name and glyph (the app's own, else its extension's, else a box).
 /// Own (owner request 2026-11-20, BUGS #97): `terminals` the terminal apps (`kind: "terminal"`), for the menus' Terminais
 /// group beside the native terminal; otherwise the others.
+/// Own (owner request 2026-11-29, BUGS #407: "transformar o Excalidraw em nativo e não portal"): the glyph of the page
+/// app whose page `url` is (a portal card on an installed package's page), so its card looks like the app's own.
+pub(crate) fn page_app(app: &App, url: &str) -> Option<&'static str> {
+    // The address is the page's `file:///…` as made, or the https name it is served by once it went there.
+    let url = url.split(['?', '#']).next()?.replace("%20", " ").to_ascii_lowercase();
+    let e = &app.extensions;
+    e.list.iter().filter(|(id, _)| e.enabled(id)).find_map(|(id, m)| {
+        let m = m.as_ref().ok()?;
+        m["contributes"]["apps"].as_array()?.iter().find_map(|a| {
+            let page = root().join(id).join(a["page"].as_str()?);
+            let (folder, name) = (page.parent()?.to_string_lossy().replace('/', "\\"), page.file_name()?.to_string_lossy().to_ascii_lowercase());
+            let file = format!("file:///{}/{name}", folder.replace('\\', "/")).to_ascii_lowercase();
+            let served = format!("https://{}/{name}", crate::webview::page_host(&folder));
+            (url == file || url == served).then(|| [&a["icon"], &m["icon"]].into_iter().find_map(|i| i.as_str().and_then(crate::glyph::known)).unwrap_or("box"))
+        })
+    })
+}
+
 pub(crate) fn usable(app: &App, terminals: bool) -> Vec<(String, String, &'static str)> {
     let e = &app.extensions;
     let mut out = vec![];

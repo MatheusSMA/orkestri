@@ -203,6 +203,7 @@ function show(which) {
   if (model) model.visible = which === 'model';
   if (gcode) gcode.group.visible = which === 'gcode';
   $('layers').style.display = which === 'gcode' && gcode ? 'flex' : 'none';
+  if ($('steps')) $('steps').style.display = which === 'model' && steps.length > 1 ? 'flex' : 'none';
   $('legend').style.display = which === 'model' && info && info.over > 0 ? 'block' : 'none';
   $('printer').style.display = which === 'printer' ? 'block' : 'none';
   if (which === 'model' && info) $('name').textContent = info.name;
@@ -237,9 +238,57 @@ async function load(name, force) {
     return `${gcode.layers.length} camadas`;
   }
   watched.model = name; store('model', name);
-  showModel(await parseModel(bytes.buffer, name), name);
+  const geo = await parseModel(bytes.buffer, name);
+  step(geo, name);
+  showModel(geo, name);
   show('model');
   return summary();
+}
+
+// ---- Steps: every version of the model the agent saves is a step the person can go back to (BUGS #409) ----
+const steps = [];
+let at = -1;
+function step(geo, name) {
+  if (steps.length && steps[steps.length - 1].name !== name) steps.length = 0;
+  steps.push({ geo: geo.clone(), name, note: '', time: new Date().toLocaleTimeString().slice(0, 5) });
+  if (steps.length > 60) steps.shift();
+  at = steps.length - 1;
+  drawSteps();
+}
+function goTo(i) {
+  if (!steps[i]) return 'sem esse passo';
+  at = i;
+  showModel(steps[i].geo.clone(), steps[i].name);
+  show('model');
+  drawSteps();
+  return `passo ${i + 1} de ${steps.length}${steps[i].note ? ': ' + steps[i].note : ''}`;
+}
+function drawSteps() {
+  const box = $('steps');
+  box.style.display = steps.length > 1 && tab === 'model' ? 'flex' : 'none';
+  box.innerHTML = '<span class="label">Passos</span>';
+  steps.forEach((s, i) => {
+    const b = document.createElement('button');
+    b.textContent = i + 1;
+    b.title = `${s.time}${s.note ? ' · ' + s.note : ''}`;
+    if (i === at) b.className = 'on';
+    b.onclick = () => goTo(i);
+    box.appendChild(b);
+  });
+  const note = document.createElement('span');
+  note.className = 'note';
+  note.textContent = steps[at] && steps[at].note ? steps[at].note : (at === steps.length - 1 ? 'ao vivo' : steps[at] ? steps[at].time : '');
+  box.appendChild(note);
+  const play = document.createElement('button');
+  play.textContent = '▶';
+  play.title = 'Rever do começo';
+  play.onclick = replay;
+  box.appendChild(play);
+  box.scrollLeft = box.scrollWidth;
+}
+async function replay() {
+  for (let i = 0; i < steps.length; i++) { goTo(i); await new Promise((r) => setTimeout(r, 700)); }
+  return `${steps.length} passos`;
 }
 setInterval(async () => {
   for (const name of [watched.model, watched.gcode].filter(Boolean)) {
@@ -315,4 +364,9 @@ window.ork = {
   status,
   print,
   files: () => files || '(sem pasta)',
+  // Steps: what each saved version did (the person reads it under the step), going back, replaying them all.
+  note: (text) => { if (!steps.length) return 'nenhum passo ainda'; steps[steps.length - 1].note = String(text || ''); drawSteps(); return `passo ${steps.length}: ${text}`; },
+  steps: () => steps.map((s, i) => `${i + 1} ${s.time} ${s.note}`).join(String.fromCharCode(10)) || 'nenhum passo ainda',
+  step: (n) => goTo(n - 1),
+  replay,
 };

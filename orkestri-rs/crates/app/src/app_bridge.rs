@@ -72,6 +72,16 @@ pub fn plain(card: &str, spec: &Value, dir: &std::path::Path, vars: Vec<(String,
     }
 }
 
+/// Own (BUGS #407): the app's manifest entry card `card`'s program was started from (its `views`).
+pub fn spec(card: &str) -> Option<Value> {
+    state().plain.get(card)?.controller.as_ref().map(|c| c.1.clone())
+}
+
+/// Own (BUGS #407): placeholder `name` (`${instancePath}`, ...) of card `card`'s program, as it was started.
+pub fn var(card: &str, name: &str) -> Option<String> {
+    state().plain.get(card)?.controller.as_ref()?.2.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone())
+}
+
 /// Own (BUGS #78): card `card`'s program runs: from `app_path` (`${appPath}`), as process `pid` (`${pid}`); `more`
 /// are the placeholders known once it started (a web app's `${port}` and `${token}`).
 pub fn started(card: &str, app_path: &str, pid: u32, more: &[(&str, String)]) {
