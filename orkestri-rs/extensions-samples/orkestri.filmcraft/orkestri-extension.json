@@ -1,12 +1,12 @@
 {
   "id": "orkestri.filmcraft",
   "name": "FilmCraft",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/filmcraft",
-  "description": "FilmCraft, a nonlinear video editor (timeline, cuts, titles, export), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads FilmCraft 0.21.0's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
-  "minAppVersion": "0.1.103",
+  "description": "FilmCraft, a nonlinear video editor (timeline, cuts, titles, export), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads FilmCraft 0.21.0 for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "minAppVersion": "0.1.106",
   "icon": "icon.png",
   "kinds": [
     "app"
@@ -29,10 +29,10 @@
         "window": true,
         "port": "auto",
         "download": {
-          "url": "https://github.com/storytold/filmcraft/releases/download/v0.21.0/filmcraft-0.21.0-windows-x64-portable.zip",
-          "sha256": "59aa7c7f8e4ad2bb14ce58622b4d22d7ed0142172c5597a6a3f81f6eb20862da",
-          "size": 122916385,
-          "version": "0.21.0",
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-29/filmcraft-0.21.0-orkestri-windows-x64-portable.zip",
+          "sha256": "bad4d7f95f0dc040c44bfd3aefd6165001c4db9785da784a4adaac3426d7b255",
+          "size": 122896530,
+          "version": "0.21.0-orkestri",
           "strip": 1
         },
         "command": "${appPath}/filmcraft.exe",
@@ -44,7 +44,8 @@
         "env": {
           "FILMCRAFT_CONTROL_TOKEN": "${token}",
           "CRAFT_SUITE_DIR": "${dataPath}/themes",
-          "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json"
+          "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json",
+          "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"
         },
         "controller": {
           "command": "${extensionPath}/controller.exe",

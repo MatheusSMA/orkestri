@@ -1,12 +1,12 @@
 {
   "id": "orkestri.figcraft",
   "name": "FigCraft",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/figcraft",
-  "description": "FigCraft, interface design and prototyping (a Figma-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads FigCraft 0.18.1's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
-  "minAppVersion": "0.1.103",
+  "description": "FigCraft, interface design and prototyping (a Figma-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads FigCraft 0.18.1 for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "minAppVersion": "0.1.106",
   "icon": "icon.png",
   "kinds": [
     "app"
@@ -29,10 +29,10 @@
         "window": true,
         "port": "auto",
         "download": {
-          "url": "https://github.com/storytold/figcraft/releases/download/v0.18.1/figcraft-0.18.1-windows-x64-portable.zip",
-          "sha256": "158563f240eea42b939c328569dcf0d1b55545d89cbf035bfd5d354f351b0762",
-          "size": 102176915,
-          "version": "0.18.1",
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-29/figcraft-0.18.1-orkestri-windows-x64-portable.zip",
+          "sha256": "83bb030f37c3a28d80ca36c266ed743fc7247a985bc80ecbedac10f56088d007",
+          "size": 102096096,
+          "version": "0.18.1-orkestri",
           "strip": 1
         },
         "command": "${appPath}/figcraft.exe",
@@ -47,7 +47,8 @@
         ],
         "env": {
           "CRAFT_SUITE_DIR": "${dataPath}/themes",
-          "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json"
+          "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json",
+          "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"
         },
         "controller": {
           "command": "${extensionPath}/controller.exe",

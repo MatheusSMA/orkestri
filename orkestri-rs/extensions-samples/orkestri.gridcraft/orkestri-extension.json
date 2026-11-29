@@ -1,12 +1,12 @@
 {
   "id": "orkestri.gridcraft",
   "name": "GridCraft",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/gridcraft",
-  "description": "GridCraft, a spreadsheet (an Excel-like editor: formulas, charts, tables), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads GridCraft 0.19.1's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
-  "minAppVersion": "0.1.103",
+  "description": "GridCraft, a spreadsheet (an Excel-like editor: formulas, charts, tables), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads GridCraft 0.19.1 for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "minAppVersion": "0.1.106",
   "icon": "icon.png",
   "kinds": [
     "app"
@@ -29,10 +29,10 @@
         "window": true,
         "port": "auto",
         "download": {
-          "url": "https://github.com/storytold/gridcraft/releases/download/v0.19.1/gridcraft-0.19.1-windows-x64-portable.zip",
-          "sha256": "0b4bf8535f4904fac654326a360ff6d74ea6f4d184a8257c106388fafe74c9ac",
-          "size": 52149109,
-          "version": "0.19.1",
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-29/gridcraft-0.19.1-orkestri-windows-x64-portable.zip",
+          "sha256": "089d4d0dc4f1f396c1d863c99f0253bf3dd372576567cc20f2eb4306caca3f63",
+          "size": 52132766,
+          "version": "0.19.1-orkestri",
           "strip": 1
         },
         "command": "${appPath}/gridcraft.exe",
@@ -44,7 +44,8 @@
         "env": {
           "GRIDCRAFT_CONTROL_TOKEN": "${token}",
           "CRAFT_SUITE_DIR": "${dataPath}/themes",
-          "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json"
+          "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json",
+          "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"
         },
         "controller": {
           "command": "${extensionPath}/controller.exe",

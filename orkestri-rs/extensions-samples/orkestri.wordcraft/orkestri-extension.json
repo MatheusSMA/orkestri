@@ -1,12 +1,12 @@
 {
   "id": "orkestri.wordcraft",
   "name": "WordCraft",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/wordcraft",
-  "description": "WordCraft, a word processor (a Word-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads WordCraft 0.19.1's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
-  "minAppVersion": "0.1.103",
+  "description": "WordCraft, a word processor (a Word-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads WordCraft 0.19.1 for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "minAppVersion": "0.1.106",
   "icon": "icon.png",
   "kinds": [
     "app"
@@ -29,10 +29,10 @@
         "window": true,
         "port": "auto",
         "download": {
-          "url": "https://github.com/storytold/wordcraft/releases/download/v0.19.1/wordcraft-0.19.1-windows-x64-portable.zip",
-          "sha256": "15156fb90ad8d1fee5ba154ff87a76e9c85ebe0d013ffadb6e5ff776ec1ae8f2",
-          "size": 129929601,
-          "version": "0.19.1",
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-29/wordcraft-0.19.1-orkestri-windows-x64-portable.zip",
+          "sha256": "61779543301c241bfd8f8b0b0b1c1cf101ae4df8b3d09b5e815864c1ddb7d2e2",
+          "size": 129880668,
+          "version": "0.19.1-orkestri",
           "strip": 1
         },
         "command": "${appPath}/wordcraft.exe",
@@ -44,7 +44,8 @@
         "env": {
           "WORDCRAFT_CONTROL_TOKEN": "${token}",
           "CRAFT_SUITE_DIR": "${dataPath}/themes",
-          "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json"
+          "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json",
+          "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"
         },
         "controller": {
           "command": "${extensionPath}/controller.exe",

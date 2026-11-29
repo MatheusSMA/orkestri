@@ -11,39 +11,39 @@ OUT = os.path.dirname(HERE)
 # name, id, version, tag, sha256, size, strip, glyph, auth, token env, what it is (en), file types,
 # open / new / save, one visible example
 APPS = [
-    ("FigCraft", "figcraft", "0.18.1", "158563f240eea42b939c328569dcf0d1b55545d89cbf035bfd5d354f351b0762", 102176915, 1, "pencil-ruler", "none", None,
+    ("FigCraft", "figcraft", "0.18.1", "83bb030f37c3a28d80ca36c266ed743fc7247a985bc80ecbedac10f56088d007", 102096096, 1, "pencil-ruler", "none", None,
      "interface design and prototyping (a Figma-like editor)", ".figcraft (opens .fig, .penpot, .sketch, .svg; exports png, jpg, svg, pdf, webp)",
      "run file.open {\"path\":\"C:/x/a.figcraft\"}", "run file.new {}", "run file.saveAs {\"path\":\"C:/x/a.figcraft\"}",
      "run node.create {\"type\":\"rectangle\",\"x\":100,\"y\":100,\"width\":200,\"height\":120}"),
-    ("PhotoCraft", "photocraft", "0.23.1", "6317e764ecfa804227c38079311bea489283ab383ef040c81ef2fd6d86bd60b1", 143135209, 0, "image", "line", "PHOTOCRAFT_CONTROL_TOKEN",
+    ("PhotoCraft", "photocraft", "0.23.1", "d7d1ec8436683142e7967625c8452729e4ec6e3db119c368599ddea319c23dd3", 143488921, 0, "image", "line", "PHOTOCRAFT_CONTROL_TOKEN",
      "a photo editor (layers, brushes, filters, a Photoshop-like editor)", ".pcraft (opens psd, png, jpg, tif, webp, exr, ora)",
      "call app.open {\"path\":\"C:/x/a.png\"}", "run file.new {\"width\":1024,\"height\":1024}", "call app.save {\"path\":\"C:/x/a.png\"}",
      "run paint.stroke {\"points\":[[10,10,1],[400,300,1]],\"size\":20,\"color\":\"#ff0000\"}"),
-    ("AniCraft", "anicraft", "0.3.0", "0517bb09cd3ba8a053b7f8d44d3c34b5cda834f27501fcb8279b1ae2b6828514", 35927992, 0, "sparkles", "tools", "ANICRAFT_CONTROL_TOKEN",
+    ("AniCraft", "anicraft", "0.3.0", "a1fe3fa93367c7df8aa6321c4cb0c0d6846f1fc81ddd17b120569a1dabaf3448", 35911825, 0, "sparkles", "tools", "ANICRAFT_CONTROL_TOKEN",
      "a 2D animation editor (timeline, frames, tweens, a Flash-like editor)", ".anicraft (opens .fla/.xfl, imports svg; exports png, gif, apng, webp, svg, lottie, mp4, webm)",
      "run file.open {\"path\":\"a.anicraft\"}", "run file.new {\"width\":1280,\"height\":720,\"fps\":24}", "run file.save_as {\"path\":\"a.anicraft\"}",
      "run draw.rect {\"x\":10,\"y\":10,\"w\":50,\"h\":50}"),
-    ("FilmCraft", "filmcraft", "0.21.0", "59aa7c7f8e4ad2bb14ce58622b4d22d7ed0142172c5597a6a3f81f6eb20862da", 122916385, 1, "camera", "field", "FILMCRAFT_CONTROL_TOKEN",
+    ("FilmCraft", "filmcraft", "0.21.0", "bad4d7f95f0dc040c44bfd3aefd6165001c4db9785da784a4adaac3426d7b255", 122896530, 1, "camera", "field", "FILMCRAFT_CONTROL_TOKEN",
      "a nonlinear video editor (timeline, cuts, titles, export)", ".fcproj (imports video, audio, stills, AAF, FCP7 XML, OTIO; exports h264, hevc, prores, png, gif, wav, mp3)",
      "run file.open {\"path\":\"C:/x/a.fcproj\"}", "run file.newProject {\"name\":\"Edit\"}", "run file.saveAs {\"path\":\"C:/x/a.fcproj\"}",
      "run file.import {\"paths\":[\"C:/x/clip.mp4\"]}"),
-    ("VectorCraft", "vectorcraft", "0.24.1", "589d1c9c7090a05a033462af04042ee0a9dd3a188d7440a9f965799d2d66161d", 162939900, 1, "paintbrush", "none", None,
+    ("VectorCraft", "vectorcraft", "0.24.1", "11611f5f94a923a7c210a40c1ad44123496abe238417acc7719689b96b35f2fb", 162977943, 1, "paintbrush", "none", None,
      "vector art (an Illustrator-like editor)", ".vectorcraft (opens svg, svgz, pdf, ai, eps; exports svg, pdf, png, jpg, webp)",
      "call app.open {\"path\":\"C:/x/a.svg\"}", "run file.new {\"width\":1024,\"height\":768}", "call app.save {\"path\":\"C:/x/a.vectorcraft\"}",
      "run shape.rectangle {\"x\":100,\"y\":100,\"width\":200,\"height\":120}"),
-    ("GridCraft", "gridcraft", "0.19.1", "0b4bf8535f4904fac654326a360ff6d74ea6f4d184a8257c106388fafe74c9ac", 52149109, 1, "layout-grid", "line", "GRIDCRAFT_CONTROL_TOKEN",
+    ("GridCraft", "gridcraft", "0.19.1", "089d4d0dc4f1f396c1d863c99f0253bf3dd372576567cc20f2eb4306caca3f63", 52132766, 1, "layout-grid", "line", "GRIDCRAFT_CONTROL_TOKEN",
      "a spreadsheet (an Excel-like editor: formulas, charts, tables)", ".xlsx (also csv, tsv, json, html, pdf; opens xls, xlsb, ods)",
      "call app.open {\"path\":\"C:/x/a.xlsx\"}", "run file.new {}", "call app.save {\"path\":\"C:/x/a.xlsx\"}",
      "run cell.set {\"cell\":\"A1\",\"input\":\"Hello\"}"),
-    ("WordCraft", "wordcraft", "0.19.1", "15156fb90ad8d1fee5ba154ff87a76e9c85ebe0d013ffadb6e5ff776ec1ae8f2", 129929601, 1, "file-text", "line", "WORDCRAFT_CONTROL_TOKEN",
+    ("WordCraft", "wordcraft", "0.19.1", "61779543301c241bfd8f8b0b0b1c1cf101ae4df8b3d09b5e815864c1ddb7d2e2", 129880668, 1, "file-text", "line", "WORDCRAFT_CONTROL_TOKEN",
      "a word processor (a Word-like editor)", ".docx (also pdf, odt, rtf, html, md, tex, txt; opens .doc)",
      "run file.open {\"path\":\"C:/x/a.docx\"}", "run file.new {}", "run file.saveAs {\"path\":\"C:/x/a.docx\"}",
      "run text.insert {\"text\":\"Hello\"}"),
-    ("DeckCraft", "deckcraft", "0.20.0", "742230a2cc80460cac8346d91454e80bdde6b3d722055a517cf61ab8aa9e14b5", 111137479, 1, "layers", "none", None,
+    ("DeckCraft", "deckcraft", "0.20.0", "f4883e6ff7c60ffea2887b0487c050364df283d3e8199601356ed3a58be800b9", 111113064, 1, "layers", "none", None,
      "presentations (a PowerPoint-like editor)", ".deckcraft (also pptx, pdf, png, jpeg, gif; opens .ppt)",
      "call app.open {\"path\":\"C:/x/a.pptx\"}", "run file.new {}", "call app.save {\"path\":\"C:/x/a.pptx\"}",
      "run slide.new {\"title\":\"Hello\"}"),
-    ("SoundCraft", "soundcraft", "0.20.1", "9769223e26f727866b249fc5176caa8b3791a98c7d89e901b78f5f48aff03b82", 19876437, 1, "music", "none", None,
+    ("SoundCraft", "soundcraft", "0.20.1", "4b9521156d1c4830a4fd1839ca146cb7677daa7526fab61fb50a602d33655f8c", 19817165, 1, "music", "none", None,
      "a digital audio workstation (tracks, mixer, MIDI, effects)", ".scraft (imports audio, MIDI, video; bounces wav, aiff, flac)",
      "run session.open {\"path\":\"C:/x/a.scraft\"}", "run session.new {\"name\":\"Song\"}", "run session.save_as {\"path\":\"C:/x/a.scraft\"}",
      "run track.new {\"count\":2,\"format\":\"stereo\"}"),
@@ -53,22 +53,23 @@ for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open
     ext = f"orkestri.{app}"
     dest = os.path.join(OUT, ext)
     os.makedirs(dest, exist_ok=True)
-    url = f"https://github.com/storytold/{app}/releases/download/v{ver}/{app}-{ver}-windows-x64-portable.zip"
+    # BUGS #397: our own builds (tools/craft in the registry repo): the apps take Orkestri's colours from ORKESTRI_THEME_FILE.
+    url = f"https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-29/{app}-{ver}-orkestri-windows-x64-portable.zip"
     exe = "${appPath}/" + f"{app}.exe"
     # BUGS #397: the folder of the apps' themes, where Orkestri writes its own (they follow the canvas's colours).
-    env = {**({token_env: "${token}"} if token_env else {}), "CRAFT_SUITE_DIR": "${dataPath}/themes", "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json"}
+    env = {**({token_env: "${token}"} if token_env else {}), "CRAFT_SUITE_DIR": "${dataPath}/themes", "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json", "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"}
     manifest = {
-        "id": ext, "name": name, "version": "1.1.0", "publisher": "orkestri",
+        "id": ext, "name": name, "version": "1.2.0", "publisher": "orkestri",
         "author": "ArtCraft (storytold)", "authorUrl": f"https://github.com/storytold/{app}",
         "description": f"{name}, {what}, open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. "
-                       f"Installing it downloads {name} {ver}'s portable build for Windows x64 from its GitHub release (pinned sha256). "
+                       f"Installing it downloads {name} {ver} for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). "
                        f"Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
-        "minAppVersion": "0.1.103", "icon": "icon.png", "kinds": ["app"],
+        "minAppVersion": "0.1.106", "icon": "icon.png", "kinds": ["app"],
         "permissions": ["process", "localhost", "network", "files"],
         "agents": {"manual": "AGENTS.md"},
         "contributes": {"apps": [{
             "id": app, "name": name, "icon": glyph, "window": True, "port": "auto",
-            "download": {"url": url, "sha256": sha, "size": size, "version": ver, **({"strip": strip} if strip else {})},
+            "download": {"url": url, "sha256": sha, "size": size, "version": f"{ver}-orkestri", **({"strip": strip} if strip else {})},
             # PhotoCraft and FigCraft read and write files only under the folders given at launch: the card's folder.
             "command": exe, "args": ["--control", "${port}", *(["--automation-read-root", "${folder}", "--automation-write-root", "${folder}"] if app in ("photocraft", "figcraft") else []), "${file}"],
             **({"env": env} if env else {}),

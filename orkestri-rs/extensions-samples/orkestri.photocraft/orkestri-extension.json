@@ -1,12 +1,12 @@
 {
   "id": "orkestri.photocraft",
   "name": "PhotoCraft",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/photocraft",
-  "description": "PhotoCraft, a photo editor (layers, brushes, filters, a Photoshop-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads PhotoCraft 0.23.1's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
-  "minAppVersion": "0.1.103",
+  "description": "PhotoCraft, a photo editor (layers, brushes, filters, a Photoshop-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads PhotoCraft 0.23.1 for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "minAppVersion": "0.1.106",
   "icon": "icon.png",
   "kinds": [
     "app"
@@ -29,10 +29,10 @@
         "window": true,
         "port": "auto",
         "download": {
-          "url": "https://github.com/storytold/photocraft/releases/download/v0.23.1/photocraft-0.23.1-windows-x64-portable.zip",
-          "sha256": "6317e764ecfa804227c38079311bea489283ab383ef040c81ef2fd6d86bd60b1",
-          "size": 143135209,
-          "version": "0.23.1"
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-29/photocraft-0.23.1-orkestri-windows-x64-portable.zip",
+          "sha256": "d7d1ec8436683142e7967625c8452729e4ec6e3db119c368599ddea319c23dd3",
+          "size": 143488921,
+          "version": "0.23.1-orkestri"
         },
         "command": "${appPath}/photocraft.exe",
         "args": [
@@ -47,7 +47,8 @@
         "env": {
           "PHOTOCRAFT_CONTROL_TOKEN": "${token}",
           "CRAFT_SUITE_DIR": "${dataPath}/themes",
-          "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json"
+          "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json",
+          "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"
         },
         "controller": {
           "command": "${extensionPath}/controller.exe",
