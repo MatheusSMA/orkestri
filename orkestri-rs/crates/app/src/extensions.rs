@@ -952,7 +952,9 @@ fn open_app(app: &mut App, ext: &str, spec: &Value, at: Option<(f64, f64)>) {
     if let Some(page) = spec["page"].as_str() {
         let id = ork_core::random_uuid();
         let file = root().join(ext).join(page);
-        let url = format!("file:///{}?card={id}", file.to_string_lossy().replace('\\', "/"));
+        // Own (BUGS #399): the workspace's folder goes along (`files=`), served to the page by its own name.
+        let files = working_folder(app, &workspace).map_or(String::new(), |f| format!("&files=file:///{}/", f.replace('\\', "/").replace(' ', "%20")));
+        let url = format!("file:///{}?card={id}{files}", file.to_string_lossy().replace('\\', "/"));
         let ((w, h), mut fields) = crate::cards::portal::create(&app.store.state.preferences, &json!({ "id": id, "name": spec["name"], "url": url, "storageScope": "global" }));
         // No address bar: the page is the app's, as if it were Orkestri's own.
         fields["chromeHidden"] = json!(true);

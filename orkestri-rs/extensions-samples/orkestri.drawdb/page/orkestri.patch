@@ -1,0 +1,572 @@
+diff --git a/index.html b/index.html
+index baaa0eb..d0c2047 100644
+--- a/index.html
++++ b/index.html
+@@ -2,7 +2,7 @@
+ <html lang="en">
+   <head>
+     <meta charset="utf-8" />
+-    <link rel="icon" href="/favicon.ico" />
++    <link rel="icon" href="./favicon.ico" />
+ 
+     <meta name="viewport" content="width=device-width, initial-scale=1" />
+     <meta name="theme-color" content="#000000" />
+@@ -35,27 +35,13 @@
+     />
+     <meta name="twitter:card" content="summary_large_image" />
+ 
+-    <link rel="apple-touch-icon" href="/favicon.ico" />
+-    <link
+-      rel="stylesheet"
+-      href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css"
+-      crossorigin="anonymous"
+-    />
+-
+-    <link
+-      rel="stylesheet"
+-      href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.2/css/all.min.css"
+-      integrity="sha512-SnH5WK+bZxgPHs44uWIX+LLJAJ9/2PkPKZ5QiAj6Ta86w+fsb2TkcmfRyVX3pBnMFcV7oQPJkl9QevSCWr3W6A=="
+-      crossorigin="anonymous"
+-      referrerpolicy="no-referrer"
+-    />
++    <link rel="apple-touch-icon" href="./favicon.ico" />
+ 
+     <title>drawDB | Online database diagram editor and SQL generator</title>
+   </head>
+   <body theme-mode="light">
+     <noscript>You need to enable JavaScript to run this app.</noscript>
+     <div id="root"></div>
+-    <script src="/config.js"></script>
+-    <script type="module" src="/src/main.jsx"></script>
++    <script type="module" src="./src/main.jsx"></script>
+   </body>
+ </html>
+diff --git a/package.json b/package.json
+index e162327..ff39f59 100644
+--- a/package.json
++++ b/package.json
+@@ -1,73 +1,75 @@
+-{
+-  "name": "drawdb",
+-  "private": true,
+-  "version": "0.0.0",
+-  "type": "module",
+-  "scripts": {
+-    "dev": "vite",
+-    "build": "vite build",
+-    "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
+-    "preview": "vite preview",
+-    "prepare": "husky"
+-  },
+-  "dependencies": {
+-    "@dagrejs/dagre": "^3.1.1",
+-    "@dbml/core": "^3.13.9",
+-    "@dnd-kit/core": "^6.3.1",
+-    "@dnd-kit/sortable": "^10.0.0",
+-    "@dnd-kit/utilities": "^3.2.2",
+-    "@douyinfe/semi-ui": "^2.77.1",
+-    "@lexical/react": "^0.12.5",
+-    "@monaco-editor/react": "^4.7.0",
+-    "@vercel/analytics": "^1.2.2",
+-    "axios": "^1.20.0",
+-    "dexie": "^3.2.4",
+-    "dexie-react-hooks": "^1.1.7",
+-    "file-saver": "^2.0.5",
+-    "framer-motion": "^10.18.0",
+-    "html-to-image": "1.11.11",
+-    "i18next": "^23.11.4",
+-    "i18next-browser-languagedetector": "^8.0.0",
+-    "jsonschema": "^1.4.1",
+-    "jspdf": "^4.2.1",
+-    "jszip": "^3.10.1",
+-    "lexical": "^0.12.5",
+-    "lodash": "^4.18.1",
+-    "luxon": "^3.7.1",
+-    "nanoid": "^5.1.16",
+-    "node-sql-parser": "^5.4.0",
+-    "oracle-sql-parser": "^0.1.0",
+-    "react": "^18.2.0",
+-    "react-dom": "^18.2.0",
+-    "react-hotkeys-hook": "^4.4.1",
+-    "react-i18next": "^14.1.1",
+-    "react-router-dom": "^7.18.2",
+-    "react-tweet": "^3.3.1",
+-    "usehooks-ts": "^3.1.0",
+-    "uuid": "^14.0.1"
+-  },
+-  "devDependencies": {
+-    "@tailwindcss/postcss": "^4.0.14",
+-    "@types/react": "^18.2.43",
+-    "@types/react-dom": "^18.2.17",
+-    "@vitejs/plugin-react": "^6.0.3",
+-    "eslint": "^8.55.0",
+-    "eslint-config-prettier": "^9.1.0",
+-    "eslint-plugin-react": "^7.33.2",
+-    "eslint-plugin-react-hooks": "^4.6.0",
+-    "eslint-plugin-react-refresh": "^0.4.5",
+-    "husky": "^9.1.7",
+-    "lint-staged": "^16.4.0",
+-    "postcss": "^8.5.23",
+-    "prettier": "3.2.5",
+-    "tailwindcss": "^4.0.14",
+-    "vite": "^8.3.5"
+-  },
+-  "lint-staged": {
+-    "*.{js,jsx}": [
+-      "eslint --fix --max-warnings 0",
+-      "prettier --write"
+-    ],
+-    "*.{json,css,md,html}": "prettier --write"
+-  }
+-}
++{
++  "name": "drawdb",
++  "private": true,
++  "version": "0.0.0",
++  "type": "module",
++  "scripts": {
++    "dev": "vite",
++    "build": "vite build",
++    "lint": "eslint . --ext js,jsx --report-unused-disable-directives --max-warnings 0",
++    "preview": "vite preview",
++    "prepare": "husky"
++  },
++  "dependencies": {
++    "@dagrejs/dagre": "^3.1.1",
++    "@dbml/core": "^3.13.9",
++    "@dnd-kit/core": "^6.3.1",
++    "@dnd-kit/sortable": "^10.0.0",
++    "@dnd-kit/utilities": "^3.2.2",
++    "@douyinfe/semi-ui": "^2.77.1",
++    "@fortawesome/fontawesome-free": "6.5.2",
++    "@lexical/react": "^0.12.5",
++    "@monaco-editor/react": "^4.7.0",
++    "@vercel/analytics": "^1.2.2",
++    "axios": "^1.20.0",
++    "bootstrap-icons": "1.11.1",
++    "dexie": "^3.2.4",
++    "dexie-react-hooks": "^1.1.7",
++    "file-saver": "^2.0.5",
++    "framer-motion": "^10.18.0",
++    "html-to-image": "1.11.11",
++    "i18next": "^23.11.4",
++    "i18next-browser-languagedetector": "^8.0.0",
++    "jsonschema": "^1.4.1",
++    "jspdf": "^4.2.1",
++    "jszip": "^3.10.1",
++    "lexical": "^0.12.5",
++    "lodash": "^4.18.1",
++    "luxon": "^3.7.1",
++    "nanoid": "^5.1.16",
++    "node-sql-parser": "^5.4.0",
++    "oracle-sql-parser": "^0.1.0",
++    "react": "^18.2.0",
++    "react-dom": "^18.2.0",
++    "react-hotkeys-hook": "^4.4.1",
++    "react-i18next": "^14.1.1",
++    "react-router-dom": "^7.18.2",
++    "react-tweet": "^3.3.1",
++    "usehooks-ts": "^3.1.0",
++    "uuid": "^14.0.1"
++  },
++  "devDependencies": {
++    "@tailwindcss/postcss": "^4.0.14",
++    "@types/react": "^18.2.43",
++    "@types/react-dom": "^18.2.17",
++    "@vitejs/plugin-react": "^6.0.3",
++    "eslint": "^8.55.0",
++    "eslint-config-prettier": "^9.1.0",
++    "eslint-plugin-react": "^7.33.2",
++    "eslint-plugin-react-hooks": "^4.6.0",
++    "eslint-plugin-react-refresh": "^0.4.5",
++    "husky": "^9.1.7",
++    "lint-staged": "^16.4.0",
++    "postcss": "^8.5.23",
++    "prettier": "3.2.5",
++    "tailwindcss": "^4.0.14",
++    "vite": "^8.3.5"
++  },
++  "lint-staged": {
++    "*.{js,jsx}": [
++      "eslint --fix --max-warnings 0",
++      "prettier --write"
++    ],
++    "*.{json,css,md,html}": "prettier --write"
++  }
++}
+diff --git a/src/App.jsx b/src/App.jsx
+index 9ae9334..d696192 100644
+--- a/src/App.jsx
++++ b/src/App.jsx
+@@ -1,47 +1,19 @@
+-import { BrowserRouter, Routes, Route, useLocation } from "react-router-dom";
+-import { useLayoutEffect } from "react";
++import { MemoryRouter, Routes, Route } from "react-router-dom";
+ import Editor from "./pages/Editor";
+-import BugReport from "./pages/BugReport";
+-import Templates from "./pages/Templates";
+-import LandingPage from "./pages/LandingPage";
+ import SettingsContextProvider from "./context/SettingsContext";
+-import NotFound from "./pages/NotFound";
+-import MigrationBanner, { isLegacyHost } from "./components/MigrationBanner";
++import { cardDiagramId } from "./orkestri";
+ 
+-export default function App() {
+-  const routes = (
+-    <Routes>
+-      <Route path="/" element={<LandingPage />} />
+-      <Route path="/editor" element={<Editor />} />
+-      <Route path="/editor/diagrams/:id" element={<Editor />} />
+-      <Route path="/editor/templates/:id" element={<Editor />} />
+-      <Route path="/bug-report" element={<BugReport />} />
+-      <Route path="/templates" element={<Templates />} />
+-      <Route path="*" element={<NotFound />} />
+-    </Routes>
+-  );
++// Orkestri: only the editor, in memory (the page is index.html?card=…), on this card's own diagram.
++const theme = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+ 
++export default function App() {
+   return (
+-    <BrowserRouter>
++    <MemoryRouter initialEntries={[`/editor?theme=${theme}`]}>
+       <SettingsContextProvider>
+-        <RestoreScroll />
+-        {isLegacyHost() ? (
+-          <div className="h-full flex flex-col">
+-            <MigrationBanner />
+-            <div className="flex-1 min-h-0">{routes}</div>
+-          </div>
+-        ) : (
+-          routes
+-        )}
++        <Routes>
++          <Route path="*" element={<Editor forcedDiagramId={cardDiagramId} />} />
++        </Routes>
+       </SettingsContextProvider>
+-    </BrowserRouter>
++    </MemoryRouter>
+   );
+ }
+-
+-function RestoreScroll() {
+-  const location = useLocation();
+-  useLayoutEffect(() => {
+-    window.scroll(0, 0);
+-  }, [location.pathname]);
+-  return null;
+-}
+diff --git a/src/components/Workspace.jsx b/src/components/Workspace.jsx
+index dc34f44..86df0f0 100644
+--- a/src/components/Workspace.jsx
++++ b/src/components/Workspace.jsx
+@@ -30,6 +30,7 @@ import {
+   useNavigateWithParams,
+ } from "../hooks";
+ import FloatingControls from "./FloatingControls";
++import { OrkBridge } from "../orkestri";
+ import StartModal from "./StartModal";
+ import { Button, Modal } from "@douyinfe/semi-ui";
+ import { IconAlertTriangle } from "@douyinfe/semi-icons";
+@@ -544,6 +545,7 @@ export default function WorkSpace({ forcedDiagramId } = {}) {
+ 
+   return (
+     <div className="h-full flex flex-col overflow-hidden theme">
++      <OrkBridge />
+       <IdContext.Provider value={{ gistId, setGistId, version, setVersion }}>
+         <ControlPanel
+           title={title}
+diff --git a/src/main.jsx b/src/main.jsx
+index 1e8888d..b79c6fd 100644
+--- a/src/main.jsx
++++ b/src/main.jsx
+@@ -1,15 +1,44 @@
+ import ReactDOM from "react-dom/client";
+ import { LocaleProvider } from "@douyinfe/semi-ui";
+-import { Analytics } from "@vercel/analytics/react";
++import { loader } from "@monaco-editor/react";
++import * as monaco from "monaco-editor";
++import EditorWorker from "monaco-editor/esm/vs/editor/editor.worker?worker";
++import JsonWorker from "monaco-editor/esm/vs/language/json/json.worker?worker";
+ import App from "./App.jsx";
+ import en_US from "@douyinfe/semi-ui/lib/es/locale/source/en_US";
++import "bootstrap-icons/font/bootstrap-icons.css";
++import "@fortawesome/fontawesome-free/css/all.min.css";
+ import "./index.css";
+ import "./i18n/i18n.js";
++import { db } from "./data/db";
++import { DB } from "./data/constants";
++import { cardDiagramId } from "./orkestri";
+ 
+-const root = ReactDOM.createRoot(document.getElementById("root"));
+-root.render(
+-  <LocaleProvider locale={en_US}>
+-    <App />
+-    <Analytics />
+-  </LocaleProvider>,
++// Orkestri: no network. Monaco from the package (not its CDN), no analytics.
++self.MonacoEnvironment = {
++  getWorker: (_, label) => (label === "json" ? new JsonWorker() : new EditorWorker()),
++};
++loader.config({ monaco });
++
++// This card's diagram must exist before the editor loads it (saves only modify it).
++async function ensureDiagram() {
++  try {
++    const found = await db.diagrams.where("diagramId").equals(cardDiagramId).first();
++    if (!found)
++      await db.diagrams.add({
++        diagramId: cardDiagramId, database: DB.GENERIC, name: "Untitled diagram",
++        lastModified: new Date(), tables: [], references: [], notes: [], areas: [],
++        views: [], pan: { x: 0, y: 0 }, zoom: 1,
++      });
++  } catch (e) {
++    console.log(e);
++  }
++}
++
++ensureDiagram().then(() =>
++  ReactDOM.createRoot(document.getElementById("root")).render(
++    <LocaleProvider locale={en_US}>
++      <App />
++    </LocaleProvider>,
++  ),
+ );
+diff --git a/src/orkestri.jsx b/src/orkestri.jsx
+new file mode 100644
+index 0000000..16dfea7
+--- /dev/null
++++ b/src/orkestri.jsx
+@@ -0,0 +1,199 @@
++// Orkestri: drawDB inside an Orkestri card. `window.ork` is what linked agents call through
++// `orkestri portal eval "drawDB" "ork.…"`; every call answers a short printable string.
++import { useEffect, useRef } from "react";
++import { nanoid } from "nanoid";
++import { Parser } from "node-sql-parser";
++import { Parser as OracleParser } from "oracle-sql-parser";
++import { Cardinality, Constraint, DB, defaultBlue, defaultRelationshipColor } from "./data/constants";
++import { databases } from "./data/databases";
++import { importSQL } from "./utils/importSQL";
++import { exportSQL } from "./utils/exportSQL";
++import {
++  jsonToMySQL,
++  jsonToPostgreSQL,
++  jsonToSQLite,
++  jsonToMariaDB,
++  jsonToSQLServer,
++  jsonToOracleSQL,
++} from "./utils/exportSQL/generic";
++import { useAreas, useDiagram, useEnums, useNotes, useTypes, useViews } from "./hooks";
++
++export const card = new URLSearchParams(location.search).get("card") || "default";
++export const cardDiagramId = "orkestri-" + card;
++
++const DIALECTS = {
++  postgres: DB.POSTGRES, postgresql: DB.POSTGRES, pg: DB.POSTGRES,
++  mysql: DB.MYSQL, mariadb: DB.MARIADB, sqlite: DB.SQLITE,
++  mssql: DB.MSSQL, sqlserver: DB.MSSQL, transactsql: DB.MSSQL,
++  oracle: DB.ORACLESQL, oraclesql: DB.ORACLESQL,
++};
++const GENERIC_EXPORT = {
++  [DB.POSTGRES]: jsonToPostgreSQL, [DB.MYSQL]: jsonToMySQL, [DB.MARIADB]: jsonToMariaDB,
++  [DB.SQLITE]: jsonToSQLite, [DB.MSSQL]: jsonToSQLServer, [DB.ORACLESQL]: jsonToOracleSQL,
++};
++const dialectOf = (d, fallback) => {
++  if (!d) return fallback;
++  const db = DIALECTS[String(d).toLowerCase()];
++  if (!db) throw new Error(`unknown dialect "${d}" (postgres, mysql, mariadb, sqlite, mssql, oracle)`);
++  return db;
++};
++const fail = (e) => "error: " + (e?.location ? `line ${e.location.start.line}: ` : "") + (e?.message || e);
++
++// Renders nothing; keeps window.ork bound to the editor's live state.
++export function OrkBridge() {
++  const diagram = useDiagram();
++  const { notes, setNotes } = useNotes();
++  const { areas, setAreas } = useAreas();
++  const { types, setTypes } = useTypes();
++  const { enums, setEnums } = useEnums();
++  const { views, setViews } = useViews();
++  const s = useRef({});
++  s.current = { ...diagram, notes, setNotes, areas, setAreas, types, setTypes, enums, setEnums, views, setViews };
++  const waiters = useRef([]);
++  useEffect(() => {
++    const w = waiters.current.splice(0);
++    w.forEach((done) => done());
++  });
++
++  useEffect(() => {
++    // Answers `text` once React has drawn the change (so the next call sees it).
++    // ponytail: 400 ms fallback when a change renders nothing.
++    const drawn = (text) =>
++      new Promise((done) => {
++        waiters.current.push(() => done(text));
++        setTimeout(() => done(text), 400);
++      });
++    const S = () => s.current;
++    const below = () => Math.max(0, ...S().tables.map((t) => t.y + 60 + t.fields.length * 36)) + 60;
++    const fieldOf = (ref) => {
++      const [tn, fn] = String(ref).split(".");
++      const table = S().tables.find((t) => t.name === tn);
++      if (!table) throw new Error(`no table "${tn}"`);
++      const field = table.fields.find((f) => f.name === fn);
++      if (!field) throw new Error(`no field "${ref}"`);
++      return { table, field };
++    };
++    const json = () => {
++      const { tables, relationships, notes, areas, views, database, types, enums, sqlHeader } = S();
++      return {
++        tables, relationships, notes, subjectAreas: areas, views, database,
++        ...(databases[database].hasTypes && { types }),
++        ...(databases[database].hasEnums && { enums }),
++        ...(sqlHeader && { sqlHeader }),
++      };
++    };
++
++    window.ork = {
++      // SQL DDL (CREATE TABLE …, foreign keys) through drawDB's own importer, added to the diagram.
++      async sql(text, dialect) {
++        try {
++          const { database } = S();
++          const target = database === DB.GENERIC ? dialectOf(dialect, DB.POSTGRES) : database;
++          const ast = target === DB.ORACLESQL
++            ? new OracleParser().parse(text)
++            : new Parser().astify(text, { database: target });
++          const d = importSQL(ast, target, database);
++          const dy = S().tables.length ? below() : 0;
++          d.tables.forEach((t) => (t.y += dy));
++          S().setTables((p) => [...p, ...d.tables]);
++          S().setRelationships((p) => [...p, ...d.relationships]);
++          if (databases[database].hasTypes && d.types?.length) S().setTypes((p) => [...p, ...d.types]);
++          if (databases[database].hasEnums && d.enums?.length) S().setEnums((p) => [...p, ...d.enums]);
++          return await drawn(`${d.tables.length} tables, ${d.relationships.length} relationships added`);
++        } catch (e) { return fail(e); }
++      },
++      // {name, fields:[{name, type, primary, notNull, unique, increment, default, comment}], x, y, color}
++      async addTable(t) {
++        try {
++          if (!t?.name) throw new Error("name needed");
++          if (S().tables.some((x) => x.name === t.name)) throw new Error(`table "${t.name}" exists`);
++          const n = S().tables.length;
++          const fields = (t.fields?.length ? t.fields : [{ name: "id", type: "INT", primary: true }]).map((f) => {
++            const m = String(f.type || "INT").toUpperCase().match(/^([^(]+)(?:\((.*)\))?$/);
++            return {
++              name: f.name, type: m[1].trim(), ...(m[2] && { size: m[2] }),
++              default: f.default ?? "", check: "", primary: !!f.primary, unique: !!f.unique,
++              unsigned: false, notNull: !!(f.notNull || f.primary), increment: !!f.increment,
++              comment: f.comment ?? "", id: nanoid(),
++            };
++          });
++          const table = {
++            id: nanoid(), name: t.name,
++            x: t.x ?? 54 + (n % 4) * 274, y: t.y ?? 40 + Math.floor(n / 4) * 320,
++            locked: false, fields, comment: t.comment ?? "", indices: [], uniqueConstraints: [],
++            color: t.color ?? defaultBlue, collapsed: false,
++          };
++          S().addTable({ table, index: n });
++          return await drawn(`${table.name} (${fields.length} fields)`);
++        } catch (e) { return fail(e); }
++      },
++      // {from:"orders.user_id", to:"users.id", name?, onDelete?, onUpdate?}
++      async addRelation(r) {
++        try {
++          const a = fieldOf(r.from);
++          const b = fieldOf(r.to);
++          const au = a.field.unique || a.field.primary;
++          const bu = b.field.unique || b.field.primary;
++          const cardinality = au && bu ? Cardinality.ONE_TO_ONE : au && !bu ? Cardinality.ONE_TO_MANY : Cardinality.MANY_TO_ONE;
++          S().addRelationship({
++            id: nanoid(), name: r.name || `fk_${a.table.name}_${a.field.name}_${b.table.name}`,
++            startTableId: a.table.id, startFieldId: a.field.id, endTableId: b.table.id, endFieldId: b.field.id,
++            fields: [{ startFieldId: a.field.id, endFieldId: b.field.id }],
++            cardinality, updateConstraint: r.onUpdate || Constraint.NONE, deleteConstraint: r.onDelete || Constraint.NONE,
++            color: defaultRelationshipColor,
++          });
++          return await drawn(`${r.from} -> ${r.to} (${cardinality})`);
++        } catch (e) { return fail(e); }
++      },
++      // Tables (fields with PK/NN/UQ) and relationships, a line each.
++      list() {
++        const { tables, relationships, database } = S();
++        const name = (tid, fid) => {
++          const t = tables.find((x) => x.id === tid);
++          return `${t?.name}.${t?.fields.find((f) => f.id === fid)?.name}`;
++        };
++        const lines = [`database: ${database}`];
++        tables.forEach((t) => lines.push(`${t.name}(` + t.fields.map((f) =>
++          [f.name, f.type + (f.size ? `(${f.size})` : ""), f.primary && "PK", f.notNull && !f.primary && "NN", f.unique && "UQ"].filter(Boolean).join(" ")).join(", ") + ")"));
++        relationships.forEach((r) => lines.push(`${name(r.startTableId, r.startFieldId)} -> ${name(r.endTableId, r.endFieldId)} (${r.cardinality})`));
++        return lines.length > 1 ? lines.join("\n") : "(empty)";
++      },
++      // The diagram as drawDB's JSON export.
++      json() { return JSON.stringify(json()); },
++      // Replaces the diagram with a drawDB JSON (text or object).
++      async load(j) {
++        try {
++          const d = typeof j === "string" ? JSON.parse(j) : j;
++          S().setDatabase(d.database || DB.GENERIC);
++          S().setTables(d.tables || []);
++          S().setRelationships(d.relationships || d.references || []);
++          S().setNotes(d.notes || []);
++          S().setAreas(d.subjectAreas || d.areas || []);
++          S().setViews(d.views || []);
++          S().setTypes(d.types || []);
++          S().setEnums(d.enums || []);
++          S().setSqlHeader(d.sqlHeader || "");
++          return await drawn(`${(d.tables || []).length} tables`);
++        } catch (e) { return fail(e); }
++      },
++      // SQL from drawDB's exporter. A generic diagram exports to any dialect (default postgres).
++      exportSql(dialect) {
++        try {
++          const d = json();
++          const src = { ...d, references: d.relationships, types: S().types, enums: S().enums };
++          if (d.database !== DB.GENERIC) {
++            const want = dialectOf(dialect, d.database);
++            if (want !== d.database) return `error: this diagram is ${d.database}; it exports only to it`;
++            return exportSQL(src);
++          }
++          return GENERIC_EXPORT[dialectOf(dialect, DB.POSTGRES)](src);
++        } catch (e) { return fail(e); }
++      },
++      async clear() {
++        ["setTables", "setRelationships", "setNotes", "setAreas", "setViews", "setTypes", "setEnums"].forEach((k) => S()[k]([]));
++        return await drawn("ok");
++      },
++    };
++  }, []);
++  return null;
++}
+diff --git a/src/pages/Editor.jsx b/src/pages/Editor.jsx
+index 337753d..f230ead 100644
+--- a/src/pages/Editor.jsx
++++ b/src/pages/Editor.jsx
+@@ -13,7 +13,7 @@ import ViewsContextProvider from "../context/ViewsContext";
+ import WorkSpace from "../components/Workspace";
+ import { useThemedPage } from "../hooks";
+ 
+-export default function Editor() {
++export default function Editor({ forcedDiagramId } = {}) {
+   useThemedPage();
+ 
+   return (
+@@ -29,7 +29,7 @@ export default function Editor() {
+                       <ViewsContextProvider>
+                         <TablesContextProvider>
+                           <SaveStateContextProvider>
+-                            <WorkSpace />
++                            <WorkSpace forcedDiagramId={forcedDiagramId} />
+                           </SaveStateContextProvider>
+                         </TablesContextProvider>
+                       </ViewsContextProvider>
+diff --git a/vite.config.js b/vite.config.js
+index 5a33944..3778a0e 100644
+--- a/vite.config.js
++++ b/vite.config.js
+@@ -3,5 +3,6 @@ import react from '@vitejs/plugin-react'
+ 
+ // https://vitejs.dev/config/
+ export default defineConfig({
++  base: './',
+   plugins: [react()],
+ })

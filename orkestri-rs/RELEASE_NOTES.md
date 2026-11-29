@@ -20,6 +20,17 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.105 (2026-11-29)
+
+### New
+
+- Page apps can read the workspace's folder: the files an agent writes there (a 3D model, a G-code) show in the card as they change.
+
+### Extensions
+
+- orkestri.print3d: Impressão 3D, the model a linked agent writes shown live with its overhangs in red, size and fit, a G-code's layers one by one, and a Klipper printer (Creality K1C) with its camera.
+- orkestri.drawdb: drawDB, database diagrams in a card; linked agents import SQL and add tables and relationships while you watch, and export SQL.
+
 ## 0.1.104 (2026-11-29)
 
 ### New

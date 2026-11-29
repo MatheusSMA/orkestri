@@ -1,0 +1,52 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Impressão 3D</title>
+<style>
+  :root { color-scheme: dark; --bg: #1c1c1e; --panel: #2c2c2e; --line: #3a3a3c; --text: #f2f2f7; --muted: #98989f; --accent: #0a84ff; --bad: #ff453a; --good: #30d158; }
+  @media (prefers-color-scheme: light) { :root { color-scheme: light; --bg: #f2f2f7; --panel: #ffffff; --line: #d1d1d6; --text: #1c1c1e; --muted: #6e6e73; } }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--bg); color: var(--text); font: 13px system-ui, "Segoe UI", sans-serif; }
+  #bar { position: absolute; top: 0; left: 0; right: 0; height: 40px; display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--panel); border-bottom: 1px solid var(--line); z-index: 2; }
+  #bar button { background: transparent; color: var(--muted); border: 0; padding: 6px 10px; border-radius: 7px; font: inherit; cursor: pointer; }
+  #bar button.on { background: var(--bg); color: var(--text); font-weight: 600; }
+  #name { font-weight: 600; margin-left: 6px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 30%; }
+  #facts { color: var(--muted); margin-left: auto; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  #view { position: absolute; top: 41px; left: 0; right: 0; bottom: 0; }
+  #empty { position: absolute; inset: 41px 0 0 0; display: flex; align-items: center; justify-content: center; color: var(--muted); text-align: center; padding: 24px; pointer-events: none; }
+  #layers { position: absolute; left: 12px; right: 12px; bottom: 12px; display: none; align-items: center; gap: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; z-index: 2; }
+  #layers input { flex: 1; accent-color: var(--accent); }
+  #printer { position: absolute; top: 41px; left: 0; right: 0; bottom: 0; display: none; padding: 14px; overflow: auto; z-index: 2; background: var(--bg); }
+  #printer .row { display: flex; gap: 8px; margin-bottom: 10px; align-items: center; }
+  #printer input { flex: 1; background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 7px; padding: 7px 9px; font: inherit; }
+  #printer button { background: var(--accent); color: #fff; border: 0; border-radius: 7px; padding: 7px 12px; font: inherit; font-weight: 600; cursor: pointer; }
+  #cam { width: 100%; max-height: 60%; object-fit: contain; background: #000; border-radius: 10px; display: none; }
+  #pstatus { color: var(--muted); white-space: pre-wrap; margin: 10px 0; }
+  .legend { position: absolute; right: 12px; top: 52px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; color: var(--muted); font-size: 12px; z-index: 2; display: none; }
+  .dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
+</style>
+<script type="importmap">
+{ "imports": { "three": "./vendor/three/build/three.module.min.js", "three/addons/": "./vendor/three/examples/jsm/" } }
+</script>
+</head>
+<body>
+<div id="bar">
+  <button id="tab-model" class="on">Modelo</button>
+  <button id="tab-gcode">G-code</button>
+  <button id="tab-printer">Impressora</button>
+  <span id="name"></span>
+  <span id="facts"></span>
+</div>
+<div id="view"></div>
+<div id="empty">Peça a um terminal ligado a este card: "modela X" — ele escreve o STL na pasta do espaço e a peça aparece aqui, atualizando a cada versão.</div>
+<div class="legend" id="legend"><span class="dot" style="background:#ff453a"></span>balanço sem apoio (&gt; 45°)</div>
+<div id="layers"><span id="layerText">Camada</span><input id="layer" type="range" min="1" max="1" value="1"></div>
+<div id="printer">
+  <div class="row"><input id="moon" placeholder="Moonraker da impressora: http://192.168.0.50:7125"><button id="saveMoon">Salvar</button></div>
+  <div class="row"><input id="camUrl" placeholder="Câmera: http://192.168.0.50:4408/webcam/?action=stream"></div>
+  <div id="pstatus">Sem impressora configurada.</div>
+  <img id="cam" alt="">
+</div>
+<script type="module" src="viewer.js"></script>
+</body>
+</html>

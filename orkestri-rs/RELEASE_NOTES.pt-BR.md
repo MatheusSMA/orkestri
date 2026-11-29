@@ -6,6 +6,17 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.105 (2026-11-29)
+
+### New
+
+- Apps de página leem a pasta do espaço: os arquivos que um agente grava lá (um modelo 3D, um G-code) aparecem no card conforme mudam.
+
+### Extensions
+
+- orkestri.print3d: Impressão 3D, o modelo que um agente ligado grava aparece ao vivo com os balanços em vermelho, tamanho e se cabe, o G-code camada por camada e a impressora Klipper (Creality K1C) com a câmera.
+- orkestri.drawdb: drawDB, diagramas de banco de dados num card; agentes ligados importam SQL e criam tabelas e relações enquanto você vê, e exportam o SQL.
+
 ## 0.1.104 (2026-11-29)
 
 ### New

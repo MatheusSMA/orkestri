@@ -1028,17 +1028,49 @@ pub fn local_page(url: &str) -> String {
     let Some(path) = url.strip_prefix("file:///") else { return url.to_owned() };
     // Own (BUGS #396): a query (a page app's `?card=`) goes along to the https name.
     let (path, query) = path.split_once('?').map_or((path, String::new()), |(p, q)| (p, format!("?{q}")));
+    // Own (owner request 2026-11-29, BUGS #399): a page app's `files=file:///<folder>/`, the card's workspace folder, is
+    // served by an https name of its own too, so the page reads the files an agent writes there (a model, a G-code).
+    let query = match query.split_once("files=file:///") {
+        Some((before, rest)) => {
+            let (folder, after) = rest.split_once('&').map_or((rest, String::new()), |(f, a)| (f, format!("&{a}")));
+            let folder = folder.replace("%20", " ").replace('/', "\\").trim_end_matches('\\').to_owned();
+            format!("{before}files=https://{}/{after}", files_host(&folder))
+        }
+        None => query,
+    };
     let path = path.replace("%20", " ");
     let file = std::path::Path::new(&path);
     let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else { return url.to_owned() };
-    let folder = folder.to_string_lossy().replace('/', "\\");
+    let host = host_of(&folder.to_string_lossy().replace('/', "\\"));
+    format!("https://{host}/{}{query}", name.to_string_lossy().replace(' ', "%20"))
+}
+
+/// Own (BUGS #399): the https name a page app reads the workspace's folder by. The page is another origin, so this one
+/// name allows cross-origin reads (`files:` in `local-pages.json`); it is random, kept per folder, so no page on the web
+/// can guess it.
+fn files_host(folder: &str) -> String {
+    let mut known: serde_json::Map<String, Value> = std::fs::read(local_pages()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+    let tagged = format!("files:{folder}");
+    if let Some((host, _)) = known.iter().find(|(_, v)| v.as_str().is_some_and(|v| v.eq_ignore_ascii_case(&tagged))) {
+        return host.clone();
+    }
+    let host = format!("f{}.local-page.orkestri", &ork_core::random_uuid().replace('-', "")[..24]);
+    if !crate::bridge::webview_folder().as_os_str().is_empty() {
+        known.insert(host.clone(), json!(tagged));
+        let _ = std::fs::write(local_pages(), Value::Object(known).to_string());
+    }
+    host
+}
+
+/// The https name of a folder of this computer, kept in `local-pages.json` so every portal maps it (map_local_pages).
+fn host_of(folder: &str) -> String {
     let host = format!("p{}.local-page.orkestri", &ork_ext::sha256_hex(folder.to_lowercase().as_bytes())[..12]);
     let mut known: serde_json::Map<String, Value> = std::fs::read(local_pages()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
-    if known.get(&host).and_then(Value::as_str) != Some(folder.as_str()) && !crate::bridge::webview_folder().as_os_str().is_empty() {
+    if known.get(&host).and_then(Value::as_str) != Some(folder) && !crate::bridge::webview_folder().as_os_str().is_empty() {
         known.insert(host.clone(), json!(folder));
         let _ = std::fs::write(local_pages(), Value::Object(known).to_string());
     }
-    format!("https://{host}/{}{query}", name.to_string_lossy().replace(' ', "%20"))
+    host
 }
 
 /// Every local page's folder mapped in `webview` (before it loads one of them).
@@ -1047,7 +1079,12 @@ fn map_local_pages(webview: &ICoreWebView2) {
     let known: serde_json::Map<String, Value> = std::fs::read(local_pages()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     for (host, folder) in known {
         if let Some(folder) = folder.as_str() {
-            unsafe { let _ = three.SetVirtualHostNameToFolderMapping(&HSTRING::from(host), &HSTRING::from(folder), COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS); }
+            // Own (BUGS #399): a page app's files folder is read cross-origin; any other page is its own only.
+            let (folder, kind) = match folder.strip_prefix("files:") {
+                Some(f) => (f, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW),
+                None => (folder, COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_DENY_CORS),
+            };
+            unsafe { let _ = three.SetVirtualHostNameToFolderMapping(&HSTRING::from(host), &HSTRING::from(folder), kind); }
         }
     }
 }

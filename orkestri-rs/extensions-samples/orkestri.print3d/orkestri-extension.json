@@ -1,0 +1,26 @@
+{
+  "id": "orkestri.print3d",
+  "name": "Impressão 3D",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "description": "3D printing in a card: the model a linked agent writes in the workspace's folder (STL, OBJ, 3MF, GLB) shown live as it changes, its unsupported overhangs in red, its size, volume and whether it fits; a G-code's layers one by one; the printer through Klipper's Moonraker (status, send and print, camera; made for the Creality K1C). The page comes in this package (three.js, MIT): no server, no browser.",
+  "minAppVersion": "0.1.105",
+  "icon": "icon.png",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "print3d",
+        "name": "Impressão 3D",
+        "icon": "box",
+        "page": "page/index.html"
+      }
+    ]
+  }
+}

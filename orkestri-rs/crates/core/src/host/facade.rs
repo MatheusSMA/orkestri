@@ -719,7 +719,11 @@ impl Facade {
                 let at = beside(&w, &terminal, size);
                 let id = crate::random_uuid();
                 let content = match page {
-                    Some(url) => json!({ "kind": "portal", "portal": { "id": id, "name": name, "url": format!("{url}?card={id}"), "storageScope": "global", "agentTerminalId": t["id"], "chromeHidden": true } }),
+                    // Own (BUGS #399): the workspace's folder goes along (`files=`), served to the page by its own name.
+                    Some(url) => {
+                        let files = w["workingDirectory"].as_str().filter(|f| !f.is_empty()).map_or(String::new(), |f| format!("&files=file:///{}/", f.replace('\\', "/").replace(' ', "%20")));
+                        json!({ "kind": "portal", "portal": { "id": id, "name": name, "url": format!("{url}?card={id}{files}"), "storageScope": "global", "agentTerminalId": t["id"], "chromeHidden": true } })
+                    }
                     None => json!({ "kind": "appWindow", "appWindow": { "app": key, "name": name, "autostart": true, "file": file } }),
                 };
                 let node = json!({ "id": id, "frame": { "x": at["x"], "y": at["y"], "width": size.0, "height": size.1 }, "zIndex": z, "isLocked": false, "isRedacted": false,

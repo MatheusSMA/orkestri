@@ -1,0 +1,28 @@
+{
+  "id": "orkestri.drawdb",
+  "name": "drawDB",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "drawDB",
+  "authorUrl": "https://github.com/drawdb-io/drawdb",
+  "description": "drawDB (AGPL-3.0), the database diagram editor, inside a card: its page comes in this package and opens in Orkestri itself, no server and no browser. Each card keeps its own diagram. Linked agents open it beside them and draw tables live while you watch: SQL DDL through drawDB's own importer, tables and relationships one by one, the diagram as JSON and its SQL export (PostgreSQL, MySQL, SQLite and more). Not made or endorsed by drawDB.",
+  "minAppVersion": "0.1.105",
+  "icon": "icon.png",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "drawdb",
+        "name": "drawDB",
+        "icon": "database",
+        "page": "page/index.html"
+      }
+    ]
+  }
+}
