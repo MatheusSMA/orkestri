@@ -15,3 +15,4 @@ Files: .fcproj (imports video, audio, stills, AAF, FCP7 XML, OTIO; exports h264,
 - example: `run file.import {"paths":["C:/x/clip.mp4"]}`
 
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
+It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

@@ -55,20 +55,22 @@ for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open
     os.makedirs(dest, exist_ok=True)
     url = f"https://github.com/storytold/{app}/releases/download/v{ver}/{app}-{ver}-windows-x64-portable.zip"
     exe = "${appPath}/" + f"{app}.exe"
-    env = {token_env: "${token}"} if token_env else {}
+    # BUGS #397: the folder of the apps' themes, where Orkestri writes its own (they follow the canvas's colours).
+    env = {**({token_env: "${token}"} if token_env else {}), "CRAFT_SUITE_DIR": "${dataPath}/themes", "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json"}
     manifest = {
-        "id": ext, "name": name, "version": "1.0.0", "publisher": "orkestri",
+        "id": ext, "name": name, "version": "1.1.0", "publisher": "orkestri",
         "author": "ArtCraft (storytold)", "authorUrl": f"https://github.com/storytold/{app}",
         "description": f"{name}, {what}, open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. "
                        f"Installing it downloads {name} {ver}'s portable build for Windows x64 from its GitHub release (pinned sha256). "
                        f"Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
-        "minAppVersion": "0.1.100", "icon": "icon.png", "kinds": ["app"],
+        "minAppVersion": "0.1.103", "icon": "icon.png", "kinds": ["app"],
         "permissions": ["process", "localhost", "network", "files"],
         "agents": {"manual": "AGENTS.md"},
         "contributes": {"apps": [{
             "id": app, "name": name, "icon": glyph, "window": True, "port": "auto",
             "download": {"url": url, "sha256": sha, "size": size, "version": ver, **({"strip": strip} if strip else {})},
-            "command": exe, "args": ["--control", "${port}", "${file}"],
+            # PhotoCraft and FigCraft read and write files only under the folders given at launch: the card's folder.
+            "command": exe, "args": ["--control", "${port}", *(["--automation-read-root", "${folder}", "--automation-write-root", "${folder}"] if app in ("photocraft", "figcraft") else []), "${file}"],
             **({"env": env} if env else {}),
             "controller": {"command": "${extensionPath}/controller.exe", "args": ["--auth", auth]},
         }]},
@@ -94,6 +96,7 @@ Files: {files}. Use absolute paths. Put JSON in a file and pass `--file params.j
 - example: `{example}`
 
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
+It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.
 """
     with open(os.path.join(dest, "AGENTS.md"), "w", encoding="utf-8", newline="\n") as f:
         f.write(agents)

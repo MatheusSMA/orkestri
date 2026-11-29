@@ -38,10 +38,10 @@ fn params(text: Option<&String>) -> Result<Value, String> {
     }
 }
 
-/// A file argument made absolute from the agent's folder.
+/// A file argument made absolute from the agent's folder, with `/` (PhotoCraft refuses `\`; Windows takes both).
 fn path(p: &str) -> String {
     let p = PathBuf::from(p);
-    if p.is_absolute() { p } else { PathBuf::from(std::env::var("ORKESTRI_CWD").unwrap_or_default()).join(p) }.to_string_lossy().into_owned()
+    if p.is_absolute() { p } else { PathBuf::from(std::env::var("ORKESTRI_CWD").unwrap_or_default()).join(p) }.to_string_lossy().replace('\\', "/")
 }
 
 fn answer(auth: &str, args: &[String]) -> Result<String, String> {

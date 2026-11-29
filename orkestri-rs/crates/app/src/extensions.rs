@@ -387,6 +387,52 @@ fn packaged(dir: &std::path::Path, spec: &Value, card: bool) -> Option<Result<Op
     Some(if dir.join(path).is_dir() { Ok(Some(dir.join(path))) } else { Err(format!("the package has no folder {path}")) })
 }
 
+/// Own (owner request 2026-11-29, BUGS #397): "o visual interno deles seguir o Orkestri". The ArtCraft apps read their
+/// themes from a folder (`CRAFT_SUITE_DIR`: `library/<id>.json`, `selection.json`) and watch it, so each package names
+/// one in its app's `env` and Orkestri writes its own theme there, "Orkestri", picked for both modes: the apps take the
+/// canvas's colours and follow every change of theme at once. Checked every frame against the last colours written.
+pub(crate) fn sync_craft_themes(app: &App) {
+    static LAST: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+    let t = &app.theme;
+    let hex = |c: Color32| format!("#{:02x}{:02x}{:02x}", c.r(), c.g(), c.b());
+    let mix = |a: Color32, b: Color32, k: f32| Color32::from_rgb((a.r() as f32 * (1.0 - k) + b.r() as f32 * k) as u8, (a.g() as f32 * (1.0 - k) + b.g() as f32 * k) as u8, (a.b() as f32 * (1.0 - k) + b.b() as f32 * k) as u8);
+    let on_accent = if 0.299 * t.accent.r() as f32 + 0.587 * t.accent.g() as f32 + 0.114 * t.accent.b() as f32 > 150.0 { Color32::from_rgb(0x14, 0x14, 0x18) } else { Color32::WHITE };
+    let colors = json!({ "accent.solid": hex(t.accent), "line.border": hex(t.border), "line.focus": hex(t.accent), "state.selected": hex(mix(t.bg, t.accent, 0.25)),
+        "surface.background": hex(t.background), "surface.panel": hex(t.bg), "surface.raised": hex(t.bg_elevated), "text.muted": hex(t.fg_muted), "text.normal": hex(t.fg), "text.on_accent": hex(on_accent) });
+    let dirs: Vec<PathBuf> = app.extensions.list.iter().filter(|(id, _)| app.extensions.enabled(id)).filter_map(|(id, m)| {
+        let m = m.as_ref().ok()?;
+        let dir = m["contributes"]["apps"].as_array()?.iter().find_map(|a| a["env"]["CRAFT_SUITE_DIR"].as_str())?;
+        Some(PathBuf::from(dir.replace("${dataPath}", &data_of(id).to_string_lossy())))
+    }).collect();
+    let key = format!("{colors}{}{dirs:?}", t.dark);
+    if dirs.is_empty() || *LAST.lock().unwrap() == key {
+        return;
+    }
+    *LAST.lock().unwrap() = key;
+    let theme = json!({ "schema": "craft-design-theme", "schema_version": 1, "id": "orkestri", "name": "Orkestri", "version": 1, "variants": "both", "contrast_intent": "standard",
+        "seeds": { "accent": hex(t.accent), "neutral": hex(t.bg), "status": { "bad": hex(t.destructive), "good": hex(t.success), "info": hex(t.accent), "warn": hex(t.warning) } },
+        "shape": null, "light": colors, "dark": colors });
+    for dir in dirs {
+        let _ = std::fs::create_dir_all(dir.join("library"));
+        let _ = std::fs::write(dir.join("library").join("orkestri.json"), serde_json::to_string_pretty(&theme).unwrap_or_default());
+        // The selection: Orkestri's theme in both slots, the mode of the canvas; a revision past the last one.
+        let file = dir.join("selection.json");
+        let old: Value = std::fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
+        let revision = old["revision"].as_u64().unwrap_or(0) + 1;
+        let library = old["library_revision"].as_u64().unwrap_or(0) + 1;
+        let selection = json!({ "schema_version": 2, "revision": revision, "library_revision": library, "written_by": "orkestri",
+            "suite": { "theme_light": "orkestri", "theme_dark": "orkestri", "mode": if t.dark { "dark" } else { "light" } } });
+        let _ = std::fs::write(&file, serde_json::to_string_pretty(&selection).unwrap_or_default());
+        // Their own update offer stays quiet: the store updates them. An entry the apps cannot read is "managed by the
+        // launcher" for them (craft-update `pins`), read from `CRAFT_VERSIONS_FILE` beside the themes.
+        if let Some(data) = dir.parent() {
+            let apps: serde_json::Map<String, Value> = ["figcraft", "photocraft", "anicraft", "filmcraft", "vectorcraft", "gridcraft", "wordcraft", "deckcraft", "soundcraft"]
+                .iter().map(|a| (a.to_string(), json!("orkestri"))).collect();
+            let _ = std::fs::write(data.join("versions.json"), json!({ "apps": apps }).to_string());
+        }
+    }
+}
+
 /// Own (BUGS #86): whether an installed, enabled extension unlocks the built-in card `kind` (`contributes.cards`).
 pub(crate) fn unlocks(app: &App, kind: &str) -> bool {
     let e = &app.extensions;

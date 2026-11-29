@@ -740,6 +740,9 @@ impl Facade {
             let changed = self.d.mutate(&ws, &row["generation"], &mut |d| {
                 if let Some(n) = d["nodes"].as_array_mut().and_then(|n| n.iter_mut().find(|n| n["id"] == id.as_str())) {
                     (n["zIndex"], n["lastModifiedAt"]) = (json!(z), json!(now));
+                    // A card already there whose program is closed (Orkestri restarted) starts it again; a running one is
+                    // left as it is (the card starts nothing while its program runs).
+                    if page.is_none() { n["content"]["appWindow"]["_0"]["autostart"] = json!(true); }
                     // Another file for a card already there: its program starts again on it.
                     if let Some(f) = file && n["content"]["appWindow"]["_0"]["file"] != f {
                         n["content"]["appWindow"]["_0"]["file"] = json!(f);

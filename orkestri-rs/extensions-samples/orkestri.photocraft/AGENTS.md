@@ -15,3 +15,4 @@ Files: .pcraft (opens psd, png, jpg, tif, webp, exr, ora). Use absolute paths. P
 - example: `run paint.stroke {"points":[[10,10,1],[400,300,1]],"size":20,"color":"#ff0000"}`
 
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
+It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

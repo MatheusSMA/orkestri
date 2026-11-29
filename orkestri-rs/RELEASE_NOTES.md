@@ -20,6 +20,16 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.103 (2026-11-29)
+
+### Fixes
+
+- Craft apps: no update offer of their own (the store updates them); PhotoCraft and FigCraft save and take pictures in the workspace's folder; `orkestri app` starts an app card again after Orkestri restarts.
+
+### Extensions
+
+- orkestri.figcraft, orkestri.photocraft, orkestri.anicraft, orkestri.filmcraft, orkestri.vectorcraft, orkestri.gridcraft, orkestri.wordcraft, orkestri.deckcraft, orkestri.soundcraft: Craft 1.1.0, quiet updates, files in the workspace's folder and Orkestri's theme written for them.
+
 ## 0.1.102 (2026-11-29)
 
 ### New

@@ -15,3 +15,4 @@ Files: .scraft (imports audio, MIDI, video; bounces wav, aiff, flac). Use absolu
 - example: `run track.new {"count":2,"format":"stereo"}`
 
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
+It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

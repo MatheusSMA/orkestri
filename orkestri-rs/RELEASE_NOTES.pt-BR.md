@@ -6,6 +6,16 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.103 (2026-11-29)
+
+### Fixes
+
+- Apps Craft: sem aviso de atualização próprio (quem atualiza é a Loja); PhotoCraft e FigCraft gravam e tiram foto na pasta do espaço; `orkestri app` religa o app do card depois que o Orkestri reinicia.
+
+### Extensions
+
+- orkestri.figcraft, orkestri.photocraft, orkestri.anicraft, orkestri.filmcraft, orkestri.vectorcraft, orkestri.gridcraft, orkestri.wordcraft, orkestri.deckcraft, orkestri.soundcraft: Craft 1.1.0, sem aviso de atualização, arquivos na pasta do espaço e o tema do Orkestri escrito para eles.
+
 ## 0.1.102 (2026-11-29)
 
 ### New

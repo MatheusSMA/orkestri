@@ -15,3 +15,4 @@ Files: .docx (also pdf, odt, rtf, html, md, tex, txt; opens .doc). Use absolute 
 - example: `run text.insert {"text":"Hello"}`
 
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
+It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

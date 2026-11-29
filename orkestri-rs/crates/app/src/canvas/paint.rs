@@ -1096,6 +1096,7 @@ impl Canvas {
         let zoom = Rect::from_min_max(Pos2::new(right - (6.5 * 2.0 + 26.0 * 2.0 + 48.0 + 4.875 * 2.0), bottom - 35.75), Pos2::new(right, bottom));
         let map = Rect::from_min_max(Pos2::new(zoom.left() - 6.5 - 39.0, bottom - 35.75), Pos2::new(zoom.left() - 6.5, bottom));
         crate::meter::set_on(crate::extensions::unlocks(app, "tokenMeter"));
+        crate::extensions::sync_craft_themes(app); // Own (BUGS #397)
         // Own (owner request 2026-11-18): the agents' usage rings, between the floors and the minimap as in the original.
         let usage = crate::usage::pill_width(app).map(|w| Rect::from_min_max(Pos2::new(map.left() - 6.5 - w, bottom - 34.0), Pos2::new(map.left() - 6.5, bottom)));
         let next = usage.map_or(map.left(), |u| u.left());
