@@ -125,7 +125,12 @@ impl Management {
         if !plan["roleId"].is_null() && !self.d.has_roles() { return refuse(409, "Assigning a role is not available in this version. Recruit without --role."); }
         let manager_node = Self::node_of(w, &m["id"]).cloned().unwrap_or(Value::Null);
         let placed = self.ask("recruitFrame", json!({ "managerFrame": frame_of(&manager_node), "recruitSize": { "width": manager_node["frame"][1][0], "height": manager_node["frame"][1][1] },
-            "occupiedFrames": arr(w, "nodes").iter().filter(|n| **n != manager_node).map(frame_of).collect::<Vec<_>>(), "isCrossFloor": false, "isCrossWorkspace": false }))?;
+            "occupiedFrames": arr(w, "nodes").iter().filter(|n| **n != manager_node).map(frame_of).collect::<Vec<_>>(), "isCrossFloor": false, "isCrossWorkspace": false,
+            // Own (BUGS #394): the shape recruits follow, and the Maestro's recruits so far (its connected terminals).
+            "placement": or(&prefs["terminalPlacement"], json!("freeSpace")),
+            "siblingFrames": arr(w, "connections").iter().filter(|l| l["terminalIdA"] == m["id"] || l["terminalIdB"] == m["id"])
+                .filter_map(|l| [&l["terminalIdA"], &l["terminalIdB"]].into_iter().find(|t| **t != m["id"]).cloned())
+                .filter_map(|t| Self::node_of(w, &t).map(frame_of)).collect::<Vec<_>>() }))?;
         // The preset the core chose: it accepted exactly one of that name.
         let (id, created) = ((self.new_id)(), (self.now)());
         let preset = input["preset"].as_str().and_then(|name| presets.as_array().unwrap().iter().find(|p| p["name"].as_str().is_some_and(|n| same_name(n, name))).cloned());

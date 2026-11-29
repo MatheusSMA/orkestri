@@ -20,6 +20,25 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.100 (2026-11-29)
+
+### New
+
+- Agents work in your apps in front of you: with an app extension installed, a terminal opens it beside itself (`orkestri app`) and does the work there step by step, each change shown at once, inside Orkestri as its own window.
+- Where a Maestro's new terminals go (Settings › Terminals): near in free space, one over the other, or following a shape (row, column, grid, circle).
+
+### Extensions
+
+- orkestri.figcraft: FigCraft, interface design and prototyping, by ArtCraft, as its own window in a card; agents open and drive it while you watch.
+- orkestri.photocraft: PhotoCraft, photo editing, by ArtCraft, as its own window in a card; agents open and drive it while you watch.
+- orkestri.anicraft: AniCraft, 2D animation, by ArtCraft, as its own window in a card; agents open and drive it while you watch.
+- orkestri.filmcraft: FilmCraft, video editing, by ArtCraft, as its own window in a card; agents open and drive it while you watch.
+- orkestri.vectorcraft: VectorCraft, vector art, by ArtCraft, as its own window in a card; agents open and drive it while you watch.
+- orkestri.gridcraft: GridCraft, spreadsheets, by ArtCraft, as its own window in a card; agents open and drive it while you watch.
+- orkestri.wordcraft: WordCraft, documents (docx), by ArtCraft, as its own window in a card; agents open and drive it while you watch.
+- orkestri.deckcraft: DeckCraft, slides (pptx), by ArtCraft, as its own window in a card; agents open and drive it while you watch.
+- orkestri.soundcraft: SoundCraft, audio and music, by ArtCraft, as its own window in a card; agents open and drive it while you watch.
+
 ## 0.1.99 (2026-11-29)
 
 ### New

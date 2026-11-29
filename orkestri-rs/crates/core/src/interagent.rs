@@ -395,6 +395,14 @@ impl Broker {
             "wait" => self.wait(from, request.get("requestId")),
             "receive" => self.receive(from),
             // Own (BUGS #115): a file (`open`, its path in `target`) or a picture of the screen (`shot`) put on the canvas.
+            // Own (BUGS #393): an installed app's window card beside the caller (`app`, its name in `target`).
+            "app" => {
+                self.caller(from)?;
+                text(request.get("target"), 120)?;
+                if request.get("file").is_some_and(|f| !f.is_null()) { text(request.get("file"), 1024)?; }
+                let r = self.q("appOp", request.clone())?;
+                match r["error"].as_str() { Some(e) => Err(e.into()), None if r["text"].is_string() => Ok(r), None => Err("Invalid answer".into()) }
+            }
             "open" | "shot" => {
                 self.caller(from)?;
                 if method == "open" { text(request.get("target"), 1024)?; }

@@ -1276,13 +1276,16 @@ pub fn start(dir: &Path, data: &Path, app: &Value, last: &Value, program: Option
     let s = |k: &str| app[k].as_str().unwrap_or_default();
     let window = is_window(app);
     let port = match app["port"].as_u64() {
-        _ if window => 0,
+        // Own (owner request 2026-11-29, BUGS #393): a window app with `"port": "auto"` (the Craft apps' `--control`)
+        // gets one too: its controller reaches the program there, the person only sees its window in the card.
+        _ if window && app["port"] != "auto" => 0,
         Some(p) if TcpListener::bind(("127.0.0.1", p as u16)).is_err() => return Err(format!("port {p} is in use")),
         Some(p) => p as u16,
         None => free_port(last["port"].as_u64().map(|p| p as u16))?,
     };
     // `${token}`: a secret for a server that takes one (its card's address carries it).
-    let token = last["token"].as_str().filter(|t| t.len() == 32).map_or_else(|| uuid::Uuid::new_v4().simple().to_string(), str::to_owned);
+    // Own (BUGS #393): 64 hex characters (FilmCraft's control token must be; the others take any length).
+    let token = last["token"].as_str().filter(|t| t.len() == 32 || t.len() == 64).map_or_else(|| format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple()), str::to_owned);
     let program = program.map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let own = match instance {
         None => data.to_path_buf(),

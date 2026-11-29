@@ -1,0 +1,57 @@
+{
+  "id": "orkestri.gridcraft",
+  "name": "GridCraft",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "ArtCraft (storytold)",
+  "authorUrl": "https://github.com/storytold/gridcraft",
+  "description": "GridCraft, a spreadsheet (an Excel-like editor: formulas, charts, tables), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads GridCraft 0.19.1's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "minAppVersion": "0.1.100",
+  "icon": "layout-grid",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [
+    "process",
+    "localhost",
+    "network",
+    "files"
+  ],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "gridcraft",
+        "name": "GridCraft",
+        "icon": "layout-grid",
+        "window": true,
+        "port": "auto",
+        "download": {
+          "url": "https://github.com/storytold/gridcraft/releases/download/v0.19.1/gridcraft-0.19.1-windows-x64-portable.zip",
+          "sha256": "0b4bf8535f4904fac654326a360ff6d74ea6f4d184a8257c106388fafe74c9ac",
+          "size": 52149109,
+          "version": "0.19.1",
+          "strip": 1
+        },
+        "command": "${appPath}/gridcraft.exe",
+        "args": [
+          "--control",
+          "${port}",
+          "${file}"
+        ],
+        "env": {
+          "GRIDCRAFT_CONTROL_TOKEN": "${token}"
+        },
+        "controller": {
+          "command": "${extensionPath}/controller.exe",
+          "args": [
+            "--auth",
+            "line"
+          ]
+        }
+      }
+    ]
+  }
+}

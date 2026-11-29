@@ -184,7 +184,17 @@ fn body(app: &mut App, ui: &mut egui::Ui, content: Rect, tab: &'static str) {
             font_size(app, ui, &mut f, "defaultNoteFontSize");
             placement(app, ui, &mut f, "agentNotePlacement");
         }
-        "terminals" => size(app, ui, &mut f, "defaultTerminalSize"),
+        "terminals" => {
+            size(app, ui, &mut f, "defaultTerminalSize");
+            // Own (owner request 2026-11-29, BUGS #394): where a Maestro's recruits go (core recruitment.rs `placement`).
+            let d = texts(app, "defaults");
+            let value = app.store.state.preferences["terminalPlacement"].as_str().unwrap_or("freeSpace").to_owned();
+            let options = [("freeSpace", "placementNear"), ("stack", "placementOver"), ("row", "placementRow"), ("column", "placementColumn"), ("grid", "placementGrid"), ("circle", "placementCircle")]
+                .iter().map(|(k, label)| (k.to_string(), d(label).to_string())).collect();
+            if let Some(v) = choice(app, ui, &mut f, d("terminalPlacement"), "terminalPlacement", options, value) {
+                set(app, json!({ "terminalPlacement": v }));
+            }
+        }
         "portals" => {
             size(app, ui, &mut f, "defaultPortalSize");
             placement(app, ui, &mut f, "agentPortalPlacement");

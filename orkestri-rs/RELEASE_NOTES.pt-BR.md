@@ -6,6 +6,25 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.100 (2026-11-29)
+
+### New
+
+- Agentes trabalham nos seus apps na sua frente: com uma extensão de app instalada, o terminal abre o app ao lado dele (`orkestri app`) e faz o trabalho ali passo a passo, cada mudança aparecendo na hora, dentro do Orkestri como janela própria.
+- Onde nascem os terminais novos do Maestro (Configurações › Terminais): perto em espaço livre, um em cima do outro, ou seguindo um formato (linha, coluna, grade, círculo).
+
+### Extensions
+
+- orkestri.figcraft: FigCraft, design de interface e protótipos, da ArtCraft, como janela própria num card; agentes abrem e usam enquanto você vê.
+- orkestri.photocraft: PhotoCraft, edição de fotos, da ArtCraft, como janela própria num card; agentes abrem e usam enquanto você vê.
+- orkestri.anicraft: AniCraft, animação 2D, da ArtCraft, como janela própria num card; agentes abrem e usam enquanto você vê.
+- orkestri.filmcraft: FilmCraft, edição de vídeo, da ArtCraft, como janela própria num card; agentes abrem e usam enquanto você vê.
+- orkestri.vectorcraft: VectorCraft, arte vetorial, da ArtCraft, como janela própria num card; agentes abrem e usam enquanto você vê.
+- orkestri.gridcraft: GridCraft, planilhas, da ArtCraft, como janela própria num card; agentes abrem e usam enquanto você vê.
+- orkestri.wordcraft: WordCraft, documentos (docx), da ArtCraft, como janela própria num card; agentes abrem e usam enquanto você vê.
+- orkestri.deckcraft: DeckCraft, apresentações (pptx), da ArtCraft, como janela própria num card; agentes abrem e usam enquanto você vê.
+- orkestri.soundcraft: SoundCraft, áudio e música, da ArtCraft, como janela própria num card; agentes abrem e usam enquanto você vê.
+
 ## 0.1.99 (2026-11-29)
 
 ### New

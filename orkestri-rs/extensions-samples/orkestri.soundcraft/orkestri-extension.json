@@ -1,0 +1,54 @@
+{
+  "id": "orkestri.soundcraft",
+  "name": "SoundCraft",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "ArtCraft (storytold)",
+  "authorUrl": "https://github.com/storytold/soundcraft",
+  "description": "SoundCraft, a digital audio workstation (tracks, mixer, MIDI, effects), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads SoundCraft 0.20.1's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "minAppVersion": "0.1.100",
+  "icon": "music",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [
+    "process",
+    "localhost",
+    "network",
+    "files"
+  ],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "soundcraft",
+        "name": "SoundCraft",
+        "icon": "music",
+        "window": true,
+        "port": "auto",
+        "download": {
+          "url": "https://github.com/storytold/soundcraft/releases/download/v0.20.1/soundcraft-0.20.1-windows-x64-portable.zip",
+          "sha256": "9769223e26f727866b249fc5176caa8b3791a98c7d89e901b78f5f48aff03b82",
+          "size": 19876437,
+          "version": "0.20.1",
+          "strip": 1
+        },
+        "command": "${appPath}/soundcraft.exe",
+        "args": [
+          "--control",
+          "${port}",
+          "${file}"
+        ],
+        "controller": {
+          "command": "${extensionPath}/controller.exe",
+          "args": [
+            "--auth",
+            "none"
+          ]
+        }
+      }
+    ]
+  }
+}

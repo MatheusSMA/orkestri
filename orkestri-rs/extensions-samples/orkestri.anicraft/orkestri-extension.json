@@ -1,0 +1,56 @@
+{
+  "id": "orkestri.anicraft",
+  "name": "AniCraft",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "ArtCraft (storytold)",
+  "authorUrl": "https://github.com/storytold/anicraft",
+  "description": "AniCraft, a 2D animation editor (timeline, frames, tweens, a Flash-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads AniCraft 0.3.0's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "minAppVersion": "0.1.100",
+  "icon": "sparkles",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [
+    "process",
+    "localhost",
+    "network",
+    "files"
+  ],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "anicraft",
+        "name": "AniCraft",
+        "icon": "sparkles",
+        "window": true,
+        "port": "auto",
+        "download": {
+          "url": "https://github.com/storytold/anicraft/releases/download/v0.3.0/anicraft-0.3.0-windows-x64-portable.zip",
+          "sha256": "0517bb09cd3ba8a053b7f8d44d3c34b5cda834f27501fcb8279b1ae2b6828514",
+          "size": 35927992,
+          "version": "0.3.0"
+        },
+        "command": "${appPath}/anicraft.exe",
+        "args": [
+          "--control",
+          "${port}",
+          "${file}"
+        ],
+        "env": {
+          "ANICRAFT_CONTROL_TOKEN": "${token}"
+        },
+        "controller": {
+          "command": "${extensionPath}/controller.exe",
+          "args": [
+            "--auth",
+            "tools"
+          ]
+        }
+      }
+    ]
+  }
+}

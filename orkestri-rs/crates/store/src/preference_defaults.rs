@@ -60,6 +60,7 @@ pub fn preference_defaults() -> Map<String, Value> {
         "defaultNoteFontFamily": null,           // null: the interface's own monospace font
         "defaultStickyNoteColor": "yellow",
         "defaultNoteIsPreviewing": true,
+        "terminalPlacement": "freeSpace",        // Own (BUGS #394): where a Maestro's recruits go: freeSpace, stack, row, column, grid, circle
         "agentNotePlacement": "stack",           // where a note made by a terminal goes: 'stack' or 'freeSpace'
         "defaultPortalSize": { "width": 800, "height": 600 },
         "agentPortalPlacement": "stack",

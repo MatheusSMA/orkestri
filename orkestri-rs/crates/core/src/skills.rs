@@ -31,6 +31,8 @@ pub const COMMUNICATION: &[(&[&str], &str)] = &[
     // Own (owner request 2026-11-20, BUGS #115): files and pictures shown on the canvas.
     (&["open", "shot.png", "--name", "Name"], "show a file on the canvas as a card linked to you, beside you (an image as an image; the same path again is the same card; a URL makes a portal); prints its name. `see` it: its path and size, or a text file's text"),
     (&["shot"], "a picture of the whole screen, opened so; prints its name and path"),
+    // Own (owner request 2026-11-29, BUGS #393): an installed app extension, live beside the agent.
+    (&["app", "GridCraft", "sales.xlsx"], "open an installed app extension (its name, as under Extensions you can use) as its own window in a card linked to you, beside you, on the file when given (the same app again is that card); then drive it with `code \"GridCraft\" <op>` so the person watches you work in it"),
     // Own (owner request 2026-11-19, BUGS #75): notebook cells.
     (&["cell", "new", "Cell", "--after", "Load", "print(df.head())"], "create a notebook cell linked to you (Python, a Jupyter kernel); `--after` chains it into that cell's pipeline, whose cells share one kernel; code may be `--file path`; `cell edit \"Cell\" \"code\"` replaces it"),
     (&["cell", "run", "Cell"], "run it, wait, print its outputs (`run --pipeline \"Cell\"`: its whole pipeline in link order, stopping at an error); `cell read \"Cell\"`: code and last outputs"),
@@ -141,7 +143,10 @@ pub fn extension_manuals(profile: &Path) -> String {
         let text = fs::read_to_string(dir.join(file)).ok().filter(|t| t.len() <= 4096)?;
         Some(format!("### {} ({id})\n\n{}", m["name"].as_str().unwrap_or(id), text.trim()))
     }).collect();
-    if manuals.is_empty() { String::new() } else { format!("\n## Extensions you can use\n\n{}\n", manuals.join("\n\n")) }
+    // Own (owner request 2026-11-29, BUGS #393): "o melhor é sempre que a gente consiga ver sendo feito": an installed
+    // extension that fits the work is where the agent does it, in front of the person.
+    let lead = "When one of these fits what you were asked (a picture, a sheet, a document, slides, a diagram, sound, video), do the work in it where the person sees it: open its card beside you first (`orkestri app \"Name\"` for an app), work there step by step, then save the file too.";
+    if manuals.is_empty() { String::new() } else { format!("\n## Extensions you can use\n\n{lead}\n\n{}\n", manuals.join("\n\n")) }
 }
 
 fn read(file: &Path) -> std::io::Result<Option<String>> {
@@ -333,7 +338,7 @@ mod tests {
         for (args, _) in COMMUNICATION.iter().chain(MANAGEMENT) { assert!(crate::cli::parse(&v(args), id).is_ok(), "{args:?}"); }
         assert_eq!(crate::cli::parse(&v(&["recruit", "Name", "--role", "Role", "--dir", "path"]), id).unwrap()["input"], json!({ "name": "Name", "role": "Role", "dir": "path" }));
         let verbs = |c: &[(&[&'static str], &str)]| -> Vec<&'static str> { let mut s: Vec<&'static str> = c.iter().map(|(a, _)| a[0]).collect(); s.sort(); s.dedup(); s };
-        assert_eq!(verbs(COMMUNICATION), ["ask", "cancel", "capabilities", "card", "cell", "check", "computer", "draw", "list", "note", "open", "portal", "recall", "receive", "reply", "say", "see", "shot", "wait"]);
+        assert_eq!(verbs(COMMUNICATION), ["app", "ask", "cancel", "capabilities", "card", "cell", "check", "computer", "draw", "list", "note", "open", "portal", "recall", "receive", "reply", "say", "see", "shot", "wait"]);
         assert_eq!(verbs(MANAGEMENT), ["connect", "dismiss", "preset", "recruit", "role"]);
         let mut in_help: Vec<&str> = crate::cli::HELP.strip_prefix("Orkestri: ").unwrap().split(" | ").map(|part| part.split([' ', '/']).next().unwrap()).collect();
         in_help.sort(); in_help.dedup();
@@ -348,7 +353,7 @@ mod tests {
         assert_eq!(all.iter().map(|s| s.0).collect::<Vec<_>>(), ["orkestri", "orkestri-manager"]);
         for (name, content) in &all {
             assert!(content.starts_with(&format!("---\nname: {name}\ndescription: ")));
-            assert!(content.split('\n').count() <= 48); // BUGS #116: one line for `draw`; BUGS #194: `card`; #199: `computer`
+            assert!(content.split('\n').count() <= 49); // BUGS #393: `app`; BUGS #116: one line for `draw`; BUGS #194: `card`; #199: `computer`
             assert!(!content.to_lowercase().contains(&crate::old_name()), "{name} names the old product");
             assert!(!content.contains("undefined"));
         }
@@ -501,7 +506,8 @@ mod tests {
         ext("c.none", json!(false));
         ext("d.out", json!({ "manual": "../a.code/AGENTS.md" }));
         put(&pr.profile.join("extensions").join("state.json"), &json!({ "disabled": ["b.off"] }).to_string());
-        assert_eq!(extension_manuals(&pr.profile), "\n## Extensions you can use\n\n### Name a.code (a.code)\n\nuse a.code\n");
+        let manuals = extension_manuals(&pr.profile);
+        assert!(manuals.starts_with("\n## Extensions you can use\n\nWhen one of these fits") && manuals.ends_with("\n\n### Name a.code (a.code)\n\nuse a.code\n"), "{manuals}");
         pr.run(None).unwrap();
         let skill = fs::read_to_string(pr.file(".claude/skills", "orkestri")).unwrap();
         assert!(skill.starts_with(&skills("orkestri").unwrap()[0].1) && skill.ends_with("use a.code\n"));

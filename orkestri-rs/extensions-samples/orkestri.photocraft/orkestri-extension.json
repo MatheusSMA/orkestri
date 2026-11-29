@@ -1,0 +1,56 @@
+{
+  "id": "orkestri.photocraft",
+  "name": "PhotoCraft",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "ArtCraft (storytold)",
+  "authorUrl": "https://github.com/storytold/photocraft",
+  "description": "PhotoCraft, a photo editor (layers, brushes, filters, a Photoshop-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads PhotoCraft 0.23.1's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "minAppVersion": "0.1.100",
+  "icon": "image",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [
+    "process",
+    "localhost",
+    "network",
+    "files"
+  ],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "photocraft",
+        "name": "PhotoCraft",
+        "icon": "image",
+        "window": true,
+        "port": "auto",
+        "download": {
+          "url": "https://github.com/storytold/photocraft/releases/download/v0.23.1/photocraft-0.23.1-windows-x64-portable.zip",
+          "sha256": "6317e764ecfa804227c38079311bea489283ab383ef040c81ef2fd6d86bd60b1",
+          "size": 143135209,
+          "version": "0.23.1"
+        },
+        "command": "${appPath}/photocraft.exe",
+        "args": [
+          "--control",
+          "${port}",
+          "${file}"
+        ],
+        "env": {
+          "PHOTOCRAFT_CONTROL_TOKEN": "${token}"
+        },
+        "controller": {
+          "command": "${extensionPath}/controller.exe",
+          "args": [
+            "--auth",
+            "line"
+          ]
+        }
+      }
+    ]
+  }
+}

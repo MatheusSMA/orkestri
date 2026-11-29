@@ -323,6 +323,22 @@ pub fn describe_file(path: &str) -> String {
     }
 }
 /// The nearest free place right of the card `terminal` of `w` for a card of `size`, as notes and cells are placed.
+/// Own (BUGS #393): the window apps of the installed, enabled extensions: (`<extension>/<app>`, its name).
+fn window_apps() -> Vec<(String, String)> {
+    let root = std::path::PathBuf::from(std::env::var_os("ORKESTRI_PROFILE").unwrap_or_default()).join("extensions");
+    let state: Value = std::fs::read_to_string(root.join("state.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    let mut out = vec![];
+    for dir in std::fs::read_dir(&root).into_iter().flatten().flatten().map(|e| e.path()) {
+        let Some(m) = std::fs::read_to_string(dir.join("orkestri-extension.json")).ok().and_then(|t| serde_json::from_str::<Value>(&t).ok()) else { continue };
+        let Some(ext) = m["id"].as_str().filter(|id| dir.file_name().is_some_and(|f| f == *id)) else { continue };
+        if state["disabled"].as_array().is_some_and(|d| d.iter().any(|x| x == ext)) { continue; }
+        for a in m["contributes"]["apps"].as_array().into_iter().flatten().filter(|a| a["window"] == true) {
+            out.push((format!("{ext}/{}", a["id"].as_str().unwrap_or_default()), a["name"].as_str().unwrap_or_default().to_owned()));
+        }
+    }
+    out
+}
+
 fn beside(w: &Value, terminal: &Value, size: (f64, f64)) -> Value {
     let rect = |n: &Value| { let g = |i: usize, j: usize| n["frame"][i][j].as_f64().unwrap_or(0.0); json!({ "x": g(0, 0), "y": g(0, 1), "width": g(1, 0), "height": g(1, 1) }) };
     let placed = crate::geometry::handle_geometry("placeNode", &json!({ "workspaceId": w["id"], "placement": "freeSpace", "direction": "right",
@@ -667,6 +683,66 @@ impl Facade {
         let shown = links_of(&doc, &t["id"]).into_iter().find(|l| l.target.as_ref().and_then(Value::as_str) == Some(id.as_str())).map_or(String::new(), |l| l.name);
         Ok(if shot { format!("opened {}: {path}", json!(shown)) } else { format!("opened {}", json!(shown)) })
     }
+    /// Own (owner request 2026-11-29, BUGS #393): `orkestri app "<App>" [file]`: an installed app extension's own window
+    /// (GridCraft, PhotoCraft…) in a card beside the caller, linked to it, its program started at once (`autostart`) on
+    /// `file` when given; the same app again is that card (on that file). The person watches the agent work in it; the
+    /// app's controller answers `orkestri code`.
+    fn app_op(&self, p: &Value) -> Result<String, String> {
+        let Some((w, t)) = self.locate(&p["fromTerminalId"]) else { return Err("No workspace for this terminal".into()) };
+        let ws = w["id"].as_str().unwrap_or("").to_string();
+        let wanted = p["target"].as_str().unwrap_or("").trim().to_lowercase();
+        let apps = window_apps();
+        let Some((key, name)) = apps.iter().find(|(k, n)| n.to_lowercase() == wanted || k.to_lowercase() == wanted || k.rsplit('/').next() == Some(wanted.as_str())).cloned() else {
+            let names: Vec<&str> = apps.iter().map(|(_, n)| n.as_str()).collect();
+            return Err(if names.is_empty() { "No app extension is installed (Loja)".into() } else { format!("No app {wanted:?}; installed: {}", names.join(", ")) });
+        };
+        let file = p["file"].as_str().filter(|f| !f.is_empty());
+        let terminal = list(&w, "nodes").iter().find(|n| terminal_of(n).is_some_and(|x| x["id"] == t["id"])).cloned().unwrap_or(Value::Null);
+        let now = crate::iso(crate::now_ms()).unwrap_or_default();
+        let z = list(&w, "nodes").iter().filter_map(|n| n["zIndex"].as_i64()).max().unwrap_or(0) + 1;
+        let same = list(&w, "nodes").iter().find(|n| n.pointer("/content/appWindow/_0/app").and_then(Value::as_str) == Some(key.as_str())).and_then(|n| n["id"].as_str()).map(str::to_owned);
+        let id = match same {
+            Some(id) => id,
+            None => {
+                let at = beside(&w, &terminal, (900.0, 628.0));
+                let id = crate::random_uuid();
+                let node = json!({ "id": id, "frame": { "x": at["x"], "y": at["y"], "width": 900.0, "height": 628.0 }, "zIndex": z, "isLocked": false, "isRedacted": false,
+                    "groupId": null, "createdAt": now, "lastModifiedAt": now, "content": { "kind": "appWindow", "appWindow": { "app": key, "name": name, "autostart": true, "file": file } } });
+                self.d.create_node(&ws, &node)?;
+                id
+            }
+        };
+        let mut tries = 0;
+        loop {
+            let row = self.d.workspace(&ws).ok_or("No workspace for this terminal")?;
+            let doc = &row["workspace"];
+            let card = list(doc, "nodes").iter().find(|n| n["id"] == id.as_str()).cloned().ok_or("The card was not made")?;
+            let linked = list(doc, "terminalLinks").iter().any(|l| l["targetId"] == id.as_str() && terminal_id(doc, &l["terminalId"]) == t["id"]);
+            let link = json!({ "id": crate::random_uuid(), "createdAt": now, "terminalId": terminal["id"], "targetId": id, "ropePoints": super::management::rope(&terminal, &card) });
+            let changed = self.d.mutate(&ws, &row["generation"], &mut |d| {
+                if let Some(n) = d["nodes"].as_array_mut().and_then(|n| n.iter_mut().find(|n| n["id"] == id.as_str())) {
+                    (n["zIndex"], n["lastModifiedAt"]) = (json!(z), json!(now));
+                    // Another file for a card already there: its program starts again on it.
+                    if let Some(f) = file && n["content"]["appWindow"]["_0"]["file"] != f {
+                        n["content"]["appWindow"]["_0"]["file"] = json!(f);
+                        n["content"]["appWindow"]["_0"]["autostart"] = json!(true);
+                        n["content"]["appWindow"]["_0"]["restart"] = json!(true);
+                    }
+                }
+                if !linked {
+                    if !d["terminalLinks"].is_array() { d["terminalLinks"] = json!([]); }
+                    d["terminalLinks"].as_array_mut().unwrap().push(link.clone());
+                }
+            });
+            match changed {
+                Err(e) if e == "stale" && tries < 3 => tries += 1,
+                other => break other.map_err(|e| if e == "stale" { "The workspace changed meanwhile; run the command again".to_string() } else { e })?,
+            }
+        }
+        sync(&self.sup, &*self.d);
+        self.d.changed(&ws);
+        Ok(format!("opened {} (drive it with `orkestri code {} <op>`)", json!(name), json!(name)))
+    }
     /// Own (BUGS #296): picture `path` into album card `id` (a picture card first becomes the album of its picture), at
     /// the front; at least 480 by 360 so its pictures show.
     fn into_album(&self, ws: &str, id: &str, path: &str, z: i64, now: &str) -> Result<String, String> {
@@ -941,6 +1017,7 @@ impl Facade {
             // Own (owner request 2026-11-25, BUGS #239): Configurações › Agentes › Controle › Usar computador.
             "computerOp" => Ok(if self.d.preferences()["allowComputerUse"] == false { json!({ "error": "Usar computador está desligado em Configurações › Agentes › Controle" }) } else { json!({ "text": "ok" }) }),
             "openOp" => Ok(self.open_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
+            "appOp" => Ok(self.app_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
             "portalOp" => Ok(self.portal_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
             "codeOp" => Ok(self.code_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
             "cellOp" => Ok(self.cell_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),

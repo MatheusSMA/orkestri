@@ -3,7 +3,7 @@ use serde_json::{Map, Value, json};
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-pub const HELP: &str = "Orkestri: say \"answer\" [--thread topic] [--progress] | say --file path | recall topic [--turns N] | recruit Name [--preset Preset] [--command line] [--dir path] | recruit [Name] --replace Old --preset Preset|--command line | preset list/show | connect A B | dismiss Name | role list/show/create/assign | list | note create \"text\" [--name Name] | portal create URL [--name Name] | portal ACTION \"Portal\" [args] | see \"Name\" | open path|URL [--name Name] | shot [--name Name] | cell new \"Cell\" [--after \"Cell\"] \"code\" | cell edit \"Cell\" \"code\" | cell run [--pipeline] \"Cell\" | cell read \"Cell\" | draw \"Board\" --svg file|- | card read \"Card\" | card write \"Card\" JSON|--file path | computer screenshot|windows|focus|move|click|drag|type|key|scroll | note read \"Name\" [first line] [line count] | note write \"Name\" \"text\" | note edit \"Name\" \"old\" \"new\" | note edit \"Name\" --lines 3-5 \"new\" | ask \"Name\" \"message\" [--async] | ask --batch JSON | ask \"Name\" --raw \"input\\n\" | check \"Name\" [lines] | reply ID \"text\" | wait ID | cancel ID | receive | capabilities";
+pub const HELP: &str = "Orkestri: app App [file] | say \"answer\" [--thread topic] [--progress] | say --file path | recall topic [--turns N] | recruit Name [--preset Preset] [--command line] [--dir path] | recruit [Name] --replace Old --preset Preset|--command line | preset list/show | connect A B | dismiss Name | role list/show/create/assign | list | note create \"text\" [--name Name] | portal create URL [--name Name] | portal ACTION \"Portal\" [args] | see \"Name\" | open path|URL [--name Name] | shot [--name Name] | cell new \"Cell\" [--after \"Cell\"] \"code\" | cell edit \"Cell\" \"code\" | cell run [--pipeline] \"Cell\" | cell read \"Cell\" | draw \"Board\" --svg file|- | card read \"Card\" | card write \"Card\" JSON|--file path | computer screenshot|windows|focus|move|click|drag|type|key|scroll | note read \"Name\" [first line] [line count] | note write \"Name\" \"text\" | note edit \"Name\" \"old\" \"new\" | note edit \"Name\" --lines 3-5 \"new\" | ask \"Name\" \"message\" [--async] | ask --batch JSON | ask \"Name\" --raw \"input\\n\" | check \"Name\" [lines] | reply ID \"text\" | wait ID | cancel ID | receive | capabilities";
 /// `portal <op> "Portal" ...`: the actions on a linked portal's page (the app's portal_ops.rs carries them out).
 pub const PORTAL_OPS: [&str; 27] = ["music", "upload", "navigate", "back", "forward", "reload", "info", "text", "snapshot", "click", "fill", "type", "key", "select", "check", "uncheck", "hover", "scroll", "wait", "screenshot", "eval", "html", "drag", "focus", "clear", "logs", "dialog"];
 const MANAGED: [&str; 9] = ["recruit", "preset", "connect", "dismiss", "role", "noteCreate", "portalCreate", "chatSay", "chatRecall"];
@@ -64,6 +64,17 @@ pub fn parse(args: &[String], terminal_id: Option<&str>) -> Result<Value, String
                 done(request, named(vec![("target", json!(path.to_string_lossy()))]))
             }
             _ => Err("Usage: open <path|URL> [--name Name] | shot [--name Name]".into()),
+        };
+    }
+    // Own (owner request 2026-11-29, BUGS #393): an installed app extension's window beside this terminal, on a file.
+    if method == "app" {
+        return match rest {
+            [name] => done(request, vec![("target", json!(name))]),
+            [name, file] => {
+                let path = std::path::absolute(file).map_err(|e| format!("{file}: {e}"))?;
+                done(request, vec![("target", json!(name)), ("file", json!(path.to_string_lossy()))])
+            }
+            _ => Err("Usage: app \"App\" [file] (an installed app extension: GridCraft, PhotoCraft, ...)".into()),
         };
     }
     // Own (owner request 2026-11-19, BUGS #66): the program of a linked app card. Own (BUGS #94): any op, answered by
@@ -210,7 +221,7 @@ pub fn format(method: &str, result: &Value) -> String {
         if result["links"].as_array().is_some_and(|p| !p.is_empty()) { listed += &format!("\nLinked: {}", rows("links", &|p| format!("{} ({}{}{})", s(&p["name"]), kind(p), members(p), path(p)))); }
         return listed;
     }
-    if ["open", "shot"].contains(&method) && result["text"].is_string() { return s(&result["text"]); }
+    if ["open", "shot", "app"].contains(&method) && result["text"].is_string() { return s(&result["text"]); }
     if ["check", "note", "see", "portal", "code", "cell", "draw", "card"].contains(&method) && result["text"].is_string() { return s(&result["text"]); }
     // A settled request: its answer alone; otherwise one line with its status (and the id to `wait` on).
     let one = |r: &Value| match r["status"].as_str() {

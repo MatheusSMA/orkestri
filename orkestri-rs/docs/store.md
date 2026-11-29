@@ -1186,6 +1186,43 @@ submitting:
    kind and size. Nothing for the package to do but give the shell its folder; check it with `orkestri open` of a PNG
    inside the card: a linked picture card beside it, its path in `orkestri list`.
 
+### The Craft apps: agents work in them while the person watches (built 2026-11-29, BUGS #393)
+
+The owner's request: "tudo o agente consegue fazer, mas o melhor é sempre que a gente consiga ver sendo feito". Ask a
+terminal for a picture and PhotoCraft opens beside it, drawn in front of you; ask for a sheet and GridCraft fills
+itself. Never a page on 127.0.0.1: each app is its own native window inside its card. Nine packages, one per
+[ArtCraft](https://github.com/storytold) app (MIT or Apache-2.0, pure Rust): `orkestri.figcraft` (interface design),
+`orkestri.photocraft` (photos), `orkestri.anicraft` (2D animation), `orkestri.filmcraft` (video),
+`orkestri.vectorcraft` (vector art), `orkestri.gridcraft` (spreadsheet), `orkestri.wordcraft` (word processor),
+`orkestri.deckcraft` (slides), `orkestri.soundcraft` (audio). `extensions-samples/craft-control/make_packages.py`
+writes all nine from one table; their shared controller is `craft-control/` (`cargo build --release`, copied into each
+package as `controller.exe`).
+
+- **Download:** the app's own `<app>-<version>-windows-x64-portable.zip` from its GitHub release, pinned (sha256 and
+  size from the release's own digest); `strip: 1` where the zip wraps everything in one folder (all but PhotoCraft and
+  AniCraft). Windows only for now.
+- **A control port for a window app:** `"port": "auto"` on a `window: true` app gives it a free port (`ork_ext::start`;
+  a window app without it still gets none) and its `${port}` and `${token}`; the token is 64 hex characters (FilmCraft
+  demands exactly that). The program starts with `--control ${port}`; the apps that check a token get it in their own
+  variable (`GRIDCRAFT_CONTROL_TOKEN`, `WORDCRAFT_…`, `PHOTOCRAFT_…`, `FILMCRAFT_…`, `ANICRAFT_…`). The card's
+  controller is told both (`ORKESTRI_PORT`, `ORKESTRI_TOKEN`: `app_bridge::started` now carries them for window apps).
+- **`${file}`** in an app's `args`: the file an agent opened the card on (`appWindow.file`); without one the argument
+  is left out (`extensions.rs` `start_window`).
+- **`orkestri app "<App>" [file]`** (core `cli.rs`, `interagent.rs` `app`, facade `app_op`): the installed, enabled
+  window app of that name (or id) in a card beside the caller, linked to it, `autostart: true` so the card starts its
+  program at once (`cards/app_window.rs`); the same app again is the same card, a different file starts it again on
+  that file (`restart`). Unknown name: the answer lists the installed apps.
+- **The controller** (`craft-control`, `--auth none|line|field|tools`): `run <command> [json]` (`engine.execute`),
+  `call <method> [json]`, `commands [search]`, `shot [file]` (`ui.screenshot`), over the apps' JSON-lines protocol;
+  `line` sends the `auth` line first (GridCraft, WordCraft, PhotoCraft), `field` puts `token` in the request
+  (FilmCraft), `tools` wraps everything in `tools.call` with the agent's folder as its file roots (AniCraft). It waits
+  up to 20 s for a program still starting.
+- **The skill:** the "Extensions you can use" part of the `orkestri` skill opens with the rule: when an installed
+  extension fits the work, open its card beside you first and work there step by step, then save the file too.
+- Checked end to end in a test profile: a shell terminal ran `orkestri app GridCraft` (card beside it, linked, GridCraft
+  started with its port and token), then `orkestri code GridCraft run cell.set --file p.json` (`{"cell":"A1",…}`) and
+  `shot gc.png`: the picture shows A1 filled.
+
 ## An extension that unlocks a built-in card (built 2026-11-19, BUGS #86, #90: Jupyter)
 
 The owner's decision: "jupyter notebook é extensão, não nativo". Some cards cannot be drawn by an extension (the UI is
@@ -1604,6 +1641,10 @@ broad file access), which is the only way to deny a native program the network.
 
 - `extensions-samples/orkestri.handy`: Handy as the dictation (`dictation`, 1.1.0; Windows' MSI unpacked, Linux's
   AppImage extracted).
+
+- `extensions-samples/orkestri.figcraft`, `photocraft`, `anicraft`, `filmcraft`, `vectorcraft`, `gridcraft`,
+  `wordcraft`, `deckcraft`, `soundcraft`: the ArtCraft apps as window apps agents drive (BUGS #393; written by
+  `craft-control/make_packages.py`, controller from `craft-control/`).
 
 Try it:
 

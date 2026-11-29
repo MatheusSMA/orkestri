@@ -47,6 +47,15 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         return grabbed(app, ui, card, &node);
     }
     let spec = crate::extensions::enabled_spec(app, &key);
+    // Own (owner request 2026-11-29, BUGS #393): a card an agent opened (`orkestri app`) starts its program at once; on
+    // another file it starts again on that one.
+    if spec.is_some() && (f["autostart"] == true || f["restart"] == true) {
+        if f["restart"] == true {
+            app.extensions.windows.remove(&node);
+        }
+        let _ = app.store.change("node.patch", card.workspace_id, vec![json!(node), json!({ "content": { "kind": "appWindow", "patch": { "autostart": false, "restart": false } } })]);
+        crate::extensions::start_window(app, &key, &node);
+    }
     // Own (BUGS #97): a card of a terminal app made before the mark gets it (the core then treats it as a terminal).
     if spec.as_ref().is_some_and(|s| s["kind"] == "terminal") && f["terminal"] != true {
         let patch = Value::Object(crate::extensions::terminal_fields(&node));

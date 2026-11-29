@@ -86,6 +86,28 @@ fn placement(p: &Value) -> R<Value> {
     let anchor = frame(p.get("managerFrame"))?;
     let size = p.get("recruitSize");
     let mut f = frame(Some(&json!({ "x": anchor.x + anchor.w + 40.0, "y": anchor.y, "width": size.and_then(|s| s.get("width")), "height": size.and_then(|s| s.get("height")) })))?;
+    // Own (owner request 2026-11-29, BUGS #394): the preference `terminalPlacement`: "freeSpace" (the nearest clear place,
+    // as before), "stack" (each over the one before, 24 down and right) or a shape the recruits follow whatever is there:
+    // "row" to the Maestro's right, "column" under it, "grid" three wide at its right, "circle" around it.
+    let k = rows(p.get("siblingFrames")).map_or(0, |s| s.len()) as f64;
+    let last = rows(p.get("siblingFrames")).ok().and_then(|s| s.last().map(|l| frame(Some(l)))).transpose()?;
+    let (gap, w, h) = (40.0, f.w, f.h);
+    let shaped = match p["placement"].as_str().unwrap_or("freeSpace") {
+        "stack" => Some(last.map_or((f.x, f.y), |l| (l.x + 24.0, l.y + 24.0))),
+        "row" => Some((anchor.x + anchor.w + gap + k * (w + gap), anchor.y)),
+        "column" => Some((anchor.x, anchor.y + anchor.h + gap + k * (h + gap))),
+        "grid" => Some((anchor.x + anchor.w + gap + (k % 3.0) * (w + gap), anchor.y + (k / 3.0).floor() * (h + gap))),
+        "circle" => {
+            let (cx, cy) = (anchor.x + anchor.w / 2.0, anchor.y + anchor.h / 2.0);
+            let r = (anchor.w.max(anchor.h) + w.max(h)) / 2.0 + gap + (k / 8.0).floor() * (w.max(h) + gap);
+            let a = (k % 8.0) * std::f64::consts::TAU / 8.0;
+            Some(((cx + r * a.cos() - w / 2.0).round(), (cy + r * a.sin() - h / 2.0).round()))
+        }
+        _ => None,
+    };
+    if let Some((x, y)) = shaped {
+        return Ok(json!({ "frame": { "x": num(x), "y": num(y), "width": num(w), "height": num(h) } }));
+    }
     let mut occupied = vec![anchor];
     for o in rows(p.get("occupiedFrames"))? { occupied.push(frame(Some(o))?); }
     let hits = |f: &F, b: &F| f.x < b.x + b.w + 20.0 && f.x + f.w + 20.0 > b.x && f.y < b.y + b.h + 20.0 && f.y + f.h + 20.0 > b.y;
@@ -220,6 +242,21 @@ mod tests {
             assert!(r["result"]["status"].as_u64().unwrap() >= 400);
             assert!(r["result"]["body"].is_string());
         }
+    }
+
+    #[test]
+    fn recruits_follow_the_chosen_shape() {
+        let p = |placement: &str, siblings: Value| json!({ "managerFrame": { "x": 0, "y": 0, "width": 100, "height": 100 }, "recruitSize": { "width": 100, "height": 100 },
+            "occupiedFrames": [], "placement": placement, "siblingFrames": siblings });
+        let at = |placement: &str, siblings: Value| { let f = &handle("recruitFrame", &p(placement, siblings)).unwrap()["result"]["frame"]; (f["x"].as_f64().unwrap(), f["y"].as_f64().unwrap()) };
+        let one = json!([{ "x": 140, "y": 0, "width": 100, "height": 100 }]);
+        assert_eq!(at("row", one.clone()), (280.0, 0.0));
+        assert_eq!(at("column", one.clone()), (0.0, 280.0));
+        assert_eq!(at("stack", one.clone()), (164.0, 24.0));
+        assert_eq!(at("grid", json!([one[0], one[0], one[0]])), (140.0, 140.0));
+        assert_eq!(at("circle", json!([])), (140.0, 0.0));
+        assert_eq!(at("circle", json!([one[0], one[0]])), (0.0, 140.0));
+        assert_eq!(at("freeSpace", json!([])), (140.0, 0.0));
     }
 
     #[test]

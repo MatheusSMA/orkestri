@@ -1,0 +1,57 @@
+{
+  "id": "orkestri.wordcraft",
+  "name": "WordCraft",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "ArtCraft (storytold)",
+  "authorUrl": "https://github.com/storytold/wordcraft",
+  "description": "WordCraft, a word processor (a Word-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads WordCraft 0.19.1's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "minAppVersion": "0.1.100",
+  "icon": "file-text",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [
+    "process",
+    "localhost",
+    "network",
+    "files"
+  ],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "wordcraft",
+        "name": "WordCraft",
+        "icon": "file-text",
+        "window": true,
+        "port": "auto",
+        "download": {
+          "url": "https://github.com/storytold/wordcraft/releases/download/v0.19.1/wordcraft-0.19.1-windows-x64-portable.zip",
+          "sha256": "15156fb90ad8d1fee5ba154ff87a76e9c85ebe0d013ffadb6e5ff776ec1ae8f2",
+          "size": 129929601,
+          "version": "0.19.1",
+          "strip": 1
+        },
+        "command": "${appPath}/wordcraft.exe",
+        "args": [
+          "--control",
+          "${port}",
+          "${file}"
+        ],
+        "env": {
+          "WORDCRAFT_CONTROL_TOKEN": "${token}"
+        },
+        "controller": {
+          "command": "${extensionPath}/controller.exe",
+          "args": [
+            "--auth",
+            "line"
+          ]
+        }
+      }
+    ]
+  }
+}

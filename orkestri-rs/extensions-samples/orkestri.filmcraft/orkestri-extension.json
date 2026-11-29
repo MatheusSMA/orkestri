@@ -1,0 +1,57 @@
+{
+  "id": "orkestri.filmcraft",
+  "name": "FilmCraft",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "ArtCraft (storytold)",
+  "authorUrl": "https://github.com/storytold/filmcraft",
+  "description": "FilmCraft, a nonlinear video editor (timeline, cuts, titles, export), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads FilmCraft 0.21.0's portable build for Windows x64 from its GitHub release (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "minAppVersion": "0.1.100",
+  "icon": "camera",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [
+    "process",
+    "localhost",
+    "network",
+    "files"
+  ],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "filmcraft",
+        "name": "FilmCraft",
+        "icon": "camera",
+        "window": true,
+        "port": "auto",
+        "download": {
+          "url": "https://github.com/storytold/filmcraft/releases/download/v0.21.0/filmcraft-0.21.0-windows-x64-portable.zip",
+          "sha256": "59aa7c7f8e4ad2bb14ce58622b4d22d7ed0142172c5597a6a3f81f6eb20862da",
+          "size": 122916385,
+          "version": "0.21.0",
+          "strip": 1
+        },
+        "command": "${appPath}/filmcraft.exe",
+        "args": [
+          "--control",
+          "${port}",
+          "${file}"
+        ],
+        "env": {
+          "FILMCRAFT_CONTROL_TOKEN": "${token}"
+        },
+        "controller": {
+          "command": "${extensionPath}/controller.exe",
+          "args": [
+            "--auth",
+            "field"
+          ]
+        }
+      }
+    ]
+  }
+}

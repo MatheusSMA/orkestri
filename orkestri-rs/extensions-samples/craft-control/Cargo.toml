@@ -1,0 +1,18 @@
+[package]
+name = "craft-control"
+version = "1.0.0"
+edition = "2024"
+publish = false
+
+# Its own workspace: built apart from Orkestri; the exe goes into each Craft package as controller.exe.
+[workspace]
+
+[dependencies]
+serde_json = "1"
+
+[profile.release]
+opt-level = "z"
+lto = true
+panic = "abort"
+strip = true
+codegen-units = 1

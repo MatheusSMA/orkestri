@@ -50,7 +50,7 @@ pub struct Extensions {
     asking: Option<(ork_ext::Staged, bool)>,
     message: Option<(bool, String)>,
     /// Own (item 59): the apps that are a program's window, by card (BUGS #67: one program per card).
-    windows: HashMap<String, AppWindow>,
+    pub(crate) windows: HashMap<String, AppWindow>,
     /// Own (BUGS #65): apps being prepared (download, setup) since their extension was installed or enabled, by
     /// `<extension>/<app>`; a failure stays to be shown.
     preparing: HashMap<String, Prep>,
@@ -191,6 +191,15 @@ pub(crate) fn start_window(app: &mut App, key: &str, node: &str) {
     // workspace's working folder unless its sub-bar chose another.
     let folder = card_folder(app, node);
     fill_folder(&mut spec, &folder);
+    // Own (BUGS #393): `${file}`, the file an agent opened the card on (`orkestri app "App" file`); none: the argument goes.
+    let file = app.store.state.workspaces.iter().flat_map(|w| w["nodes"].as_array().into_iter().flatten()).find(|n| n["id"] == node)
+        .and_then(|n| n["content"]["appWindow"]["file"].as_str()).unwrap_or_default().to_owned();
+    if let Some(args) = spec["args"].as_array_mut() {
+        args.retain(|a| a != "${file}" || !file.is_empty());
+        for a in args.iter_mut().filter(|a| a.as_str().is_some_and(|s| s.contains("${file}"))) {
+            *a = json!(a.as_str().unwrap_or_default().replace("${file}", &file));
+        }
+    }
     let vars = [("${extensionPath}", dir.clone()), ("${dataPath}", data.clone()), ("${instancePath}", data.join("instances").join(node))];
     let mut vars: Vec<(String, String)> = vars.iter().map(|(k, v)| (k.to_string(), v.to_string_lossy().into_owned())).collect();
     vars.extend([("${instance}".to_owned(), node.to_owned()), ("${folder}".to_owned(), folder.clone())]);
@@ -218,7 +227,9 @@ pub(crate) fn start_window(app: &mut App, key: &str, node: &str) {
             let running = ork_ext::start(&dir, &data, &spec, &Value::Null, program.as_deref(), Some(&card), &env)?;
             // At once: the hook must be there before the program makes its window.
             let host = crate::native_window::Host::new(running.pid(), &card);
-            crate::app_bridge::started(&card, &program.as_deref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(), running.pid(), &[]);
+            // Own (BUGS #393): its control port and token, for its controller (a Craft app's `--control`).
+            let known = if running.port > 0 { vec![("${port}", running.port.to_string()), ("${token}", running.token.clone())] } else { vec![] };
+            crate::app_bridge::started(&card, &program.as_deref().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default(), running.pid(), &known);
             Ok((running, host))
         })();
         let _ = tell.send(started);
