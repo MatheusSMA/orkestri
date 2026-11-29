@@ -11,10 +11,15 @@ the person watches.
   re-read every 1.2 s: each new export shows at once.
 - **Steps**: each version of the model the agent saves is a numbered step at the bottom of the card, named by the agent
   (`ork.note`); a click shows that version again, ▶ replays them all. The latest is live.
+- **Agent** (owner request 2026-11-29): a chat column in the card. What the person writes is typed into the terminal
+  linked to the card (the page posts `orkestri:say:`, which Orkestri takes only from an installed extension's page); the
+  agent answers in `.orkestri/cards/<card>.md`, which the page shows.
+- **Fatiar**: layer height, infill, walls, supports and filament, then Fatiar: the agent slices with OrcaSlicer's engine
+  from the command line (no window), on the K1C's own profiles plus a small override, and opens the G-code here.
 - **G-code**: the extruding moves layer by layer (OrcaSlicer's `;TYPE:` comments colour walls, infill, support),
   with a slider, the estimated time and filament.
 - **OrcaSlicer** (AGPL-3.0): its own window in a card ("OrcaSlicer" in Adicionar, or `orkestri app "OrcaSlicer" file`): the copy installed under Program Files, else the official portable 2.5.3 zip (193 MB, pinned sha256) unpacked into Orkestri's folder.
-- **Printer**: Klipper's Moonraker by its address (status, temperatures, progress), send and print, and the camera's
-  MJPEG stream.
+- **Printer**: Klipper's Moonraker by its address (status, temperatures, progress), the Imprimir button (two clicks)
+  that sends the G-code and starts it, and the camera's MJPEG stream.
 - **Agents** (`AGENTS.md`): `orkestri app "Impressão 3D"`, then `orkestri portal eval "Impressão 3D" "ork.…"`:
   `open`, `summary`, `orientations`, `layer`, `view`, `printer`, `status`, `print`, `files`.

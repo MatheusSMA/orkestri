@@ -486,6 +486,46 @@ pub(crate) fn reveal(app: &mut App, ui: &egui::Ui, id: &str) {
     }
 }
 
+/// Own (owner request 2026-11-29, BUGS #415): what a page app's chat said (`postMessage('orkestri:say:<text>')`), by card,
+/// typed into its linked terminal on the next frame (`say_heard`).
+static HEARD: std::sync::Mutex<Vec<(String, String)>> = std::sync::Mutex::new(Vec::new());
+
+pub(crate) fn heard(node: &str, text: &str) {
+    HEARD.lock().unwrap_or_else(|e| e.into_inner()).push((node.to_owned(), text.to_owned()));
+}
+
+/// Own (BUGS #415): each text a page app's chat said goes to the first terminal linked to its card, with where to answer:
+/// `<folder>/.orkestri/cards/<card>.md`, which the page reads (its `files=`). With no terminal the page is told.
+pub(crate) fn say_heard(app: &mut App) {
+    let said = std::mem::take(&mut *HEARD.lock().unwrap_or_else(|e| e.into_inner()));
+    for (node, text) in said {
+        let Some(ws) = app.store.state.workspaces.iter().find(|w| w["nodes"].as_array().is_some_and(|n| n.iter().any(|n| n["id"] == node.as_str()))).cloned() else { continue };
+        let nodes = ws["nodes"].as_array().cloned().unwrap_or_default();
+        let name = nodes.iter().find(|n| n["id"] == node.as_str()).and_then(|n| n["content"]["portal"]["name"].as_str()).unwrap_or("card").to_owned();
+        // A portal's rope (`portalConnections`) or a generic link (`terminalLinks`).
+        let ropes = ws["portalConnections"].as_array().into_iter().flatten().filter(|l| l["portalNodeId"] == node.as_str());
+        let links = ws["terminalLinks"].as_array().into_iter().flatten().filter(|l| l["targetId"] == node.as_str());
+        let terminal = ropes.chain(links).find_map(|l| {
+            nodes.iter().find(|n| n["id"] == l["terminalId"] || n["content"]["terminal"]["id"] == l["terminalId"])?["content"]["terminal"]["id"].as_str().map(str::to_owned)
+        });
+        let reply = working_folder(app, ws["id"].as_str().unwrap_or_default()).map(|f| std::path::Path::new(&f).join(".orkestri").join("cards").join(format!("{node}.md")));
+        let sent = match (terminal, reply) {
+            (Some(terminal), Some(reply)) => {
+                let _ = std::fs::create_dir_all(reply.parent().unwrap_or(&reply));
+                // One line: a terminal without bracketed paste (a shell) refuses a multi-line prompt.
+                let said = text.split_whitespace().collect::<Vec<_>>().join(" ");
+                let prompt = format!("[{name}] {said} (Asked in the \"{name}\" card. Answer there, short, in the language of the person: write your reply to {}, replacing what it had.)", reply.display());
+                app.store.call("prompter.deliver", vec![json!(terminal), json!(prompt), json!([{ "kind": "text", "text": prompt }])]).map(|_| ()).map_err(|e| e.to_string())
+            }
+            (None, _) => Err(pick(app, "Ligue um terminal com um agente a este card para conversar.", "Link a terminal with an agent to this card to talk.").to_owned()),
+            (_, None) => Err(pick(app, "A área de trabalho não tem pasta.", "The workspace has no folder.").to_owned()),
+        };
+        if let Err(e) = sent {
+            crate::webview::call(&node, "Runtime.evaluate", json!({ "expression": format!("window.ork && ork.heard && ork.heard({})", json!(e)) }), |_| {});
+        }
+    }
+}
+
 /// The working folder of `workspace` when it is a folder on disk (`~` is the profile's home, as for its terminals).
 pub(crate) fn working_folder(app: &App, workspace: &str) -> Option<String> {
     let folder = app.store.state.workspaces.iter().find(|w| w["id"] == workspace)?["workingDirectory"].as_str()?.to_owned();

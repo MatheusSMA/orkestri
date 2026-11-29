@@ -6,6 +6,20 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.111 (2026-11-29)
+
+### New
+
+- Impressão 3D: o card tem um chat com o agente do terminal ligado, uma aba Fatiar (camada, preenchimento, paredes, suporte, filamento) que fatia com o motor do OrcaSlicer sem abrir a janela dele, e um botão Imprimir para a K1C.
+
+### Fixes
+
+- Um terminal que um agente abre num espaço do WSL com pasta Linux (`/home/...`) começa nela; a pasta virava um caminho do Windows quebrado e o terminal ficava preto.
+
+### Extensions
+
+- orkestri.print3d 1.3.0: o chat, a aba Fatiar e o botão Imprimir.
+
 ## 0.1.110 (2026-11-29)
 
 ### New

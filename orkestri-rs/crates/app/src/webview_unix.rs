@@ -269,7 +269,20 @@ pub fn frame(ui: &egui::Ui, frame: &mut eframe::Frame, kept: &std::collections::
                     .with_url(&w.url)
                     .with_bounds(bounds(w.page, ppp))
                     .with_visible(false)
-                    .with_ipc_handler(|req| answered(req.body()))
+                    .with_ipc_handler({
+                        let node = w.node.clone();
+                        // Own (BUGS #415): only a page app of an installed extension (under <profile>/extensions) talks.
+                        let root = std::env::var_os("ORKESTRI_PROFILE").map(|p| format!("file://{}/", std::path::Path::new(&p).join("extensions").display()));
+                        move |req| match req.body().strip_prefix("orkestri:say:") {
+                            Some(said) => {
+                                let page = req.uri().to_string();
+                                if root.as_ref().is_some_and(|r| page.starts_with(r.as_str()) && !page.contains("..")) {
+                                    crate::extensions::heard(&node, said);
+                                }
+                            }
+                            None => answered(req.body()),
+                        }
+                    })
                     // The address the main page settled on (its frames' navigations are not the card's address).
                     .with_on_page_load_handler(move |event, url| {
                         if matches!(event, wry::PageLoadEvent::Finished) && url != "about:blank" {

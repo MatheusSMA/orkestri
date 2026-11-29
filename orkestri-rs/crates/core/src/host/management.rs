@@ -210,7 +210,7 @@ impl Management {
         if let Some(dir) = input["dir"].as_str() {
             let base = old["workingDirectory"].as_str().filter(|d| !d.is_empty()).or(w["workingDirectory"].as_str()).unwrap_or(&self.home).to_string();
             let dir = if dir == "~" { self.home.clone() } else if dir.starts_with("~\\") || dir.starts_with("~/") { format!("{}\\{}", self.home, &dir[2..]) } else { dir.to_string() };
-            fields["workingDirectory"] = json!(crate::win_resolve(&base, &dir));
+            fields["workingDirectory"] = json!(crate::dir_resolve(&base, &dir));
         }
         let id = target.as_str().unwrap_or("").to_string();
         self.change(at, |draft| {

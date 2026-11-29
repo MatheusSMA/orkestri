@@ -686,6 +686,7 @@ impl Canvas {
             self.selected = vec![node.clone()];
             self.menu = Some((crate::menu::Menu::new(p), MenuOf::Card { id: node, many: false }));
         }
+        crate::extensions::say_heard(app);
         let events = ctx.input(|i| i.events.clone());
         let class = classify(&ctx, ui.layer_id(), &self.own, self.span);
         let modal = self.deleting.is_some() || self.clearing.is_some() || self.form.is_some();

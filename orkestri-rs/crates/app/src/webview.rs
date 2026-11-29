@@ -1045,6 +1045,17 @@ pub fn local_page(url: &str) -> String {
     format!("https://{host}/{}{query}", name.to_string_lossy().replace(' ', "%20"))
 }
 
+/// Own (BUGS #415): `https://<name>/` of a page app of an installed extension (a page under `<profile>\extensions`), the
+/// one kind of page that may talk to Orkestri.
+fn package_origin(url: &str) -> Option<String> {
+    let root = std::path::PathBuf::from(std::env::var_os("ORKESTRI_PROFILE")?).join("extensions").to_string_lossy().to_lowercase();
+    // The card keeps the page's https name (`local_page`): its folder is the one local-pages.json maps it to.
+    let host = local_page(url).strip_prefix("https://")?.split(['/', '?']).next()?.to_owned();
+    let known: serde_json::Map<String, Value> = std::fs::read(local_pages()).ok().and_then(|b| serde_json::from_slice(&b).ok())?;
+    let folder = known.get(&host)?.as_str()?.to_lowercase();
+    (folder.starts_with(&format!("{}\\", root.trim_end_matches('\\'))) && !folder.contains("..")).then(|| format!("https://{host}/"))
+}
+
 /// Own (BUGS #399): the https name a page app reads the workspace's folder by. The page is another origin, so this one
 /// name allows cross-origin reads (`files:` in `local-pages.json`); it is random, kept per folder, so no page on the web
 /// can guess it.
@@ -1600,12 +1611,25 @@ impl View {
             unsafe {
                 let _ = webview.AddScriptToExecuteOnDocumentCreated(&HSTRING::from(MENU_JS), None);
                 let (asker, wake) = (node_key.clone(), repaint.clone());
+                // Own (BUGS #415): an extension's page app may talk to Orkestri (its chat); every other page has no
+                // messages (harden), and a message is taken only from the package's own address.
+                let package = package_origin(&url);
+                if package.is_some() {
+                    webview.Settings()?.SetIsWebMessageEnabled(true)?;
+                }
                 let mut t = 0i64;
                 let _ = webview.add_WebMessageReceived(&webview2_com::WebMessageReceivedEventHandler::create(Box::new(move |_, args| {
                     if let Some(args) = args {
                         let mut text = PWSTR::null();
-                        if args.TryGetWebMessageAsString(&mut text).is_ok() && take_pwstr(text) == "orkestri:card-menu" {
-                            MENU_ASKED.lock().unwrap_or_else(|e| e.into_inner()).push(asker.clone());
+                        let mut source = PWSTR::null();
+                        let ours = args.Source(&mut source).is_ok() && package.as_ref().is_some_and(|p| take_pwstr(source).starts_with(p.as_str()));
+                        if args.TryGetWebMessageAsString(&mut text).is_ok() {
+                            let text = take_pwstr(text);
+                            if text == "orkestri:card-menu" {
+                                MENU_ASKED.lock().unwrap_or_else(|e| e.into_inner()).push(asker.clone());
+                            } else if let Some(said) = text.strip_prefix("orkestri:say:").filter(|_| ours) {
+                                crate::extensions::heard(&asker, said);
+                            }
                             wake.request_repaint();
                         }
                     }

@@ -1664,9 +1664,15 @@ broad file access), which is the only way to deny a native program the network.
   over each agent terminal (`crates/app/src/meter.rs`); nothing runs.
 - `extensions-samples/orkestri.uptime`: unlocks `uptime` (BUGS #403), the Uptime card reading an Uptime Kuma status
   page from outside (`cards/lists.rs`); nothing runs. Before 0.1.107 it was built in.
-- `extensions-samples/orkestri.print3d` 1.1.0: the 3D viewer page app plus OrcaSlicer as a window app (the copy under
+- `extensions-samples/orkestri.print3d` 1.1.0–1.3.0: the 3D viewer page app plus OrcaSlicer as a window app (the copy under
   Program Files, else the official portable 2.5.3 zip). OrcaSlicer draws its own title bar: `native_window::framed`
   takes a captionless popup with a sizing frame, system menu and min/max boxes as a main window (BUGS #403).
+  1.3.0 (BUGS #415): a chat column and a Fatiar tab. A page app of an installed extension (its page under
+  `<profile>\extensions`, checked by its https name in local-pages.json) may `postMessage('orkestri:say:<text>')`: web
+  messages are on for that page only, taken only from its own address, and the text is typed on one line into the first
+  terminal linked to the card (`extensions::say_heard`), with the file to answer in: `<workspace>/.orkestri/cards/<card>.md`.
+  Every other page keeps messages off. Slicing is the agent's: OrcaSlicer's CLI on the K1C system profiles plus a user
+  process override that `inherits` one of them (it must name `compatible_printers`).
 - `extensions-samples/orkestri.reacut` 1.1.0: ReaCut built with Orkestri's colours by the registry repo's
   `build-reacut.yml` (`tools/reacut`: every stylesheet colour reads `ORKESTRI_THEME_FILE`); it names
   `CRAFT_SUITE_DIR`, so `sync_craft_themes` writes it the theme.

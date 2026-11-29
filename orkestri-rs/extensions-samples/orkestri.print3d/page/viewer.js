@@ -200,12 +200,14 @@ let tab = 'model';
 function show(which) {
   tab = which;
   for (const t of ['model', 'gcode', 'printer']) $(`tab-${t}`).classList.toggle('on', t === which);
-  if (model) model.visible = which === 'model';
+  if (model) model.visible = which === 'model' || (which === 'gcode' && !gcode);
   if (gcode) gcode.group.visible = which === 'gcode';
   $('layers').style.display = which === 'gcode' && gcode ? 'flex' : 'none';
   if ($('steps')) $('steps').style.display = which === 'model' && steps.length > 1 ? 'flex' : 'none';
   $('legend').style.display = which === 'model' && info && info.over > 0 ? 'block' : 'none';
   $('printer').style.display = which === 'printer' ? 'block' : 'none';
+  $('slice').style.display = which === 'gcode' ? 'flex' : 'none';
+  $('printGo').disabled = !(gcode && moon());
   if (which === 'model' && info) $('name').textContent = info.name;
   if (which === 'gcode' && gcode) { $('name').textContent = gcode.name; layer(parseInt($('layer').value, 10)); }
 }
@@ -353,6 +355,78 @@ async function print(name) {
   return `imprimindo ${name}`;
 }
 
+// ---- the agent, in the card (owner request 2026-11-29, BUGS #415): what the person writes goes to the terminal linked to
+// the card (Orkestri types it there); the agent answers in .orkestri/cards/<card>.md, read here like the model ----
+const chat = (() => { try { return JSON.parse(store('chat') || '[]'); } catch (e) { return []; } })();
+function say(who, text) {
+  chat.push({ who, text: String(text) });
+  if (chat.length > 60) chat.shift();
+  store('chat', JSON.stringify(chat));
+  drawChat();
+}
+function drawChat() {
+  const box = $('msgs');
+  box.innerHTML = '';
+  if (!chat.length) say_hint(box);
+  for (const m of chat) { const d = document.createElement('div'); d.className = `msg ${m.who}`; d.textContent = m.text; box.appendChild(d); }
+  box.scrollTop = box.scrollHeight;
+}
+function say_hint(box) { const d = document.createElement('div'); d.className = 'msg info'; d.textContent = 'Converse com o agente do terminal ligado a este card: ele modela, escolhe as configurações e fatia.'; box.appendChild(d); }
+function send(text, shown) {
+  text = String(text || '').trim();
+  if (!text) return false;
+  say('me', shown || text);
+  const post = window.chrome && window.chrome.webview ? (m) => window.chrome.webview.postMessage(m) : window.ipc ? (m) => window.ipc.postMessage(m) : null;
+  if (!post) { say('info', 'Este card só conversa dentro do Orkestri.'); return false; }
+  if (store('reply') === null) store('reply', '');
+  post(`orkestri:say:${text}`);
+  return true;
+}
+$('askGo').onclick = () => { if (send($('askText').value)) $('askText').value = ''; };
+$('askText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('askGo').onclick(); } });
+const replyFile = `.orkestri/cards/${card}.md`;
+setInterval(async () => {
+  if (!files) return;
+  try {
+    const bytes = await read(replyFile);
+    const stamp = String(stampOf(bytes));
+    const old = store('reply');
+    if (old === stamp) return;
+    store('reply', stamp);
+    // An answer there before this card ever asked (null) is an old one: kept, not shown.
+    if (old !== null) say('agent', new TextDecoder().decode(bytes).trim());
+  } catch (e) { /* no answer yet */ }
+}, 1200);
+document.body.classList.toggle('closed', store('side') === 'closed');
+$('toggle').onclick = () => { const closed = document.body.classList.toggle('closed'); store('side', closed ? 'closed' : 'open'); };
+drawChat();
+
+// ---- slicing without OrcaSlicer's window: the agent runs its engine from the command line on the settings chosen ----
+const PROCESS = { '0.12': '0.12mm Fine', '0.16': '0.16mm Optimal', '0.20': '0.20mm Standard', '0.24': '0.24mm Draft' };
+$('sliceGo').onclick = () => {
+  if (!watched.model) { say('info', 'Nenhum modelo aberto para fatiar.'); return; }
+  const v = (id) => $(id).value;
+  const model = watched.model, out = model.replace(/\.[^.\/]+$/, '') + '.gcode';
+  const support = v('s-support');
+  const over = { type: 'process', name: 'orkestri', from: 'User', inherits: `${PROCESS[v('s-layer')]} @Creality K1C`, compatible_printers: ['Creality K1C 0.4 nozzle'],
+    layer_height: v('s-layer'), sparse_infill_density: `${v('s-infill')}%`, wall_loops: v('s-walls'), enable_support: support === 'none' ? '0' : '1', ...(support === 'none' ? {} : { support_type: support }) };
+  const shown = `Fatiar ${model}: camada ${v('s-layer')} mm, preenchimento ${v('s-infill')}%, ${v('s-walls')} paredes, suporte ${$('s-support').selectedOptions[0].text}, ${v('s-filament')}`;
+  send([
+    `Slice ${model} for the Creality K1C (0.4 nozzle) with OrcaSlicer's engine, without opening its window:`,
+    `1. Write .orkestri/print3d-process.json: ${JSON.stringify(over)}`,
+    `2. The exe: orkestri code "OrcaSlicer" path; its profiles are resources/profiles/Creality beside it. Run it and wait for it to end (PowerShell: Start-Process -Wait -WindowStyle Hidden; it returns at once otherwise) with: --slice 0 --load-settings "<profiles>/machine/Creality K1C 0.4 nozzle.json;.orkestri/print3d-process.json" --load-filaments "<profiles>/filament/Creality Generic ${v('s-filament')} @K1-all.json" --outputdir .orkestri/slice "${model}"`,
+    `3. Move .orkestri/slice/plate_1.gcode to ${out}, then orkestri portal eval "Impressão 3D" "ork.open('${out}')" and answer the time and filament it estimates.`,
+  ].join('\n'), shown);
+};
+let armed = 0;
+$('printGo').onclick = async () => {
+  if (!gcode) return;
+  if (Date.now() - armed > 4000) { armed = Date.now(); $('printGo').textContent = 'Confirmar: imprimir'; setTimeout(() => ($('printGo').textContent = 'Imprimir'), 4000); return; }
+  armed = 0;
+  $('printGo').textContent = 'Imprimir';
+  try { say('info', await print(gcode.name)); } catch (e) { say('info', e.message); }
+};
+
 // What agents call; each answers a short text.
 window.ork = {
   open: (name) => load(name, true),
@@ -369,4 +443,7 @@ window.ork = {
   steps: () => steps.map((s, i) => `${i + 1} ${s.time} ${s.note}`).join(String.fromCharCode(10)) || 'nenhum passo ainda',
   step: (n) => goTo(n - 1),
   replay,
+  // The chat: an answer written here instead of the reply file, and what Orkestri says when it could not deliver.
+  reply: (text) => { say('agent', text); return 'ok'; },
+  heard: (text) => { say('info', text); return 'ok'; },
 };

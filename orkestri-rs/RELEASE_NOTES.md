@@ -20,6 +20,20 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.111 (2026-11-29)
+
+### New
+
+- 3D printing: the Impressão 3D card has a chat with the agent of its linked terminal, a Fatiar tab (layer, infill, walls, supports, filament) that slices with OrcaSlicer's engine without opening its window, and an Imprimir button for the K1C.
+
+### Fixes
+
+- A terminal an agent opens in a WSL workspace with a Linux folder (`/home/...`) starts there; the folder was turned into a broken Windows path and the terminal stayed black.
+
+### Extensions
+
+- orkestri.print3d 1.3.0: the chat, the Fatiar tab and the Imprimir button.
+
 ## 0.1.110 (2026-11-29)
 
 ### New

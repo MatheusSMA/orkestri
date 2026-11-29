@@ -186,6 +186,18 @@ pub fn win_resolve(base: &str, p: &str) -> String {
     if p.starts_with('\\') || p.starts_with('/') { return win_normalize(&format!("{}{p}", &win_normalize(&base)[..2])); }
     win_normalize(&format!("{base}\\{p}"))
 }
+/// Own (friend's report 2026-11-29, BUGS #416): a terminal's folder. A Linux one (`/home/x`, or relative to a Linux base)
+/// stays Linux, for a workspace in WSL: `win_resolve` made `/home/x` from a base `/home/y` into `\h\home\x`, and the
+/// terminal never started. Any other goes as `win_resolve`.
+pub fn dir_resolve(base: &str, p: &str) -> String {
+    let linux = |s: &str| s.starts_with('/') && !s.starts_with("//");
+    let joined = if linux(p) { p.to_string() } else if linux(base) && !win_absolute(p) && !p.starts_with('~') { format!("{base}/{}", p.replace('\\', "/")) } else { return win_resolve(base, p) };
+    let mut parts: Vec<&str> = vec![];
+    for part in joined.split('/') {
+        match part { "" | "." => {} ".." => { parts.pop(); } x => parts.push(x) }
+    }
+    format!("/{}", parts.join("/"))
+}
 /// `path.win32.basename`.
 pub fn win_basename(p: &str) -> &str {
     let p = p.trim_end_matches(['\\', '/']);
@@ -229,6 +241,12 @@ mod tests {
         assert_eq!(parse_date("1970-01-01T00:00:01.5Z"), 1500.0);
         assert_eq!(win_resolve("C:\\work", "src"), "C:\\work\\src");
         assert_eq!(win_resolve("C:\\work", "..\\x\\.\\y"), "C:\\x\\y");
+        // BUGS #416: Linux folders (a workspace in WSL) stay Linux.
+        assert_eq!(dir_resolve("/home/y/ws", "/home/x/proj/"), "/home/x/proj");
+        assert_eq!(dir_resolve("/home/y/ws", "sub/../app"), "/home/y/ws/app");
+        assert_eq!(dir_resolve("\\\\wsl.localhost\\Ubuntu\\home\\y", "/home/x"), "/home/x");
+        assert_eq!(dir_resolve("C:\\work", "src"), "C:\\work\\src");
+        assert_eq!(dir_resolve("/home/y", "C:\\work"), "C:\\work");
         assert_eq!(win_basename("C:\\Tools\\codex.exe"), "codex.exe");
         assert_eq!(encode_uri_component("a b"), "a%20b");
         assert!(is_uuid(&random_uuid()));

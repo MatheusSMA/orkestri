@@ -1,5 +1,5 @@
 //! Local recruitment policies (recruitment.cjs). The host owns persistence, spawning and ropes.
-use crate::{nullish, num, reply, truthy, win_resolve};
+use crate::{nullish, num, reply, truthy};
 use serde_json::{Map, Value, json};
 
 const TYPES: [&str; 4] = ["resolveRecruit", "recruitFrame", "connectVerdict", "dismissVerdict"];
@@ -62,7 +62,7 @@ fn recruit(p: &Value) -> R<Value> {
     let cwd = match cwd_v { Some(v) => text(Some(v), false)?, None => home.clone() };
     let mut dir = if nullish(i.get("dir")) { cwd.clone() } else { text(i.get("dir"), false)? };
     if dir == "~" { dir = home.clone(); } else if dir.starts_with("~\\") || dir.starts_with("~/") { dir = format!("{home}\\{}", &dir[2..]); }
-    let dir = win_resolve(&cwd, &dir);
+    let dir = crate::dir_resolve(&cwd, &dir);
     let icon = or(preset.and_then(|x| x.get("icon")), m.get("icon")).filter(|v| !v.is_null()).cloned().unwrap_or(Value::Null);
     let is_manager = match preset { Some(x) => json!(x["maestroMode"] == true), None => m.get("isManager").cloned().unwrap_or(Value::Null) };
     Ok(json!({ "name": name, "command": command, "icon": icon, "isManager": is_manager, "workingDirectory": dir, "roleId": role_id,
