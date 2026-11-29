@@ -14,7 +14,15 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### Extensions
 
-- orkestri.figcraft, orkestri.photocraft, orkestri.anicraft, orkestri.filmcraft, orkestri.vectorcraft, orkestri.gridcraft, orkestri.wordcraft, orkestri.deckcraft, orkestri.soundcraft: Craft 1.1.0, sem aviso de atualização, arquivos na pasta do espaço e o tema do Orkestri escrito para eles.
+- orkestri.figcraft: FigCraft 1.1.0, sem aviso de atualização próprio, arquivos na pasta do espaço.
+- orkestri.photocraft: PhotoCraft 1.1.0, sem aviso de atualização próprio, arquivos na pasta do espaço.
+- orkestri.anicraft: AniCraft 1.1.0, sem aviso de atualização próprio, arquivos na pasta do espaço.
+- orkestri.filmcraft: FilmCraft 1.1.0, sem aviso de atualização próprio, arquivos na pasta do espaço.
+- orkestri.vectorcraft: VectorCraft 1.1.0, sem aviso de atualização próprio, arquivos na pasta do espaço.
+- orkestri.gridcraft: GridCraft 1.1.0, sem aviso de atualização próprio, arquivos na pasta do espaço.
+- orkestri.wordcraft: WordCraft 1.1.0, sem aviso de atualização próprio, arquivos na pasta do espaço.
+- orkestri.deckcraft: DeckCraft 1.1.0, sem aviso de atualização próprio, arquivos na pasta do espaço.
+- orkestri.soundcraft: SoundCraft 1.1.0, sem aviso de atualização próprio, arquivos na pasta do espaço.
 
 ## 0.1.102 (2026-11-29)
 

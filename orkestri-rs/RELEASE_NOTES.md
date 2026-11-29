@@ -28,7 +28,15 @@ outside a bullet list, or an extension bullet without its id.
 
 ### Extensions
 
-- orkestri.figcraft, orkestri.photocraft, orkestri.anicraft, orkestri.filmcraft, orkestri.vectorcraft, orkestri.gridcraft, orkestri.wordcraft, orkestri.deckcraft, orkestri.soundcraft: Craft 1.1.0, quiet updates, files in the workspace's folder and Orkestri's theme written for them.
+- orkestri.figcraft: FigCraft 1.1.0, no update offer of its own, files in the workspace's folder.
+- orkestri.photocraft: PhotoCraft 1.1.0, no update offer of its own, files in the workspace's folder.
+- orkestri.anicraft: AniCraft 1.1.0, no update offer of its own, files in the workspace's folder.
+- orkestri.filmcraft: FilmCraft 1.1.0, no update offer of its own, files in the workspace's folder.
+- orkestri.vectorcraft: VectorCraft 1.1.0, no update offer of its own, files in the workspace's folder.
+- orkestri.gridcraft: GridCraft 1.1.0, no update offer of its own, files in the workspace's folder.
+- orkestri.wordcraft: WordCraft 1.1.0, no update offer of its own, files in the workspace's folder.
+- orkestri.deckcraft: DeckCraft 1.1.0, no update offer of its own, files in the workspace's folder.
+- orkestri.soundcraft: SoundCraft 1.1.0, no update offer of its own, files in the workspace's folder.
 
 ## 0.1.102 (2026-11-29)
 
