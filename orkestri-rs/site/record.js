@@ -1,4 +1,4 @@
-// node record.js [scene...]: renders scenes.html frame by frame (30 fps, one loop) into videos/<scene>.mp4 (H.264, no
+// node record.js [scene...] (env ONLY=v or h for one version, CRF=n to squeeze a busy scene): renders scenes.html frame by frame (30 fps, one loop) into videos/<scene>.mp4 (H.264, no
 // sound, seamless loop) and videos/<scene>.jpg (its poster), and the phones' 2:3 videos/<scene>-v.mp4 and .jpg. Needs ffmpeg on PATH and the playwright-core of
 // ../../../orkestrai (any playwright-core works: change the require).
 const { chromium } = require('C:/Users/mathe/source/orkestrai/node_modules/playwright-core');
@@ -21,7 +21,7 @@ const FPS = 30;
     const P = await p.evaluate(() => window.period);
     const out = path.join(__dirname, 'videos', `${s}${suffix}.mp4`);
     const ff = spawn('ffmpeg', ['-y', '-loglevel', 'error', '-f', 'image2pipe', '-framerate', String(FPS), '-c:v', 'png', '-i', '-', '-an', '-c:v', 'libx264',
-      '-preset', 'slow', '-crf', '24', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });
+      '-preset', 'slow', '-crf', process.env.CRF || '24', '-pix_fmt', 'yuv420p', '-movflags', '+faststart', out], { stdio: ['pipe', 'inherit', 'inherit'] });
     const n = Math.round(P * FPS);
     for (let i = 0; i < n; i++) {
       await p.evaluate((t) => renderAt(t), i / FPS);

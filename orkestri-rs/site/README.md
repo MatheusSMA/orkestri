@@ -6,6 +6,11 @@ frame by frame into `videos/<scene>.mp4` (H.264, 1280 × 800, 30 fps, seamless l
 
 - `scenes.html?s=<scene>` plays one scene; `&t=<seconds>` freezes it. Scenes: canvas, talk, notes, portal, lead, wire,
   music, themes, device, kanban, api, git, connect, simple, extensions.
+- Phones (`index.html` below 700 px wide) play `videos/<scene>-v.mp4`: `&v=1` films the scene standing, a camera
+  following the action. Scenes too busy to read that way (wire, connect, extensions) carry their own phone layout (`V`):
+  a standing frame as wide as the window, one column of cards, larger text, the camera going down it.
+- Terminal headers are the app's: glyph, name, the X at the right end. No macOS window dots (Orkestri ships on Windows
+  and Linux).
 - `node record.js [scene...]` records them again (ffmpeg on PATH, playwright-core).
 - `node shots.js <scene> <t>...` and `node look.js [width height]` take stills for checking (into `shots/`, ignored).
 
