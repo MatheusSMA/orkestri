@@ -6,6 +6,21 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.102 (2026-11-29)
+
+### New
+
+- Apps de página na Loja: uma ferramenta web que vem dentro da extensão abre num card como parte do Orkestri, sem barra de endereço, sem servidor e sem navegador; agentes abrem ao lado deles com `orkestri app` e trabalham nela.
+- `orkestri portal` aceita `--file` para um argumento longo (um script para `eval`).
+
+### Fixes
+
+- Uma página web do computador (um .html colado) volta a abrir no portal em vez de "somente http:// ou https://".
+
+### Extensions
+
+- orkestri.excalidraw: Excalidraw, o quadro desenhado à mão, num card; agentes desenham formas, textos e setas nele enquanto você vê.
+
 ## 0.1.101 (2026-11-29)
 
 ### New

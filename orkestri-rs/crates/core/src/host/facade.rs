@@ -323,7 +323,8 @@ pub fn describe_file(path: &str) -> String {
     }
 }
 /// The nearest free place right of the card `terminal` of `w` for a card of `size`, as notes and cells are placed.
-/// Own (BUGS #393): the window apps of the installed, enabled extensions: (`<extension>/<app>`, its name).
+/// Own (BUGS #393): the window apps of the installed, enabled extensions: (`<extension>/<app>`, its name); own (BUGS
+/// #396): and the page apps, whose key is `page:` and the page's file address.
 fn window_apps() -> Vec<(String, String)> {
     let root = std::path::PathBuf::from(std::env::var_os("ORKESTRI_PROFILE").unwrap_or_default()).join("extensions");
     let state: Value = std::fs::read_to_string(root.join("state.json")).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
@@ -334,6 +335,11 @@ fn window_apps() -> Vec<(String, String)> {
         if state["disabled"].as_array().is_some_and(|d| d.iter().any(|x| x == ext)) { continue; }
         for a in m["contributes"]["apps"].as_array().into_iter().flatten().filter(|a| a["window"] == true) {
             out.push((format!("{ext}/{}", a["id"].as_str().unwrap_or_default()), a["name"].as_str().unwrap_or_default().to_owned()));
+        }
+        for a in m["contributes"]["apps"].as_array().into_iter().flatten() {
+            if let Some(page) = a["page"].as_str() {
+                out.push((format!("page:file:///{}", dir.join(page).to_string_lossy().replace('\\', "/")), a["name"].as_str().unwrap_or_default().to_owned()));
+            }
         }
     }
     out
@@ -692,7 +698,7 @@ impl Facade {
         let ws = w["id"].as_str().unwrap_or("").to_string();
         let wanted = p["target"].as_str().unwrap_or("").trim().to_lowercase();
         let apps = window_apps();
-        let Some((key, name)) = apps.iter().find(|(k, n)| n.to_lowercase() == wanted || k.to_lowercase() == wanted || k.rsplit('/').next() == Some(wanted.as_str())).cloned() else {
+        let Some((key, name)) = apps.iter().find(|(k, n)| n.to_lowercase() == wanted || (!k.starts_with("page:") && (k.to_lowercase() == wanted || k.rsplit('/').next() == Some(wanted.as_str())))).cloned() else {
             let names: Vec<&str> = apps.iter().map(|(_, n)| n.as_str()).collect();
             return Err(if names.is_empty() { "No app extension is installed (Loja)".into() } else { format!("No app {wanted:?}; installed: {}", names.join(", ")) });
         };
@@ -700,14 +706,24 @@ impl Facade {
         let terminal = list(&w, "nodes").iter().find(|n| terminal_of(n).is_some_and(|x| x["id"] == t["id"])).cloned().unwrap_or(Value::Null);
         let now = crate::iso(crate::now_ms()).unwrap_or_default();
         let z = list(&w, "nodes").iter().filter_map(|n| n["zIndex"].as_i64()).max().unwrap_or(0) + 1;
-        let same = list(&w, "nodes").iter().find(|n| n.pointer("/content/appWindow/_0/app").and_then(Value::as_str) == Some(key.as_str())).and_then(|n| n["id"].as_str()).map(str::to_owned);
+        let page = key.strip_prefix("page:");
+        let same = list(&w, "nodes").iter().find(|n| match page {
+            // A page app's card: a portal on that page.
+            Some(url) => n.pointer("/content/portal/_0/url").and_then(Value::as_str).is_some_and(|u| u.starts_with(url)),
+            None => n.pointer("/content/appWindow/_0/app").and_then(Value::as_str) == Some(key.as_str()),
+        }).and_then(|n| n["id"].as_str()).map(str::to_owned);
         let id = match same {
             Some(id) => id,
             None => {
-                let at = beside(&w, &terminal, (900.0, 628.0));
+                let size = if page.is_some() { (1000.0, 680.0) } else { (900.0, 628.0) };
+                let at = beside(&w, &terminal, size);
                 let id = crate::random_uuid();
-                let node = json!({ "id": id, "frame": { "x": at["x"], "y": at["y"], "width": 900.0, "height": 628.0 }, "zIndex": z, "isLocked": false, "isRedacted": false,
-                    "groupId": null, "createdAt": now, "lastModifiedAt": now, "content": { "kind": "appWindow", "appWindow": { "app": key, "name": name, "autostart": true, "file": file } } });
+                let content = match page {
+                    Some(url) => json!({ "kind": "portal", "portal": { "id": id, "name": name, "url": format!("{url}?card={id}"), "storageScope": "global", "agentTerminalId": t["id"], "chromeHidden": true } }),
+                    None => json!({ "kind": "appWindow", "appWindow": { "app": key, "name": name, "autostart": true, "file": file } }),
+                };
+                let node = json!({ "id": id, "frame": { "x": at["x"], "y": at["y"], "width": size.0, "height": size.1 }, "zIndex": z, "isLocked": false, "isRedacted": false,
+                    "groupId": null, "createdAt": now, "lastModifiedAt": now, "content": content });
                 self.d.create_node(&ws, &node)?;
                 id
             }
@@ -717,8 +733,10 @@ impl Facade {
             let row = self.d.workspace(&ws).ok_or("No workspace for this terminal")?;
             let doc = &row["workspace"];
             let card = list(doc, "nodes").iter().find(|n| n["id"] == id.as_str()).cloned().ok_or("The card was not made")?;
-            let linked = list(doc, "terminalLinks").iter().any(|l| l["targetId"] == id.as_str() && terminal_id(doc, &l["terminalId"]) == t["id"]);
-            let link = json!({ "id": crate::random_uuid(), "createdAt": now, "terminalId": terminal["id"], "targetId": id, "ropePoints": super::management::rope(&terminal, &card) });
+            // Own (BUGS #396): a page app's card is a portal: linked as portals are (`portalConnections`), so `portal` reaches it.
+            let (links, target) = if page.is_some() { ("portalConnections", "portalNodeId") } else { ("terminalLinks", "targetId") };
+            let linked = list(doc, links).iter().any(|l| l[target] == id.as_str() && (l["terminalId"] == t["id"] || terminal_id(doc, &l["terminalId"]) == t["id"]));
+            let link = json!({ "id": crate::random_uuid(), "createdAt": now, "terminalId": if page.is_some() { t["id"].clone() } else { terminal["id"].clone() }, target: id, "ropePoints": super::management::rope(&terminal, &card) });
             let changed = self.d.mutate(&ws, &row["generation"], &mut |d| {
                 if let Some(n) = d["nodes"].as_array_mut().and_then(|n| n.iter_mut().find(|n| n["id"] == id.as_str())) {
                     (n["zIndex"], n["lastModifiedAt"]) = (json!(z), json!(now));
@@ -730,8 +748,8 @@ impl Facade {
                     }
                 }
                 if !linked {
-                    if !d["terminalLinks"].is_array() { d["terminalLinks"] = json!([]); }
-                    d["terminalLinks"].as_array_mut().unwrap().push(link.clone());
+                    if !d[links].is_array() { d[links] = json!([]); }
+                    d[links].as_array_mut().unwrap().push(link.clone());
                 }
             });
             match changed {
@@ -741,7 +759,8 @@ impl Facade {
         }
         sync(&self.sup, &*self.d);
         self.d.changed(&ws);
-        Ok(format!("opened {} (drive it with `orkestri code {} <op>`)", json!(name), json!(name)))
+        Ok(if page.is_some() { format!("opened {} (drive it with `orkestri portal eval {} \"<js>\"` as its manual says)", json!(name), json!(name)) }
+            else { format!("opened {} (drive it with `orkestri code {} <op>`)", json!(name), json!(name)) })
     }
     /// Own (BUGS #296): picture `path` into album card `id` (a picture card first becomes the album of its picture), at
     /// the front; at least 480 by 360 so its pictures show.

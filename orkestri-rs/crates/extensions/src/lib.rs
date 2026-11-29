@@ -277,6 +277,22 @@ pub fn validate(m: &Value, app_version: &str, dir: &Path) -> R<()> {
                         return Err("contributes.apps: icon must be a glyph name".into());
                     }
                 }
+                // Own (owner request 2026-11-29, BUGS #396): a web page of the package (Excalidraw) shown in a portal card,
+                // read from the package's folder as a local page: no program, no server.
+                "apps" if item.get("page").is_some() => {
+                    named("id")?;
+                    short("name", 100)?;
+                    if item.as_object().is_some_and(|o| o.keys().any(|k| !["id", "name", "icon", "page"].contains(&k.as_str()))) {
+                        return Err("contributes.apps: a page app is { id, name, icon, page }".into());
+                    }
+                    if !item["icon"].as_str().is_some_and(word) {
+                        return Err("contributes.apps: icon must be a glyph name".into());
+                    }
+                    let page = item["page"].as_str().unwrap_or_default();
+                    if !page.ends_with(".html") || !inside(dir, page)?.is_file() {
+                        return Err("contributes.apps: page must be an .html file of the package".into());
+                    }
+                }
                 "apps" => {
                     named("id")?;
                     short("name", 100)?;

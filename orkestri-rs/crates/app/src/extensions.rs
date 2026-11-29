@@ -901,6 +901,26 @@ fn open_app(app: &mut App, ext: &str, spec: &Value, at: Option<(f64, f64)>) {
         app.extensions.message = Some((true, pick(app, "Abra uma área de trabalho primeiro.", "Open a workspace first.").into()));
         return;
     };
+    // Own (owner request 2026-11-29, BUGS #396): a page app is a portal on the package's page (a local page), its card id
+    // in the address so the page keeps each card's own work.
+    if let Some(page) = spec["page"].as_str() {
+        let id = ork_core::random_uuid();
+        let file = root().join(ext).join(page);
+        let url = format!("file:///{}?card={id}", file.to_string_lossy().replace('\\', "/"));
+        let ((w, h), mut fields) = crate::cards::portal::create(&app.store.state.preferences, &json!({ "id": id, "name": spec["name"], "url": url, "storageScope": "global" }));
+        // No address bar: the page is the app's, as if it were Orkestri's own.
+        fields["chromeHidden"] = json!(true);
+        let Some(ws) = app.store.state.workspaces.iter().find(|w| w["id"] == workspace.as_str()).cloned() else { return };
+        let (x, y) = place(&ws, at, (w, h));
+        let z = ws["nodes"].as_array().into_iter().flatten().filter_map(|n| n["zIndex"].as_i64()).max().unwrap_or(0).max(0) + 1;
+        let stamp = ork_store::iso_now();
+        let node = json!({ "id": id, "frame": { "x": x, "y": y, "width": w.max(1000.0), "height": h.max(680.0) }, "zIndex": z, "isLocked": false, "isRedacted": false,
+            "groupId": null, "createdAt": stamp, "lastModifiedAt": stamp, "content": { "kind": "portal", "portal": fields } });
+        if app.store.change("node.create", &workspace, vec![node]).is_ok() {
+            app.canvas.reveal = Some(id);
+        }
+        return;
+    }
     // Own (owner request 2026-11-20, BUGS #102): an item card runs nothing of its own (its service is already on).
     if spec["item"].is_string() {
         window_card(app, &workspace, &key, spec["name"].as_str().unwrap_or_default(), at);

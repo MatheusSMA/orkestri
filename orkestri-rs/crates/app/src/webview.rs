@@ -1026,6 +1026,8 @@ fn local_pages() -> std::path::PathBuf {
 /// `url` as the portal loads it: a `file:///` page by its https name (its folder mapped for it); any other as it is.
 pub fn local_page(url: &str) -> String {
     let Some(path) = url.strip_prefix("file:///") else { return url.to_owned() };
+    // Own (BUGS #396): a query (a page app's `?card=`) goes along to the https name.
+    let (path, query) = path.split_once('?').map_or((path, String::new()), |(p, q)| (p, format!("?{q}")));
     let path = path.replace("%20", " ");
     let file = std::path::Path::new(&path);
     let (Some(folder), Some(name)) = (file.parent(), file.file_name()) else { return url.to_owned() };
@@ -1036,7 +1038,7 @@ pub fn local_page(url: &str) -> String {
         known.insert(host.clone(), json!(folder));
         let _ = std::fs::write(local_pages(), Value::Object(known).to_string());
     }
-    format!("https://{host}/{}", name.to_string_lossy().replace(' ', "%20"))
+    format!("https://{host}/{}{query}", name.to_string_lossy().replace(' ', "%20"))
 }
 
 /// Every local page's folder mapped in `webview` (before it loads one of them).

@@ -152,7 +152,10 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
 
     let url = portal["url"].as_str().unwrap_or_default();
     let empty = url.trim().is_empty();
-    let first = portal_address(url);
+    // Own (BUGS #368, #396): a web page of this computer (`file:///….html`, a pasted page or a page app's) is served by
+    // its https name (webview.rs `local_page`).
+    let page = url.strip_prefix("file:///").map(|p| p.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase()).is_some_and(|p| p.ends_with(".html") || p.ends_with(".htm"));
+    let first = portal_address(url).or_else(|| page.then(|| url.to_owned()));
     if first.is_none() && !empty {
         let p = at.p(8.0, HEADER + 2.0);
         tools::text(ui, p.x, p.y, 18.2 * z, app.texts.get("portalRefused"), sans(11.0 * z, 400.0), t.warning, Align2::LEFT_TOP, Some(card.rect.width() - 16.0 * z));

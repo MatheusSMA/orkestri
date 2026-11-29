@@ -1,0 +1,28 @@
+{
+  "id": "orkestri.excalidraw",
+  "name": "Excalidraw",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "Excalidraw",
+  "authorUrl": "https://github.com/excalidraw/excalidraw",
+  "description": "Excalidraw (MIT), the hand-drawn whiteboard, inside a card: its page comes in this package and opens in Orkestri itself, no server and no browser. Each card keeps its own drawing. Linked agents open it beside them and draw in it while you watch: shapes, text and arrows, the whole scene as an .excalidraw file, PNG and SVG. Not made or endorsed by Excalidraw.",
+  "minAppVersion": "0.1.102",
+  "icon": "icon.png",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "excalidraw",
+        "name": "Excalidraw",
+        "icon": "pencil-ruler",
+        "page": "page/index.html"
+      }
+    ]
+  }
+}

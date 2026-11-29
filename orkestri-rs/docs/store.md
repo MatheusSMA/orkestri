@@ -1223,6 +1223,15 @@ package as `controller.exe`).
   started with its port and token), then `orkestri code GridCraft run cell.set --file p.json` (`{"cell":"A1",…}`) and
   `shot gc.png`: the picture shows A1 filled.
 
+### Page apps (built 2026-11-29, BUGS #396)
+
+An app may be a web page of its own package instead of a program: `{ "id", "name", "icon", "page": "page/index.html" }`
+(no `command`, no permission needed). Its card is a portal on `file:///<the package's folder>/<page>?card=<card id>`,
+which WebView2 serves from an https name of that folder (`local_page`), with the address bar hidden: no server, no
+browser, nothing on 127.0.0.1. The page keeps each card's work by the `card` in its address. `orkestri app "<Name>"`
+opens it beside the agent, linked as a portal, so `orkestri portal eval "<Name>" "<js>"` (or `--file script.js`) drives
+it. `orkestri.excalidraw` is the first: Excalidraw's production build in `page/vendor/`, its agent API in `page/page.js`.
+
 ## An extension that unlocks a built-in card (built 2026-11-19, BUGS #86, #90: Jupyter)
 
 The owner's decision: "jupyter notebook é extensão, não nativo". Some cards cannot be drawn by an extension (the UI is

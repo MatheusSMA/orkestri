@@ -20,6 +20,21 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.102 (2026-11-29)
+
+### New
+
+- Page apps in the store: a web tool that comes inside its extension opens in a card as part of Orkestri, no address bar, no server, no browser; agents open it beside them with `orkestri app` and work in it.
+- `orkestri portal` takes `--file` for a long argument (a script for `eval`).
+
+### Fixes
+
+- A web page of this computer (a pasted .html) opens in its portal again instead of "only http:// or https://".
+
+### Extensions
+
+- orkestri.excalidraw: Excalidraw, the hand-drawn whiteboard, in a card; agents draw shapes, text and arrows in it while you watch.
+
 ## 0.1.101 (2026-11-29)
 
 ### New

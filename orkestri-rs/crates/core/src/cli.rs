@@ -45,7 +45,16 @@ pub fn parse(args: &[String], terminal_id: Option<&str>) -> Result<Value, String
     // Own (owner report 51/52, 2026-11-19): what an agent does with a linked portal's page, and one way to look at
     // anything linked to it. The page's side checks each action's arguments.
     if method == "portal" && rest.len() >= 2 && PORTAL_OPS.contains(&rest[0].as_str()) {
-        return done(request, vec![("op", a(0)), ("target", a(1)), ("args", json!(rest[2..]))]);
+        // Own (owner request 2026-11-29, BUGS #396): `--file path` is that file's text (a long script for `eval`).
+        let mut args = vec![];
+        let mut given = rest[2..].iter();
+        while let Some(x) = given.next() {
+            args.push(if x == "--file" {
+                let path = given.next().ok_or("Usage: portal <action> \"Portal\" [args] (an argument may be --file path)")?;
+                std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?
+            } else { x.clone() });
+        }
+        return done(request, vec![("op", a(0)), ("target", a(1)), ("args", json!(args))]);
     }
     if method == "see" && rest.len() == 1 { return done(request, vec![("target", a(0))]); }
     // Own (owner request 2026-11-20, BUGS #115): a file put on the canvas as a card linked to this terminal (its path made
