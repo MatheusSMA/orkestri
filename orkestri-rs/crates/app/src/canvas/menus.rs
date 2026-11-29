@@ -332,6 +332,8 @@ fn canvas_items(app: &App, scene: &Scene, selected: &[String], at: (f64, f64), c
         add.push(Item::separator());
     }
     add.extend(lists);
+    // Own (owner request 2026-11-29, BUGS #398): an Uptime Kuma status page read from outside.
+    add.push(Item::row("Uptime".to_owned(), Act::Ask("uptime", at)).icon("radio-tower"));
     if !code.is_empty() {
         add.push(Item::sub(x.get("modules.code"), code).icon("code-xml"));
     }

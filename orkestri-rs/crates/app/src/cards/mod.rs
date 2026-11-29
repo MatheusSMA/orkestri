@@ -120,7 +120,7 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
         "serviceBlock" => service_block::paint(app, ui, card),
         "ssh" => ssh::paint(app, ui, card),
         "board" => board::paint(app, ui, card),
-        "tasks" | "checklist" | "calendar" => lists::paint(app, ui, card),
+        "tasks" | "checklist" | "calendar" | "uptime" => lists::paint(app, ui, card),
         "device" => device::paint(app, ui, card),
         "imageFlow" => image_flow::paint(app, ui, card),
         "bot" => bot::paint(app, ui, card),
@@ -170,7 +170,7 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, card: &Card, bar: &mut Toolbar)
         "serviceBlock" => service_block::toolbar(app, ui, card, bar),
         "ssh" => device::toolbar(app, ui, card, bar),
         "board" => board::toolbar(app, ui, card, bar),
-        "tasks" | "checklist" | "calendar" => lists::toolbar(app, ui, card, bar),
+        "tasks" | "checklist" | "calendar" | "uptime" => lists::toolbar(app, ui, card, bar),
         // Own (BUGS #294): the link tools and delete, nothing of their own.
         "device" | "file" | "album" | "imageFlow" | "bot" | "design" | "git" | "diff" | "apiClient" => device::toolbar(app, ui, card, bar),
         "docker" | "music" => device::toolbar(app, ui, card, bar),
@@ -186,6 +186,7 @@ pub fn kind_word(kind: &str) -> &str {
         "tasks" => "Tarefas",
         "checklist" => "Checklist",
         "calendar" => "Calendário",
+        "uptime" => "Uptime",
         "device" => "Celular",
         "git" => "Git",
         "diff" => "Diff",
@@ -260,7 +261,7 @@ pub fn create(app: &App, kind: &str, fields: &Value) -> Option<((f64, f64), Valu
         "docker" => Some(docker::create()),
         "music" => Some(crate::music::create()), // Own (BUGS #377)
         "ssh" => Some(ssh::create()),
-        "tasks" | "checklist" | "calendar" => Some(lists::create(kind, app)),
+        "tasks" | "checklist" | "calendar" | "uptime" => Some(lists::create(kind, app)),
         "device" => Some(device::create()),
         // Own (owner request 2026-11-26, BUGS #311): a window of any program already open, picked in the card.
         "appWindow" => Some(((900.0, 628.0), serde_json::json!({ "app": "window", "name": "" }))),

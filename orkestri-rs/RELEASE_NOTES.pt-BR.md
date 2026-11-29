@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.104 (2026-11-29)
+
+### New
+
+- Card Uptime (Adicionar › Uptime): cole o endereço da página de status de um Uptime Kuma e veja cada monitor no ar ou caído, o uptime de 24 h, o ping e os últimos batimentos, lidos de fora a cada minuto; um monitor que cai é avisado, e agentes ligados leem o card.
+
 ## 0.1.103 (2026-11-29)
 
 ### Fixes

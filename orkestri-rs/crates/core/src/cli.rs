@@ -130,7 +130,7 @@ pub fn parse(args: &[String], terminal_id: Option<&str>) -> Result<Value, String
     // Own (owner request 2026-11-24, BUGS #194, #201): a linked list card (tasks, checklist, calendar): its JSON read, or
     // written whole (from a file when a shell would mangle it).
     if method == "card" {
-        let usage = "Usage: card read \"Card\" | card write \"Card\" 'JSON' | card write \"Card\" --file path | card create checklist|tasks|calendar|apiClient \"Name\" | card rename \"Card\" \"New name\"";
+        let usage = "Usage: card read \"Card\" | card write \"Card\" 'JSON' | card write \"Card\" --file path | card create checklist|tasks|calendar|apiClient|uptime \"Name\" | card rename \"Card\" \"New name\"";
         return match rest {
             // Own (owner request 2026-11-25, BUGS #275): a list card made beside this terminal and linked to it; a card renamed.
             [op, kind, name] if op == "create" => done(request, vec![("op", json!("create")), ("kind", json!(kind)), ("target", json!(name))]),

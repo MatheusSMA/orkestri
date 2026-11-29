@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.104 (2026-11-29)
+
+### New
+
+- Uptime card (Adicionar › Uptime): paste the address of an Uptime Kuma status page and see each monitor up or down, its 24 h uptime, ping and last beats, read from outside every minute; a monitor that goes down is told, and linked agents read it.
+
 ## 0.1.103 (2026-11-29)
 
 ### Fixes

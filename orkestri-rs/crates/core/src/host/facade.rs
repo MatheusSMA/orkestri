@@ -156,7 +156,7 @@ fn union(frames: impl Iterator<Item = [f64; 4]>) -> [f64; 4] {
 /// Own (BUGS #194, #201): the list cards an agent linked to them reads and writes whole (`orkestri card`), and the word
 /// that names one without a name of its own.
 // Own (owner request 2026-11-25, BUGS #262): the image flow too (its direction, size, count an agent can set).
-const LIST_CARDS: [(&str, &str); 6] = [("tasks", "Tarefas"), ("checklist", "Checklist"), ("calendar", "Calendário"), ("apiClient", "Cliente de API"), ("design", "Design"), ("imageFlow", "Fluxo de imagens")];
+const LIST_CARDS: [(&str, &str); 7] = [("uptime", "Uptime"), ("tasks", "Tarefas"), ("checklist", "Checklist"), ("calendar", "Calendário"), ("apiClient", "Cliente de API"), ("design", "Design"), ("imageFlow", "Fluxo de imagens")];
 
 /// The kind of a card for the agents, and the words that name it.
 fn kind_of(n: &Value) -> (&'static str, String) {
@@ -939,8 +939,9 @@ impl Facade {
             "tasks" => ((760.0, 560.0), json!({ "name": name, "tasks": [], "columns": [
                 { "id": "todo", "title": "A fazer", "color": "#7de5ff" }, { "id": "doing", "title": "Fazendo", "color": "#ffc857" }, { "id": "done", "title": "Feito", "color": "#8ec98e" }] })),
             "calendar" => ((1100.0, 720.0), json!({ "name": name, "events": [] })),
+            "uptime" => ((440.0, 380.0), json!({ "name": name, "url": "", "status": null })),
             "apiClient" => ((760.0, 520.0), json!({ "name": name, "requests": [], "picked": null })),
-            _ => return Err("Kinds: checklist, tasks, calendar, apiClient".into()),
+            _ => return Err("Kinds: checklist, tasks, calendar, apiClient, uptime".into()),
         };
         if links_of(w, &t["id"]).into_iter().any(|l| l.name.trim().to_lowercase() == name.to_lowercase()) { return Err(format!("A card named {} is already linked to you", json!(name))); }
         let now = crate::iso(crate::now_ms()).unwrap_or_default();

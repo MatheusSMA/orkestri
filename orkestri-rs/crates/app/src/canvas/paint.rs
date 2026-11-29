@@ -38,7 +38,7 @@ fn group(kind: &str) -> Option<&'static [&'static str]> {
 
 pub(crate) fn group_glyph(kind: &str) -> &'static str {
     match kind {
-        "tasks" | "checklist" | "calendar" => cards::lists::glyph(kind),
+        "tasks" | "checklist" | "calendar" | "uptime" => cards::lists::glyph(kind),
         "device" => "smartphone",
         "bot" => "messages-square",
         "appWindow" => "monitor",
@@ -1278,7 +1278,7 @@ pub(crate) fn glyph_of(node: &Value, preferences: &Value) -> &'static str { // s
         "music" => "music", // Own (BUGS #377)
         "ssh" => "server", // Own (owner verdict 2026-11-26)
         "board" => "pencil", // Own (BUGS #116, #248): the draw tool's glyph
-        kind @ ("tasks" | "checklist" | "calendar") => cards::lists::glyph(kind), // Own (BUGS #194, #201)
+        kind @ ("tasks" | "checklist" | "calendar" | "uptime") => cards::lists::glyph(kind), // Own (BUGS #194, #201, #398)
         "device" => "smartphone", // Own (BUGS #198)
         "imageFlow" | "album" => "image", // Own (BUGS #196, #296)
         "bot" => "messages-square", // Own (BUGS #203)

@@ -832,7 +832,7 @@ fn kind_glyph(kind: &str) -> &'static str {
         "portal" => "globe",
         "fileTree" => "folder",
         "file" => "file",
-        "tasks" | "checklist" | "calendar" => crate::cards::lists::glyph(kind),
+        "tasks" | "checklist" | "calendar" | "uptime" => crate::cards::lists::glyph(kind),
         "device" => "smartphone",
         "git" | "diff" => "git-branch",
         "apiClient" => "code-xml",

@@ -43,6 +43,7 @@ pub fn create(kind: &str, app: &App) -> ((f64, f64), Value) {
         "tasks" => ((760.0, 560.0), json!({ "name": pick(app, "Tarefas", "Tasks"),
             "columns": COLUMNS.iter().map(|(id, pt, en, color)| json!({ "id": id, "title": pick(app, pt, en), "color": color })).collect::<Vec<_>>(), "tasks": [] })),
         "checklist" => ((380.0, 420.0), json!({ "name": "Checklist", "items": [] })),
+        "uptime" => ((440.0, 380.0), json!({ "name": "Uptime", "url": "", "status": null })), // Own (BUGS #398)
         _ => ((1100.0, 720.0), json!({ "name": pick(app, "Calendário", "Calendar"), "events": [] })),
     }
 }
@@ -51,6 +52,7 @@ pub fn glyph(kind: &str) -> &'static str {
     match kind {
         "tasks" => "square-kanban",
         "checklist" => "list-checks",
+        "uptime" => "radio-tower",
         _ => "calendar",
     }
 }
@@ -76,6 +78,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     match kind {
         "tasks" => tasks(app, ui, card, &f, body, z),
         "checklist" => checklist(app, ui, card, &f, body, z, close.left()),
+        "uptime" => uptime(app, ui, card, &f, body, z),
         _ => calendar(app, ui, card, &f, body, z),
     }
 }
@@ -1384,6 +1387,141 @@ mod calendar_tests {
         assert_eq!(events[1]["title"], "Reunião");
         let minutes = 13 * 60 + super::super::terminal::local_offset_minutes();
         assert_eq!(events[1]["time"], format!("{:02}:{:02}", minutes.rem_euclid(1440) / 60, minutes.rem_euclid(1440) % 60));
+    }
+}
+
+
+// ---- uptime ---------------------------------------------------------------------------------------------------------
+// Own (owner request 2026-11-29, BUGS #398): "Uptime Kuma ... pra ver o site, a IA se ela tá funcionando", "pode ser só
+// um GET do card": the card reads an Uptime Kuma status page from outside (the Kuma installed on the server):
+// `<base>/api/status-page/<slug>` (its monitors) and `<base>/api/status-page/heartbeat/<slug>` (their beats and 24 h
+// uptime), every minute, on a thread. Fields: { name, url (the status page, `https://…/status/<slug>`), status:
+// { monitors: [{ id, name, status (1 up, 0 down, 2 pending, 3 maintenance), ping, uptime24, msg, beats: [status…] }],
+// checkedAt, error } }. A monitor that goes down is told (a notification). Linked agents read it (`card read`).
+
+static UPTIME: std::sync::Mutex<Vec<(String, Value)>> = std::sync::Mutex::new(Vec::new());
+
+/// The status page at `url`, read now: its monitors, or why not.
+fn uptime_fetch(url: &str) -> Value {
+    let Some((base, slug)) = url.trim().trim_end_matches('/').rsplit_once("/status/") else {
+        return json!({ "error": "O endereço é o da página de status: https://…/status/<nome>" });
+    };
+    let get = |path: String| -> Result<Value, String> {
+        let out = std::process::Command::new(ork_os::system_tool("curl")).args(["-sSL", "--max-time", "15", &format!("{base}{path}")]).no_window().output().map_err(|e| e.to_string())?;
+        if !out.status.success() {
+            return Err(String::from_utf8_lossy(&out.stderr).trim().to_owned());
+        }
+        serde_json::from_slice(&out.stdout).map_err(|_| "a resposta não é a de um Uptime Kuma".to_owned())
+    };
+    let (page, beats) = match (get(format!("/api/status-page/{slug}")), get(format!("/api/status-page/heartbeat/{slug}"))) {
+        (Ok(p), Ok(b)) => (p, b),
+        (Err(e), _) | (_, Err(e)) => return json!({ "error": e, "checkedAt": ork_store::iso_now() }),
+    };
+    let monitors: Vec<Value> = page["publicGroupList"].as_array().into_iter().flatten().flat_map(|g| g["monitorList"].as_array().cloned().unwrap_or_default()).map(|m| {
+        let id = m["id"].as_i64().unwrap_or_default();
+        let list: Vec<Value> = beats["heartbeatList"][id.to_string()].as_array().cloned().unwrap_or_default();
+        let last = list.last().cloned().unwrap_or(Value::Null);
+        json!({ "id": id, "name": m["name"], "status": last["status"], "ping": last["ping"], "msg": last["msg"],
+            "uptime24": beats["uptimeList"][format!("{id}_24")], "beats": list.iter().rev().take(40).rev().map(|b| b["status"].clone()).collect::<Vec<_>>() })
+    }).collect();
+    json!({ "monitors": monitors, "checkedAt": ork_store::iso_now() })
+}
+
+fn uptime(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32) {
+    let t = app.theme;
+    let node = card.node["id"].as_str().unwrap_or_default().to_owned();
+    let url = f["url"].as_str().unwrap_or_default().trim().to_owned();
+    // What arrived: kept in the card; a monitor that was up and is now down is told.
+    let arrived = { let mut all = UPTIME.lock().unwrap(); all.iter().position(|(n, _)| *n == node).map(|i| all.remove(i).1) };
+    if let Some(got) = arrived {
+        for m in got["monitors"].as_array().into_iter().flatten().filter(|m| m["status"] == 0) {
+            let before = f["status"]["monitors"].as_array().and_then(|l| l.iter().find(|o| o["id"] == m["id"]).cloned());
+            if before.is_some_and(|b| b["status"] == 1) {
+                let note = json!({ "title": format!("{} caiu", m["name"].as_str().unwrap_or("Monitor")), "subtitle": f["name"].as_str().unwrap_or("Uptime"),
+                    "body": m["msg"].as_str().unwrap_or_default(), "workspaceId": card.workspace_id });
+                let _ = crate::desktop_host::os::notify(&note);
+                crate::notifications::posted(app, &note);
+            }
+        }
+        patch(app, card.workspace_id, card.node, json!({ "status": got }));
+    }
+    let editing_id = Id::NULL.with(("uptime-editing", &node));
+    let editing = url.is_empty() || ui.data(|d| d.get_temp::<bool>(editing_id)).unwrap_or(false);
+    if editing {
+        draw::text(ui, body.left() + 14.0 * z, body.top() + 14.0 * z, 18.0 * z, pick(app, "Página de status do Uptime Kuma", "Uptime Kuma status page"), sans(12.0 * z, 600.0), t.fg, Align2::LEFT_TOP, None);
+        let r = Rect::from_min_size(Pos2::new(body.left() + 14.0 * z, body.top() + 40.0 * z), Vec2::new(body.width() - 28.0 * z, 22.0 * z));
+        draw::rounded(ui, r.expand(5.0 * z), 6.0 * z, t.bg, Stroke::new(z, t.border));
+        if let Some(text) = field(app, ui, Id::NULL.with(("uptime-url", &node)), r, "https://monitor.seusite.com/status/formify", z) {
+            patch(app, card.workspace_id, card.node, json!({ "url": text.trim(), "status": null }));
+            ui.data_mut(|d| { d.remove::<bool>(editing_id); d.remove::<f64>(Id::NULL.with(("uptime-at", &node))); });
+        }
+        draw::text(ui, body.left() + 14.0 * z, body.top() + 74.0 * z, 16.0 * z, pick(app, "Cole o endereço e tecle Enter. O card lê de fora: nada é instalado aqui.", "Paste the address and press Enter. The card reads from outside: nothing is installed here."), sans(11.0 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some(body.width() - 28.0 * z));
+        return;
+    }
+    // Read every minute (and at once when the address changed).
+    let now = ui.input(|i| i.time);
+    let at_id = Id::NULL.with(("uptime-at", &node));
+    if now - ui.data(|d| d.get_temp::<f64>(at_id)).unwrap_or(f64::NEG_INFINITY) > 60.0 {
+        ui.data_mut(|d| d.insert_temp(at_id, now));
+        let (node, url, ctx) = (node.clone(), url.clone(), ui.ctx().clone());
+        std::thread::spawn(move || {
+            let got = uptime_fetch(&url);
+            UPTIME.lock().unwrap().push((node, got));
+            ctx.request_repaint();
+        });
+    }
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(5));
+    // The head: the page's address, refresh and change.
+    let row = body.top() + 10.0 * z;
+    let short = url.split("://").nth(1).unwrap_or(&url).to_owned();
+    draw::text(ui, body.left() + 14.0 * z, row + 3.0 * z, 18.0 * z, &short, sans(11.0 * z, 500.0), t.fg_muted, Align2::LEFT_TOP, Some(body.width() - 90.0 * z));
+    for (i, (glyph, key)) in [("refresh-cw", "refresh"), ("pencil", "edit")].iter().enumerate() {
+        let r = Rect::from_min_size(Pos2::new(body.right() - (34.0 + 28.0 * i as f32) * z, row), Vec2::splat(24.0 * z));
+        let hit = ui.interact(r, Id::NULL.with(("uptime-btn", &node, *key)), Sense::click());
+        if hit.hovered() {
+            draw::fill(ui, r, 6.0 * z, t.bg_hover);
+        }
+        app.glyphs.paint(ui, glyph, r.center() - Vec2::splat(6.5 * z), 13.0 * z, 2.0, t.fg_muted);
+        if hit.clicked() {
+            match *key { "refresh" => ui.data_mut(|d| { d.remove::<f64>(at_id); }), _ => ui.data_mut(|d| { d.insert_temp(editing_id, true); }) }
+        }
+    }
+    let status = &f["status"];
+    if let Some(e) = status["error"].as_str() {
+        draw::text(ui, body.left() + 14.0 * z, row + 34.0 * z, 16.0 * z, e, sans(11.5 * z, 500.0), t.destructive, Align2::LEFT_TOP, Some(body.width() - 28.0 * z));
+        return;
+    }
+    let monitors = status["monitors"].as_array().cloned().unwrap_or_default();
+    if monitors.is_empty() {
+        draw::text(ui, body.left() + 14.0 * z, row + 34.0 * z, 16.0 * z, pick(app, "Lendo a página de status…", "Reading the status page…"), sans(11.5 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, None);
+        return;
+    }
+    let ink = |s: &Value| match s.as_i64() { Some(1) => Color32::from_rgb(0x4c, 0xc3, 0x8a), Some(0) => t.destructive, Some(2) => t.warning, Some(3) => Color32::from_rgb(0x5b, 0x8d, 0xef), _ => t.fg_muted };
+    let down = monitors.iter().filter(|m| m["status"] == 0).count();
+    let summary = if down == 0 { pick(app, "Tudo no ar", "All up").to_owned() } else { format!("{down} {}", pick(app, "fora do ar", "down")) };
+    draw::text(ui, body.left() + 14.0 * z, row + 26.0 * z, 22.0 * z, &summary, sans(15.0 * z, 700.0), if down == 0 { Color32::from_rgb(0x4c, 0xc3, 0x8a) } else { t.destructive }, Align2::LEFT_TOP, None);
+    let mut y = row + 58.0 * z;
+    for m in &monitors {
+        if y + 40.0 * z > body.bottom() {
+            break;
+        }
+        ui.painter().circle_filled(Pos2::new(body.left() + 20.0 * z, y + 9.0 * z), 5.0 * z, ink(&m["status"]));
+        draw::text(ui, body.left() + 32.0 * z, y, 18.0 * z, m["name"].as_str().unwrap_or_default(), sans(12.5 * z, 600.0), t.fg, Align2::LEFT_TOP, Some(body.width() * 0.5));
+        let mut facts = vec![];
+        if let Some(u) = m["uptime24"].as_f64() { facts.push(format!("{:.1}% 24h", u * 100.0)); }
+        if let Some(p) = m["ping"].as_f64() { facts.push(format!("{p:.0} ms")); }
+        draw::text(ui, body.right() - 14.0 * z, y, 18.0 * z, &facts.join(" · "), sans(11.0 * z, 400.0), t.fg_muted, Align2::RIGHT_TOP, None);
+        // The last beats, oldest at the left.
+        let beats = m["beats"].as_array().cloned().unwrap_or_default();
+        let w = (body.width() - 46.0 * z) / 40.0;
+        for (i, b) in beats.iter().enumerate() {
+            let r = Rect::from_min_size(Pos2::new(body.left() + 32.0 * z + i as f32 * w, y + 21.0 * z), Vec2::new((w - 1.5 * z).max(1.0), 9.0 * z));
+            draw::fill(ui, r, 2.0 * z, ink(b));
+        }
+        if m["status"] == 0 && let Some(msg) = m["msg"].as_str().filter(|s| !s.is_empty()) {
+            ui.interact(Rect::from_min_size(Pos2::new(body.left() + 14.0 * z, y), Vec2::new(body.width() - 28.0 * z, 32.0 * z)), Id::NULL.with(("uptime-msg", &node, m["id"].as_i64())), Sense::hover()).on_hover_text(msg);
+        }
+        y += 40.0 * z;
     }
 }
 
