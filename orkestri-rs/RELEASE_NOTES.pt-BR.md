@@ -6,6 +6,16 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.99 (2026-11-29)
+
+### New
+
+- Calendário: visões Dia, Semana, Mês e Ano, os calendários (Casa, Trabalho, Família, Pessoal) para mostrar ou esconder, um mês pequeno à esquerda e busca com os resultados à direita. Eventos podem ter hora de fim, vários dias e local; agentes ligados leem e escrevem tudo isso e podem abrir uma visão e um dia para você.
+
+### Fixes
+
+- Modo resumido: imagens coladas na mensagem agora vão junto com o texto em vez de ficarem no campo.
+
 ## 0.1.98 (2026-11-28)
 
 ### Fixes

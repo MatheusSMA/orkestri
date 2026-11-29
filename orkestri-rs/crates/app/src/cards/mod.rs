@@ -23,6 +23,7 @@ pub mod docker; // Own (owner request 2026-11-26): Docker's containers, drawn he
 pub mod file_tree;
 pub mod image_flow; // Own (owner request 2026-11-24, BUGS #196): images made by a linked Codex
 pub mod lists; // Own (owner request 2026-11-24, BUGS #194, #201): tasks, checklist, calendar
+pub mod calendar_view; // Own (owner request 2026-11-29, BUGS #392): the calendar's day, week, month and year
 pub mod note_stack;
 pub mod notebook_cell; // Own (owner request 2026-11-19, BUGS #75): a Jupyter notebook cell
 pub mod number_drag;

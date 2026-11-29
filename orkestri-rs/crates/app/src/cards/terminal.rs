@@ -1560,7 +1560,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
     }
     let attached = app.terminals.composer.attachments.get(id).cloned().unwrap_or_default();
     let plain: String = text.chars().filter(|c| composer::marked(*c).is_none()).collect();
-    let ready = !plain.trim().is_empty() || (attached.iter().any(|a| a.kind != "gone") && !chat);
+    let ready = !plain.trim().is_empty() || attached.iter().any(|a| a.kind != "gone");
     if !pinned {
         paint_glyph(&mut app.glyphs, ui, "send", send.center() - Vec2::splat(7.0 * k), 14.0 * k, 2.0, if ready { t.accent } else { t.fg_muted });
     } else if ready {
@@ -1572,8 +1572,14 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
     }
     let pressed = ui.interact(send, Id::NULL.with(("composer-send", id)), Sense::click()).on_hover_text(l.send).clicked();
     if (enter || pressed) && ready {
-        let sent = if chat {
+        // Own (owner report 2026-11-29, BUGS #391): the chat sent only the text, the pasted pictures stayed in the field; with any
+        // attachment it sends the serialized prompt (each picture named by its path where it sat).
+        let sent = if chat && attached.iter().all(|a| a.kind == "gone") {
             app.store.call("chat.send", vec![json!(card.workspace_id), json!(id), json!(plain)]).map(|_| ())
+        } else if chat {
+            let segments = composer::segments(text.trim_end(), &[targets.iter().map(|t| (t.name.clone(), t.kind)).collect(), composer::requests(app).to_vec()].concat(), &attached);
+            app.store.call("prompter.serialize", vec![json!(card.workspace_id), json!(segments)])
+                .and_then(|made| app.store.call("chat.send", vec![json!(card.workspace_id), json!(id), made["prompt"].clone()]).map(|_| ()))
         } else {
             // Own (owner report 2026-11-25, BUGS #295): a Maestro's prompt says so (`<orkestri-maestro />`): its agent opened
             // terminals through computer use instead of `orkestri recruit`, never told it could.
@@ -1589,11 +1595,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
         match sent {
             Ok(()) => {
                 app.terminals.drafts.remove(id);
-                if !chat {
-                    let pictures = text.chars().filter_map(composer::marked).filter_map(|i| attached.get(i).filter(|a| a.kind == "image").map(|a| a.value.clone()));
-                    app.terminals.composer.sent.entry(id.to_owned()).or_default().extend(pictures);
-                    app.terminals.composer.attachments.remove(id);
-                }
+                let pictures = text.chars().filter_map(composer::marked).filter_map(|i| attached.get(i).filter(|a| a.kind == "image").map(|a| a.value.clone()));
+                app.terminals.composer.sent.entry(id.to_owned()).or_default().extend(pictures);
+                app.terminals.composer.attachments.remove(id);
             }
             Err(_) if chat => app.terminals.refused = true,
             Err(_) => {

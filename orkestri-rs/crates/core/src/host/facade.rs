@@ -840,7 +840,7 @@ impl Facade {
             "checklist" => ((380.0, 420.0), json!({ "name": name, "items": [] })),
             "tasks" => ((760.0, 560.0), json!({ "name": name, "tasks": [], "columns": [
                 { "id": "todo", "title": "A fazer", "color": "#7de5ff" }, { "id": "doing", "title": "Fazendo", "color": "#ffc857" }, { "id": "done", "title": "Feito", "color": "#8ec98e" }] })),
-            "calendar" => ((640.0, 430.0), json!({ "name": name, "events": [] })),
+            "calendar" => ((1100.0, 720.0), json!({ "name": name, "events": [] })),
             "apiClient" => ((760.0, 520.0), json!({ "name": name, "requests": [], "picked": null })),
             _ => return Err("Kinds: checklist, tasks, calendar, apiClient".into()),
         };

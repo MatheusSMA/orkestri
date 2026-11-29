@@ -2,7 +2,8 @@
 // manages it (`orkestri card read|write "Card"`, crates/core host/facade.rs `card_op`):
 //   tasks      a kanban: { name, columns: [{ id, title, color }], tasks: [{ id, title, description, column }] }
 //   checklist  { name, items: [{ id, text, done }] }: "1 de 2" and a bar that grows as items are ticked
-//   calendar   { name, events: [{ id, title, date "YYYY-MM-DD", time "HH:MM" | null, color, notes }] }: a month grid
+//   calendar   { name, events: [{ id, title, date "YYYY-MM-DD", time "HH:MM" | null, end, endDate, location, color, notes,
+//              calendar }], calendars, view, focus }: day, week, month and year (calendar_view.rs, BUGS #392)
 // Every change is a node.patch of the whole list (the card is small; an agent writes it whole too).
 // Own (owner request 2026-11-24, BUGS #210): the calendar also shows a Google Calendar, read from its secret address in
 // iCal format (Google Calendar > Settings > the calendar > "Secret address in iCal format"), kept in `googleIcs`; its
@@ -24,7 +25,7 @@ fn hex(s: &str) -> Color32 {
 }
 
 /// Own (BUGS #246, #251): ink that reads on `c` (the theme's accent or a picked colour).
-fn ink_on(c: Color32) -> Color32 {
+pub(super) fn ink_on(c: Color32) -> Color32 {
     let l = 0.299 * c.r() as f32 + 0.587 * c.g() as f32 + 0.114 * c.b() as f32;
     if l > 150.0 { Color32::from_rgb(0x14, 0x14, 0x18) } else { Color32::WHITE }
 }
@@ -42,7 +43,7 @@ pub fn create(kind: &str, app: &App) -> ((f64, f64), Value) {
         "tasks" => ((760.0, 560.0), json!({ "name": pick(app, "Tarefas", "Tasks"),
             "columns": COLUMNS.iter().map(|(id, pt, en, color)| json!({ "id": id, "title": pick(app, pt, en), "color": color })).collect::<Vec<_>>(), "tasks": [] })),
         "checklist" => ((380.0, 420.0), json!({ "name": "Checklist", "items": [] })),
-        _ => ((640.0, 430.0), json!({ "name": pick(app, "Calendário", "Calendar"), "events": [] })),
+        _ => ((1100.0, 720.0), json!({ "name": pick(app, "Calendário", "Calendar"), "events": [] })),
     }
 }
 
@@ -742,10 +743,7 @@ fn checklist(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: 
 
 // ---- calendar ------------------------------------------------------------------------------------------------------
 
-const MONTHS_PT: [&str; 12] = ["Janeiro", "Fevereiro", "Março", "Abril", "Maio", "Junho", "Julho", "Agosto", "Setembro", "Outubro", "Novembro", "Dezembro"];
-const MONTHS_EN: [&str; 12] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-const DAYS_PT: [&str; 7] = ["Seg", "Ter", "Qua", "Qui", "Sex", "Sáb", "Dom"];
-const DAYS_EN: [&str; 7] = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+use super::calendar_view::{MONTHS_EN, MONTHS_PT};
 
 /// Today in the local time zone: (year, month, day).
 fn today() -> (i64, i64, i64) {
@@ -849,9 +847,6 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
     let node = card.node["id"].as_str().unwrap_or_default().to_owned();
     let english = pick(app, "pt", "en") == "en";
     let (ty, tm, td) = today();
-    // The month shown (not stored): today's, moved with the arrows.
-    let shown_id = Id::NULL.with(("calendar-month", &node));
-    let (y, m): (i64, i64) = ui.data(|d| d.get_temp(shown_id)).unwrap_or((ty, tm));
     let mut events: Vec<Value> = f["events"].as_array().cloned().unwrap_or_default();
     let mut changed = false;
     // Google's events: fetched now and then on a thread of their own, kept in the card when they arrive.
@@ -935,37 +930,45 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
     crate::crashlog::at("calendar: head");
     let gids: Vec<String> = events.iter().filter_map(|e| e["gid"].as_str().map(|g| format!("g-{g}"))).collect();
     let google: Vec<Value> = f["googleEvents"].as_array().cloned().unwrap_or_default().into_iter().filter(|e| !gids.iter().any(|g| e["id"] == g.as_str())).collect();
-    let months = if english { MONTHS_EN } else { MONTHS_PT };
-    let title = if english { format!("{} {y}", months[(m - 1) as usize]) } else { format!("{} de {y}", months[(m - 1) as usize]) };
-    draw::text(ui, body.left() + 14.0 * z, body.top() + 12.0 * z, 22.0 * z, &title, sans(15.0 * z, 700.0), t.fg, Align2::LEFT_TOP, None);
-    // Right of the title: + Novo, Hoje, previous and next month.
-    let row = body.top() + 10.0 * z;
-    let mut x = body.right() - 14.0 * z;
-    let mut button = |ui: &mut Ui, w: f32, key: &str| {
-        let r = Rect::from_min_size(Pos2::new(x - w * z, row), Vec2::new(w * z, 26.0 * z));
-        x = r.left() - 6.0 * z;
-        let hit = ui.interact(r, Id::NULL.with(("cal", &node, key.to_owned())), Sense::click());
-        (r, hit)
-    };
-    let (next, next_hit) = button(ui, 26.0, "next");
-    let (prev, prev_hit) = button(ui, 26.0, "prev");
-    for (r, h, g) in [(next, &next_hit, "chevron-down"), (prev, &prev_hit, "chevron-up")] {
-        if h.hovered() {
-            draw::fill(ui, r, 6.0 * z, t.bg_hover);
+    // Own (owner request 2026-11-29, BUGS #392): the reference's layout. Top: + Novo and the Google link at the left, the
+    // views (Dia, Semana, Mês, Ano) in the middle, the search at the right; under them the title and ‹ Hoje ›; the
+    // calendars and a small month at the left, the search's results at the right.
+    use super::calendar_view as cv;
+    let today_n = crate::cards::terminal::days_from_civil(ty, tm, td);
+    // The view and the day shown (not stored); an agent's `card write` of `view` or `focus` shows that.
+    let state_id = Id::NULL.with(("cal-state", &node));
+    let by_card = (f["view"].as_str().unwrap_or("month").to_owned(), f["focus"].as_str().unwrap_or_default().to_owned());
+    let (mut view, mut focus, seen): (String, i64, (String, String)) = ui.data(|d| d.get_temp(state_id)).unwrap_or(("month".into(), today_n, (String::new(), String::new())));
+    if seen != by_card {
+        if cv::VIEWS.contains(&by_card.0.as_str()) {
+            view = by_card.0.clone();
         }
-        app.glyphs.paint(ui, g, r.center() - Vec2::splat(7.0 * z), 14.0 * z, 2.0, t.fg_muted);
+        if let Some(d) = cv::day_of(&by_card.1) {
+            focus = d;
+        }
     }
-    let today_label = pick(app, "Hoje", "Today");
-    let (today_r, today_hit) = button(ui, draw::width(ui, today_label, sans(12.0, 500.0)) + 18.0, "today");
-    if today_hit.hovered() {
-        draw::fill(ui, today_r, 6.0 * z, t.bg_hover);
+    let linked = !ics.is_empty() || refresh.is_some();
+    let mut cals = cv::calendars(app, f);
+    if linked || !google.is_empty() {
+        cals.push(json!({ "id": "google", "name": "Google", "color": "#7cbff0", "hidden": f["googleHidden"] == true }));
     }
-    draw::text(ui, today_r.center().x, today_r.top() + 4.0 * z, 18.0 * z, today_label, sans(12.0 * z, 500.0), t.fg, Align2::CENTER_TOP, None);
-    let (g_r, g_hit) = button(ui, 26.0, "google");
+    let evs = cv::shown(&events, &google, &cals);
+    let zs = z * (f["fontSize"].as_f64().unwrap_or(11.0) as f32 / 11.0);
+    let c = cv::Cal { node: &node, z, zs, english, today: today_n };
+    let mut asked = cv::Asked::default();
+    // Row 1: + Novo, the Google link.
+    let row = body.top() + 8.0 * z;
+    let new_label = pick(app, "Novo", "New");
+    let new_r = Rect::from_min_size(Pos2::new(body.left() + 14.0 * z, row), Vec2::new(draw::width(ui, new_label, sans(12.0, 600.0)) * z + 40.0 * z, 26.0 * z));
+    let new_hit = ui.interact(new_r, Id::NULL.with(("cal", &node, "new")), Sense::click());
+    draw::fill(ui, new_r, 13.0 * z, t.accent);
+    app.glyphs.paint(ui, "plus", Pos2::new(new_r.left() + 9.0 * z, new_r.center().y - 6.5 * z), 13.0 * z, 2.0, ink_on(t.accent));
+    draw::text(ui, new_r.left() + 26.0 * z, new_r.top() + 4.0 * z, 18.0 * z, new_label, sans(12.0 * z, 600.0), ink_on(t.accent), Align2::LEFT_TOP, None);
+    let g_r = Rect::from_min_size(Pos2::new(new_r.right() + 6.0 * z, row), Vec2::splat(26.0 * z));
+    let g_hit = ui.interact(g_r, Id::NULL.with(("cal", &node, "google")), Sense::click());
     if g_hit.hovered() {
         draw::fill(ui, g_r, 6.0 * z, t.bg_hover);
     }
-    let linked = !ics.is_empty() || refresh.is_some();
     app.glyphs.paint(ui, if linked { "refresh-cw" } else { "link" }, g_r.center() - Vec2::splat(7.0 * z), 14.0 * z, 2.0, if linked { t.accent } else { t.fg_muted });
     let g_hit = g_hit.on_hover_text(pick(app, "Google Agenda: entrar com Google ou colar o endereço iCal", "Google Calendar: sign in with Google or paste the iCal address"));
     let linking = Id::NULL.with(("cal-linking", &node));
@@ -1007,100 +1010,153 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
         Some("setup") => ui.data_mut(|d| { d.insert_temp(setup, true); }),
         _ => {}
     }
-    let new_label = pick(app, "Novo", "New");
-    let (new_r, new_hit) = button(ui, draw::width(ui, new_label, sans(12.0, 600.0)) + 40.0, "new");
-    draw::fill(ui, new_r, 13.0 * z, t.accent);
-    app.glyphs.paint(ui, "plus", Pos2::new(new_r.left() + 9.0 * z, new_r.center().y - 6.5 * z), 13.0 * z, 2.0, ink_on(t.accent));
-    draw::text(ui, new_r.left() + 26.0 * z, new_r.top() + 4.0 * z, 18.0 * z, new_label, sans(12.0 * z, 600.0), ink_on(t.accent), Align2::LEFT_TOP, None);
-    let step = |y: i64, m: i64, by: i64| { let k = y * 12 + (m - 1) + by; (k.div_euclid(12), k.rem_euclid(12) + 1) };
-    if next_hit.clicked() {
-        ui.data_mut(|d| d.insert_temp(shown_id, step(y, m, 1)));
+    // The views, in the middle.
+    let labels = [pick(app, "Dia", "Day"), pick(app, "Semana", "Week"), pick(app, "Mês", "Month"), pick(app, "Ano", "Year")];
+    let seg_w = 66.0 * z;
+    let seg = Rect::from_center_size(Pos2::new(body.center().x, row + 13.0 * z), Vec2::new(seg_w * 4.0 + 6.0 * z, 28.0 * z));
+    draw::fill(ui, seg, 8.0 * z, t.fg.gamma_multiply(0.07));
+    for (i, label) in labels.iter().enumerate() {
+        let r = Rect::from_min_size(Pos2::new(seg.left() + 3.0 * z + i as f32 * seg_w, seg.top() + 3.0 * z), Vec2::new(seg_w, 22.0 * z));
+        let on = view == cv::VIEWS[i];
+        let hit = ui.interact(r, Id::NULL.with(("cal-view", &node, i)), Sense::click());
+        if on {
+            draw::fill(ui, r, 6.0 * z, t.fg.gamma_multiply(0.14));
+        } else if hit.hovered() {
+            draw::fill(ui, r, 6.0 * z, t.fg.gamma_multiply(0.06));
+        }
+        draw::text(ui, r.center().x, r.top() + 2.0 * z, 18.0 * z, label, sans(13.0 * z, if on { 600.0 } else { 500.0 }), t.fg, Align2::CENTER_TOP, None);
+        if hit.clicked() {
+            view = cv::VIEWS[i].to_owned();
+        }
     }
-    if prev_hit.clicked() {
-        ui.data_mut(|d| d.insert_temp(shown_id, step(y, m, -1)));
+    // The search, at the right.
+    let q_id = Id::NULL.with(("cal-q", &node));
+    let search_r = Rect::from_min_max(Pos2::new((body.right() - 14.0 * z - 230.0 * z).max(seg.right() + 10.0 * z), row), Pos2::new(body.right() - 14.0 * z, row + 26.0 * z));
+    let mut q: String = ui.data(|d| d.get_temp(q_id)).unwrap_or_default();
+    if search_r.width() > 60.0 * z {
+        draw::fill(ui, search_r, 7.0 * z, t.fg.gamma_multiply(0.07));
+        app.glyphs.paint(ui, "search", Pos2::new(search_r.left() + 9.0 * z, search_r.center().y - 6.5 * z), 13.0 * z, 2.0, t.fg_muted);
+        let text_r = Rect::from_min_max(Pos2::new(search_r.left() + 30.0 * z, search_r.top() + 5.0 * z), Pos2::new(search_r.right() - 8.0 * z, search_r.bottom() - 4.0 * z));
+        let fid = Id::NULL.with(("cal-q-field", &node));
+        let edit = egui::TextEdit::singleline(&mut q).id(fid).frame(egui::Frame::NONE).margin(egui::Margin::ZERO)
+            .font(egui::FontId::new(13.0 * z, crate::editor::family(ui, crate::editor::SANS, 0).0)).text_color(t.fg).desired_width(text_r.width());
+        let resp = ui.scope_builder(egui::UiBuilder::new().max_rect(text_r), |ui| ui.add(edit)).inner;
+        if q.is_empty() {
+            draw::text(ui, text_r.left(), text_r.top() - 1.0 * z, 17.0 * z, pick(app, "Buscar", "Search"), sans(13.0 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, None);
+        }
+        if resp.has_focus() && ui.input(|i| i.key_pressed(egui::Key::Escape)) {
+            q.clear();
+        }
+        ui.data_mut(|d| d.insert_temp(q_id, q.clone()));
     }
-    if today_hit.clicked() {
-        ui.data_mut(|d| d.insert_temp(shown_id, (ty, tm)));
+    // Row 2: the title, then ‹ Hoje › at the right.
+    let row2 = body.top() + 42.0 * z;
+    let months = if english { MONTHS_EN } else { MONTHS_PT };
+    let (fy, fm, fd) = crate::cards::terminal::civil_from_days(focus);
+    let (bold, rest) = match view.as_str() {
+        "year" => (fy.to_string(), String::new()),
+        "day" if english => (format!("{} {fd}", months[(fm - 1) as usize]), format!(" {fy}")),
+        "day" => (format!("{fd} de {}", months[(fm - 1) as usize]), format!(" {fy}")),
+        _ => (months[(fm - 1) as usize].to_owned(), format!(" {fy}")),
+    };
+    let bw = draw::text(ui, body.left() + 16.0 * z, row2, 30.0 * z, &bold, sans(24.0 * z, 700.0), t.fg, Align2::LEFT_TOP, None);
+    draw::text(ui, body.left() + 16.0 * z + bw, row2, 30.0 * z, &rest, sans(24.0 * z, 400.0), t.fg, Align2::LEFT_TOP, None);
+    let today_label = pick(app, "Hoje", "Today");
+    let nav_w = draw::width(ui, today_label, sans(13.0, 500.0)) * z + 20.0 * z;
+    let next_r = Rect::from_min_size(Pos2::new(body.right() - 14.0 * z - 28.0 * z, row2 + 2.0 * z), Vec2::new(28.0 * z, 26.0 * z));
+    let today_r = Rect::from_min_size(Pos2::new(next_r.left() - nav_w, next_r.top()), Vec2::new(nav_w, 26.0 * z));
+    let prev_r = Rect::from_min_size(Pos2::new(today_r.left() - 28.0 * z, next_r.top()), Vec2::new(28.0 * z, 26.0 * z));
+    draw::fill(ui, Rect::from_min_max(prev_r.min, next_r.max), 7.0 * z, t.fg.gamma_multiply(0.07));
+    let mut moved = 0;
+    for (r, key, glyph) in [(prev_r, "prev", Some("chevron-left")), (today_r, "today", None), (next_r, "next", Some("chevron-right"))] {
+        let hit = ui.interact(r, Id::NULL.with(("cal", &node, key)), Sense::click());
+        if hit.hovered() {
+            draw::fill(ui, r, 7.0 * z, t.fg.gamma_multiply(0.07));
+        }
+        match glyph {
+            Some(g) => app.glyphs.paint(ui, g, r.center() - Vec2::splat(7.0 * z), 14.0 * z, 2.0, t.fg),
+            None => { draw::text(ui, r.center().x, r.top() + 4.0 * z, 18.0 * z, today_label, sans(13.0 * z, 500.0), t.fg, Align2::CENTER_TOP, None); }
+        }
+        if hit.clicked() {
+            match key { "prev" => moved = -1, "next" => moved = 1, _ => focus = today_n }
+        }
     }
-    // The day a new event goes to: picked by a double click on it, or today with + Novo.
-    let adding = Id::NULL.with(("cal-adding", &node));
-    if new_hit.clicked() {
-        ui.data_mut(|d| d.insert_temp(adding, format!("{ty:04}-{tm:02}-{td:02}")));
+    if moved != 0 {
+        let by_months = |by: i64| { let k = fy * 12 + fm - 1 + by; crate::cards::terminal::days_from_civil(k.div_euclid(12), k.rem_euclid(12) + 1, 1) };
+        focus = match view.as_str() { "day" => focus + moved, "week" => focus + 7 * moved, "year" => by_months(12 * moved), _ => by_months(moved) };
     }
-    // The grid: weekday names, then six weeks from the Monday on or before the 1st.
-    let names = if english { DAYS_EN } else { DAYS_PT };
-    // Own (owner request 2026-11-25, BUGS #281: "fonte pequena do calendário, dá pra ler quase nada"): the grid's and
-    // the opened event's text by the card's `fontSize` (11 by default), set in its tool bar.
-    let zs = z * (f["fontSize"].as_f64().unwrap_or(11.0) as f32 / 11.0);
-    let grid = Rect::from_min_max(Pos2::new(body.left() + 12.0 * z, body.top() + 50.0 * z), Pos2::new(body.right() - 12.0 * z, body.bottom() - 10.0 * z));
-    let cw = grid.width() / 7.0;
-    for (i, n) in names.iter().enumerate() {
-        draw::text(ui, grid.left() + i as f32 * cw + 4.0 * z, grid.top(), 16.0 * zs, n, sans(11.0 * zs, 500.0), t.fg_muted, Align2::LEFT_TOP, None);
+    // The left column (wide enough): the calendars, the small month at its foot.
+    let main_top = body.top() + 80.0 * z;
+    let line = Stroke::new(z.max(0.5), t.border);
+    ui.painter().hline(body.x_range(), main_top, line);
+    let mut content = Rect::from_min_max(Pos2::new(body.left(), main_top + 1.0), body.max);
+    if body.width() > 760.0 * z {
+        let side = Rect::from_min_max(Pos2::new(body.left(), main_top), Pos2::new(body.left() + 200.0 * z, body.bottom()));
+        ui.painter().vline(side.right(), side.y_range(), line);
+        let list = Rect::from_min_max(side.min + Vec2::new(16.0, 14.0) * z, side.max - Vec2::new(12.0, 230.0) * z);
+        if let Some(id) = cv::calendars_list(app, ui, &c, list, &cals) {
+            if id == "google" {
+                patch(app, card.workspace_id, card.node, json!({ "googleHidden": f["googleHidden"] != true }));
+            } else {
+                let own: Vec<Value> = cals.iter().filter(|c| c["id"] != "google").map(|c| { let mut c = c.clone(); if c["id"] == id.as_str() { c["hidden"] = json!(c["hidden"] != true); } c }).collect();
+                patch(app, card.workspace_id, card.node, json!({ "calendars": own }));
+            }
+        }
+        let small = Rect::from_min_max(Pos2::new(side.left() + 12.0 * z, side.bottom() - 222.0 * z), Pos2::new(side.right() - 12.0 * z, side.bottom() - 10.0 * z));
+        if let (Some(d), _) = cv::mini(app, ui, &c, small, fy, fm, &evs, true, "side") {
+            focus = d;
+        }
+        content.min.x = side.right() + 1.0;
     }
-    let first = crate::cards::terminal::days_from_civil(y, m, 1);
-    let weekday = (first + 3).rem_euclid(7); // 1970-01-01 was a Thursday: Monday = 0
-    let start = first - weekday;
-    let top = grid.top() + 20.0 * zs;
-    let ch = (grid.bottom() - top) / 6.0;
+    // The search's results, at the right.
+    let found = cv::search(&evs, &q);
+    if !q.trim().is_empty() && content.width() > 420.0 * z {
+        let res = Rect::from_min_max(Pos2::new(content.right() - (300.0 * z).min(content.width() * 0.4), content.top()), content.max);
+        cv::results(app, ui, &c, res, &q, &found, &mut asked);
+        content.max.x = res.left();
+    }
+    let grid = content.shrink2(Vec2::new(2.0 * z, 4.0 * z));
+    crate::crashlog::at("calendar: grid");
+    match view.as_str() {
+        "day" => cv::days(app, ui, &c, grid, focus, 1, &evs, &mut asked),
+        "week" => cv::days(app, ui, &c, grid, focus - cv::weekday(focus), 7, &evs, &mut asked),
+        "year" => cv::year(app, ui, &c, grid, focus, &evs, &mut asked),
+        _ => cv::month(app, ui, &c, grid, focus, &evs, &mut asked),
+    }
     let pick_id = Id::NULL.with(("cal-pick", &node));
     let open_id = Id::NULL.with(("cal-open", &node));
     let anchor_id = Id::NULL.with(("cal-anchor", &node));
     let anchor = |ui: &Ui| ui.data(|d| d.get_temp::<Vec2>(anchor_id)).map_or(grid.center(), |v| body.min + v * z);
     let keep_anchor = |ui: &Ui, at: Pos2| ui.data_mut(|d| d.insert_temp(anchor_id, (at - body.min) / z));
-    // + Novo: the new event's box opens under the button, its right edge at the button's.
+    // The day a new event goes to: today with + Novo, or a day (and hour) double-clicked.
+    let adding = Id::NULL.with(("cal-adding", &node));
     if new_hit.clicked() {
-        keep_anchor(ui, Pos2::new(new_r.right() - 320.0 * z, new_r.bottom() + 6.0 * z));
+        keep_anchor(ui, Pos2::new(new_r.left(), new_r.bottom() + 6.0 * z));
+        ui.data_mut(|d| d.insert_temp(adding, format!("{ty:04}-{tm:02}-{td:02}")));
     }
-    crate::crashlog::at("calendar: grid");
-    for k in 0..42 {
-        let day = start + k;
-        let (dy, dm, dd) = crate::cards::terminal::civil_from_days(day);
-        let cell = Rect::from_min_size(Pos2::new(grid.left() + (k % 7) as f32 * cw, top + (k / 7) as f32 * ch), Vec2::new(cw, ch)).shrink(2.0 * z);
-        let inside = dm == m;
-        draw::fill(ui, cell, 6.0 * z, t.fg.gamma_multiply(if inside { 0.045 } else { 0.02 }));
-        let is_today = (dy, dm, dd) == (ty, tm, td);
-        let number = Pos2::new(cell.left() + 12.0 * zs, cell.top() + 12.0 * zs);
-        if is_today {
-            ui.painter().circle_filled(number, 10.0 * zs, t.accent);
-        }
-        let ink = if is_today { ink_on(t.accent) } else if inside { t.fg } else { t.fg_muted.gamma_multiply(0.6) };
-        ui.painter().text(number, Align2::CENTER_CENTER, dd.to_string(), egui::FontId::new(11.0 * zs, crate::editor::family(ui, crate::editor::SANS, 1).0), ink);
-        let date = format!("{dy:04}-{dm:02}-{dd:02}");
-        let hit = ui.interact(cell, Id::NULL.with(("cal-day", &node, k)), Sense::click());
-        if hit.double_clicked() {
-            keep_anchor(ui, cell.left_bottom() + Vec2::new(0.0, 4.0 * z));
-            ui.data_mut(|d| d.insert_temp(adding, date.clone()));
-        }
-        // Two events a day, then "+N".
-        let today_events: Vec<&Value> = events.iter().chain(google.iter()).filter(|e| e["date"] == date.as_str()).collect();
-        for (i, e) in today_events.iter().take(2).enumerate() {
-            let pill = Rect::from_min_size(Pos2::new(cell.left() + 4.0 * z, cell.top() + (26.0 + i as f32 * 17.0) * zs), Vec2::new(cell.width() - 8.0 * z, 15.0 * zs));
-            draw::fill(ui, pill, 4.0 * z, hex(e["color"].as_str().unwrap_or("#e8b84a")).gamma_multiply(0.85));
-            let label = match e["time"].as_str() { Some(time) => format!("{time} {}", e["title"].as_str().unwrap_or_default()), None => e["title"].as_str().unwrap_or_default().to_owned() };
-            draw::text(ui, pill.left() + 4.0 * z, pill.top() + 1.0 * zs, 13.0 * zs, &label, sans(10.0 * zs, 500.0), Color32::from_rgb(0x1d, 0x1d, 0x1f), Align2::LEFT_TOP, Some(pill.width() - 8.0 * z));
-            let hp = ui.interact(pill, Id::NULL.with(("cal-ev", e["id"].as_str())), Sense::click()).on_hover_text(pick(app, "Clique para ver; botão direito para excluir", "Click to see; right-click to delete"));
-            if hp.hovered() {
-                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
-            }
-            if hp.secondary_clicked() && e["google"] != true {
-                ui.data_mut(|d| d.insert_temp(pick_id, e["id"].as_str().unwrap_or_default().to_owned()));
-            }
-            // Own (owner request 2026-11-25, BUGS #265): a click shows the event.
-            if hp.clicked() {
-                keep_anchor(ui, pill.left_bottom() + Vec2::new(0.0, 4.0 * z));
-                ui.data_mut(|d| d.insert_temp(open_id, format!("e:{}", e["id"].as_str().unwrap_or_default())));
-            }
-        }
-        if today_events.len() > 2 {
-            let more = Rect::from_min_size(Pos2::new(cell.left() + 4.0 * z, cell.top() + 59.0 * zs), Vec2::new(cell.width() - 8.0 * z, 15.0 * zs));
-            let mh = ui.interact(more, Id::NULL.with(("cal-more", &node, k)), Sense::click());
-            draw::text(ui, cell.left() + 6.0 * z, cell.top() + 60.0 * zs, 13.0 * zs, &format!("+{} {}", today_events.len() - 2, pick(app, "mais", "more")), sans(10.0 * zs, 600.0), if mh.hovered() { t.fg } else { t.fg_muted }, Align2::LEFT_TOP, None);
-            if mh.clicked() {
-                keep_anchor(ui, more.left_bottom() + Vec2::new(0.0, 4.0 * z));
-                ui.data_mut(|d| d.insert_temp(open_id, format!("d:{date}")));
-            }
+    if let Some((day, at, p)) = asked.add {
+        keep_anchor(ui, p);
+        ui.data_mut(|d| d.insert_temp(adding, cv::ymd(day)));
+        if let Some(m) = at {
+            ui.data_mut(|d| d.insert_temp(Id::NULL.with(("cal-add", &node)), format!("{:02}:{:02} ", m / 60, m % 60)));
         }
     }
+    if let Some((what, p)) = asked.open {
+        keep_anchor(ui, p);
+        ui.data_mut(|d| d.insert_temp(open_id, what));
+    }
+    if let Some(id) = asked.delete {
+        ui.data_mut(|d| d.insert_temp(pick_id, id));
+    }
+    if let Some((d, v)) = asked.focus {
+        focus = d;
+        if let Some(v) = v {
+            view = v.to_owned();
+        }
+    }
+    ui.data_mut(|d| d.insert_temp(state_id, (view, focus, by_card)));
+    // The calendar a new event goes in: the first one shown.
+    let new_cal = cals.iter().find(|c| c["hidden"] != true && c["id"] != "google").cloned();
     if let Some(eid) = ui.data_mut(|d| d.remove_temp::<String>(pick_id)) {
         events.retain(|e| e["id"] != eid.as_str());
         changed = true;
@@ -1202,12 +1258,15 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
             ui.memory_mut(|mm| mm.request_focus(fid));
         }
         if let Some(title) = field(app, ui, fid, text, pick(app, "09:30 Reunião (Enter)", "09:30 Meeting (Enter)"), z) {
-            let (time, title) = match title.split_once(' ') {
-                Some((h, rest)) if h.len() == 5 && h.as_bytes()[2] == b':' && h.replace(':', "").chars().all(|c| c.is_ascii_digit()) => (json!(h), rest.to_owned()),
-                _ => (Value::Null, title),
+            // "09:30 Title" or "09:30-10:30 Title" (BUGS #392: the end too).
+            let clock = |h: &str| h.len() == 5 && h.as_bytes()[2] == b':' && h.replace(':', "").chars().all(|c| c.is_ascii_digit());
+            let (time, end, title) = match title.split_once(' ') {
+                Some((h, rest)) if clock(h) => (json!(h), Value::Null, rest.to_owned()),
+                Some((h, rest)) if h.split_once('-').is_some_and(|(a, b)| clock(a) && clock(b)) => { let (a, b) = h.split_once('-').unwrap(); (json!(a), json!(b), rest.to_owned()) }
+                _ => (Value::Null, Value::Null, title),
             };
-            let color = EVENT_COLORS[events.len() % EVENT_COLORS.len()];
-            events.push(json!({ "id": ork_core::random_uuid(), "title": title, "date": date, "time": time, "color": color, "notes": "" }));
+            let color = new_cal.as_ref().and_then(|c| c["color"].as_str()).unwrap_or(EVENT_COLORS[events.len() % EVENT_COLORS.len()]);
+            events.push(json!({ "id": ork_core::random_uuid(), "title": title, "date": date, "time": time, "end": end, "color": color, "calendar": new_cal.as_ref().map(|c| c["id"].clone()), "notes": "" }));
             changed = true;
             ui.data_mut(|d| d.remove::<String>(adding));
         }
@@ -1272,7 +1331,7 @@ fn calendar(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f
         }
     }
     if let Some(note) = ui.data(|d| d.get_temp::<String>(note_id)) {
-        draw::text(ui, body.left() + 14.0 * z, body.top() + 34.0 * z, 14.0 * z, &note, sans(10.5 * z, 500.0), t.warning, Align2::LEFT_TOP, Some(body.width() - 28.0 * z));
+        draw::text(ui, body.left() + 14.0 * z, body.bottom() - 18.0 * z, 14.0 * z, &note, sans(10.5 * z, 500.0), t.warning, Align2::LEFT_TOP, Some(body.width() - 28.0 * z));
     }
     // The Google address's field: paste it, Enter keeps it (empty: unlinks), Escape leaves.
     if ui.data(|d| d.get_temp::<bool>(linking)).unwrap_or(false) {

@@ -20,6 +20,16 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.99 (2026-11-29)
+
+### New
+
+- Calendar: Day, Week, Month and Year views, the calendars (Home, Work, Family, Personal) to show or hide, a small month at the left and search with its results at the right. Events may have an end time, several days and a place; linked agents read and write all of it and can open a view and day for you.
+
+### Fixes
+
+- Summary mode: pictures pasted in the message now go with the text instead of staying in the field.
+
 ## 0.1.98 (2026-11-28)
 
 ### Fixes
