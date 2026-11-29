@@ -1062,14 +1062,9 @@ fn files_host(folder: &str) -> String {
     host
 }
 
-/// Own (BUGS #407): the https name `local_page` gives the pages of `folder` (backslashes), without keeping it.
-pub fn page_host(folder: &str) -> String {
-    format!("p{}.local-page.orkestri", &ork_ext::sha256_hex(folder.to_lowercase().as_bytes())[..12])
-}
-
 /// The https name of a folder of this computer, kept in `local-pages.json` so every portal maps it (map_local_pages).
 fn host_of(folder: &str) -> String {
-    let host = page_host(folder);
+    let host = format!("p{}.local-page.orkestri", &ork_ext::sha256_hex(folder.to_lowercase().as_bytes())[..12]);
     let mut known: serde_json::Map<String, Value> = std::fs::read(local_pages()).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default();
     if known.get(&host).and_then(Value::as_str) != Some(folder) && !crate::bridge::webview_folder().as_os_str().is_empty() {
         known.insert(host.clone(), json!(folder));

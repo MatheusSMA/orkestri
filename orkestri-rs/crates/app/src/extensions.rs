@@ -1175,7 +1175,7 @@ pub(crate) fn page_app(app: &App, url: &str) -> Option<&'static str> {
             let page = root().join(id).join(a["page"].as_str()?);
             let (folder, name) = (page.parent()?.to_string_lossy().replace('/', "\\"), page.file_name()?.to_string_lossy().to_ascii_lowercase());
             let file = format!("file:///{}/{name}", folder.replace('\\', "/")).to_ascii_lowercase();
-            let served = format!("https://{}/{name}", crate::webview::page_host(&folder));
+            let served = format!("https://p{}.local-page.orkestri/{name}", &ork_ext::sha256_hex(folder.to_lowercase().as_bytes())[..12]);
             (url == file || url == served).then(|| [&a["icon"], &m["icon"]].into_iter().find_map(|i| i.as_str().and_then(crate::glyph::known)).unwrap_or("box"))
         })
     })
