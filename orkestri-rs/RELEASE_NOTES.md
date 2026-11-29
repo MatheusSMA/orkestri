@@ -32,7 +32,7 @@ outside a bullet list, or an extension bullet without its id.
 
 ### Extensions
 
-- orkestri.print3d 1.3.0: the chat, the Fatiar tab and the Imprimir button.
+- orkestri.print3d: 1.3.0 with the chat, the Fatiar tab and the Imprimir button.
 
 ## 0.1.110 (2026-11-29)
 

@@ -18,7 +18,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### Extensions
 
-- orkestri.print3d 1.3.0: o chat, a aba Fatiar e o botão Imprimir.
+- orkestri.print3d: 1.3.0 com o chat, a aba Fatiar e o botão Imprimir.
 
 ## 0.1.110 (2026-11-29)
 
