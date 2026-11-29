@@ -14,5 +14,7 @@ Files: .docx (also pdf, odt, rtf, html, md, tex, txt; opens .doc). Use absolute 
 - save: `run file.saveAs {"path":"C:/x/a.docx"}`
 - example: `run text.insert {"text":"Hello"}`
 
+Result only (the card's eye button does the same): `run view.readMode {}`; tools back: `run view.printLayout {}`.
+
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
 It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

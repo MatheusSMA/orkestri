@@ -20,6 +20,22 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.108 (2026-11-29)
+
+### New
+
+- Apps in a card can show only their result: the eye in the card's bar hides the tools (the video's monitor, the slide show, the drawing), the wrench brings them back.
+
+### Extensions
+
+- orkestri.figcraft: the result-only view (the interface without the editor's panels).
+- orkestri.photocraft: the result-only view (the image full size).
+- orkestri.filmcraft: the result-only view (the video's monitor).
+- orkestri.vectorcraft: the result-only view (the artwork).
+- orkestri.gridcraft: the result-only view (the sheet without ribbon and formula bar).
+- orkestri.wordcraft: the result-only view (read mode).
+- orkestri.deckcraft: the result-only view (the slide show).
+
 ## 0.1.107 (2026-11-29)
 
 ### New

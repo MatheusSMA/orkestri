@@ -14,5 +14,7 @@ Files: .pcraft (opens psd, png, jpg, tif, webp, exr, ora). Use absolute paths. P
 - save: `call app.save {"path":"C:/x/a.png"}`
 - example: `run paint.stroke {"points":[[10,10,1],[400,300,1]],"size":20,"color":"#ff0000"}`
 
+Result only (the card's eye button does the same): `run view.screenMode.fullScreen {}`; tools back: `run view.screenMode.standard {}`.
+
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
 It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

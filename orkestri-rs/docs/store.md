@@ -1653,7 +1653,10 @@ broad file access), which is the only way to deny a native program the network.
 
 - `extensions-samples/orkestri.figcraft`, `photocraft`, `anicraft`, `filmcraft`, `vectorcraft`, `gridcraft`,
   `wordcraft`, `deckcraft`, `soundcraft`: the ArtCraft apps as window apps agents drive (BUGS #393; written by
-  `craft-control/make_packages.py`, controller from `craft-control/`).
+  `craft-control/make_packages.py`, controller from `craft-control/`). 1.2.1 adds `views` (BUGS #406): an app's
+  `views: { result, tools }`, each `[op, ...words]` of its controller, gives its card the eye/wrench switch between
+  the result only and the full tool (`cards/app_window.rs`, `resultView` on the card, cleared when the program starts
+  again).
 - `extensions-samples/orkestri.token-meter`: unlocks `tokenMeter` (BUGS #395), the pill of tokens, cost and context
   over each agent terminal (`crates/app/src/meter.rs`); nothing runs.
 - `extensions-samples/orkestri.uptime`: unlocks `uptime` (BUGS #403), the Uptime card reading an Uptime Kuma status

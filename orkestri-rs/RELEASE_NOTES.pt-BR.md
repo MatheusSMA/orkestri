@@ -6,6 +6,22 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.108 (2026-11-29)
+
+### New
+
+- Apps num card podem mostrar só o resultado: o olho na barra do card esconde as ferramentas (o monitor do vídeo, a apresentação, o desenho), a chave inglesa traz de volta.
+
+### Extensions
+
+- orkestri.figcraft: visão só do resultado (a interface sem os painéis do editor).
+- orkestri.photocraft: visão só do resultado (a imagem em tela cheia).
+- orkestri.filmcraft: visão só do resultado (o monitor do vídeo).
+- orkestri.vectorcraft: visão só do resultado (a arte).
+- orkestri.gridcraft: visão só do resultado (a planilha sem faixa de opções e barra de fórmulas).
+- orkestri.wordcraft: visão só do resultado (modo de leitura).
+- orkestri.deckcraft: visão só do resultado (a apresentação).
+
 ## 0.1.107 (2026-11-29)
 
 ### New

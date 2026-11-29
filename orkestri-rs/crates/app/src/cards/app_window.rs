@@ -95,6 +95,10 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         (true, Some(w)) if w.alive() => Body::Text(format!("{} {name}…", pick(app, "Iniciando", "Starting")), None),
         (true, _) => Body::Text(format!("{name} {}", pick(app, "não está aberto.", "is not open.")), Some((pick(app, "Abrir", "Open"), Do::Start))),
     };
+    // Own (BUGS #406): a program started again shows its tools: the card's choice of the result view goes with it.
+    if f["resultView"] == true && !matches!(state, Body::Window) {
+        let _ = app.store.change("node.patch", card.workspace_id, vec![json!(node), json!({ "content": { "kind": "appWindow", "patch": { "resultView": false } } })]);
+    }
     let radius = draw::radius_of(8.125 * z);
     let corners = CornerRadius { nw: 0, ne: 0, sw: radius.sw, se: radius.se };
     // The paper under the window (the window is cut where something covers it).
@@ -242,6 +246,26 @@ fn tools_of(app: &mut App, ui: &mut Ui, card: &Card, links: &[super::Link], conn
         if bar.tool(app, ui, "folder-cog", pick(app, "Mudar pasta", "Change folder"), false, false).is_some_and(|r| r.clicked()) {
             app.store.post("dialog.pickFolder", vec![json!(folder)]);
             ui.data_mut(|d| d.insert_temp(egui::Id::NULL.with(("ork-app-folder", node)), true));
+        }
+        bar.separator(app, ui);
+    }
+    // Own (owner request 2026-11-29, BUGS #406: "uma janela só do visualizador ... escolhemos se queremos a visão da
+    // ferramenta normal, ou só ver o resultado"): a program whose package names `views` (`result`, `tools`: an op of its
+    // controller and its words) is switched between them here, and the card keeps which (`resultView`).
+    if let Some(views) = crate::extensions::enabled_spec(app, &key).map(|s| s["views"].clone()).filter(|v| v["result"].is_array() && v["tools"].is_array()) {
+        let on = card.node["content"]["appWindow"]["resultView"] == true;
+        let label = if on { pick(app, "Mostrar as ferramentas", "Show the tools") } else { pick(app, "Só o resultado", "Result only") };
+        if bar.tool(app, ui, if on { "wrench" } else { "eye" }, label, on, false).is_some_and(|r| r.clicked()) {
+            let words = views[if on { "tools" } else { "result" }].as_array().cloned().unwrap_or_default();
+            let id = node.to_owned();
+            std::thread::spawn(move || {
+                if let Some((op, args)) = words.split_first() {
+                    if let Err(e) = crate::app_bridge::call(&id, &id, op.as_str().unwrap_or_default(), args, "", std::time::Duration::from_secs(10)) {
+                        eprintln!("views of {id}: {e}");
+                    }
+                }
+            });
+            patch(app, card.workspace_id, node, json!({ "resultView": !on }));
         }
         bar.separator(app, ui);
     }

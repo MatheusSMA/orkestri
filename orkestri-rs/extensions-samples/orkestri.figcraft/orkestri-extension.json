@@ -1,7 +1,7 @@
 {
   "id": "orkestri.figcraft",
   "name": "FigCraft",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/figcraft",
@@ -55,6 +55,18 @@
           "args": [
             "--auth",
             "none"
+          ]
+        },
+        "views": {
+          "result": [
+            "run",
+            "view.toggleUi",
+            "{\"on\":true}"
+          ],
+          "tools": [
+            "run",
+            "view.toggleUi",
+            "{\"on\":false}"
           ]
         }
       }

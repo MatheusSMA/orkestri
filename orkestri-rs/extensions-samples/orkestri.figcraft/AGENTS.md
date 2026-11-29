@@ -14,5 +14,7 @@ Files: .figcraft (opens .fig, .penpot, .sketch, .svg; exports png, jpg, svg, pdf
 - save: `run file.saveAs {"path":"C:/x/a.figcraft"}`
 - example: `run node.create {"type":"rectangle","x":100,"y":100,"width":200,"height":120}`
 
+Result only (the card's eye button does the same): `run view.toggleUi {"on":true}`; tools back: `run view.toggleUi {"on":false}`.
+
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
 It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

@@ -1,7 +1,7 @@
 {
   "id": "orkestri.deckcraft",
   "name": "DeckCraft",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/deckcraft",
@@ -51,6 +51,18 @@
           "args": [
             "--auth",
             "none"
+          ]
+        },
+        "views": {
+          "result": [
+            "call",
+            "show.start",
+            "{}"
+          ],
+          "tools": [
+            "call",
+            "show.end",
+            "{}"
           ]
         }
       }

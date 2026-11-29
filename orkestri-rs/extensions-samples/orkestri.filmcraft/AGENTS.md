@@ -14,5 +14,7 @@ Files: .fcproj (imports video, audio, stills, AAF, FCP7 XML, OTIO; exports h264,
 - save: `run file.saveAs {"path":"C:/x/a.fcproj"}`
 - example: `run file.import {"paths":["C:/x/clip.mp4"]}`
 
+Result only (the card's eye button does the same): `run view.fullScreenProgram {}`; tools back: `run view.fullScreenProgram {}`.
+
 Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
 It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.

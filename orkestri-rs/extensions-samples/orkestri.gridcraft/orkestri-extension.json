@@ -1,7 +1,7 @@
 {
   "id": "orkestri.gridcraft",
   "name": "GridCraft",
-  "version": "1.2.0",
+  "version": "1.2.1",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/gridcraft",
@@ -52,6 +52,18 @@
           "args": [
             "--auth",
             "line"
+          ]
+        },
+        "views": {
+          "result": [
+            "call",
+            "ui.set",
+            "{\"ribbonCollapsed\":true,\"formulaBar\":false}"
+          ],
+          "tools": [
+            "call",
+            "ui.set",
+            "{\"ribbonCollapsed\":false,\"formulaBar\":true}"
           ]
         }
       }

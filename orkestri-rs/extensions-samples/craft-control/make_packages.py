@@ -49,6 +49,18 @@ APPS = [
      "run track.new {\"count\":2,\"format\":\"stereo\"}"),
 ]
 
+# BUGS #406: the card's "Só o resultado" switch: the controller op (and its words) that shows only the result, and the
+# one that brings the tools back. From each app's command list; AniCraft (a second window) and SoundCraft have none.
+VIEWS = {
+    "figcraft": (["run", "view.toggleUi", '{"on":true}'], ["run", "view.toggleUi", '{"on":false}']),
+    "photocraft": (["run", "view.screenMode.fullScreen", "{}"], ["run", "view.screenMode.standard", "{}"]),
+    "filmcraft": (["run", "view.fullScreenProgram", "{}"], ["run", "view.fullScreenProgram", "{}"]),
+    "vectorcraft": (["run", "view.screenMode", '{"mode":2}'], ["run", "view.screenMode", '{"mode":0}']),
+    "gridcraft": (["call", "ui.set", '{"ribbonCollapsed":true,"formulaBar":false}'], ["call", "ui.set", '{"ribbonCollapsed":false,"formulaBar":true}']),
+    "wordcraft": (["run", "view.readMode", "{}"], ["run", "view.printLayout", "{}"]),
+    "deckcraft": (["call", "show.start", "{}"], ["call", "show.end", "{}"]),
+}
+
 for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open_, new_, save_, example) in APPS:
     ext = f"orkestri.{app}"
     dest = os.path.join(OUT, ext)
@@ -59,7 +71,7 @@ for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open
     # BUGS #397: the folder of the apps' themes, where Orkestri writes its own (they follow the canvas's colours).
     env = {**({token_env: "${token}"} if token_env else {}), "CRAFT_SUITE_DIR": "${dataPath}/themes", "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json", "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"}
     manifest = {
-        "id": ext, "name": name, "version": "1.2.0", "publisher": "orkestri",
+        "id": ext, "name": name, "version": "1.2.1", "publisher": "orkestri",
         "author": "ArtCraft (storytold)", "authorUrl": f"https://github.com/storytold/{app}",
         "description": f"{name}, {what}, open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. "
                        f"Installing it downloads {name} {ver} for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). "
@@ -74,6 +86,7 @@ for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open
             "command": exe, "args": ["--control", "${port}", *(["--automation-read-root", "${folder}", "--automation-write-root", "${folder}"] if app in ("photocraft", "figcraft") else []), "${file}"],
             **({"env": env} if env else {}),
             "controller": {"command": "${extensionPath}/controller.exe", "args": ["--auth", auth]},
+            **({"views": {"result": VIEWS[app][0], "tools": VIEWS[app][1]}} if app in VIEWS else {}),
         }]},
     }
     with open(os.path.join(dest, "orkestri-extension.json"), "w", encoding="utf-8", newline="\n") as f:
@@ -96,7 +109,7 @@ Files: {files}. Use absolute paths. Put JSON in a file and pass `--file params.j
 - save: `{save_}`
 - example: `{example}`
 
-Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
+{("Result only (the card's eye button does the same): `" + " ".join(VIEWS[app][0][:2]) + " " + VIEWS[app][0][2] + "`; tools back: `" + " ".join(VIEWS[app][1][:2]) + " " + VIEWS[app][1][2] + "`." + chr(10) + chr(10)) if app in VIEWS else ""}Work in small steps (one shape, one cell, one slide at a time) so the person sees it grow, then save to their folder.
 It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas); leave the app's theme as it is.
 """
     with open(os.path.join(dest, "AGENTS.md"), "w", encoding="utf-8", newline="\n") as f:
