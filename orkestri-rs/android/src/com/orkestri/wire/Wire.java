@@ -98,6 +98,18 @@ final class Wire {
 
     static final int PORT = 7787;
 
+    /// Own (BUGS #444): this app's own id, made once and kept: the PC knows it as the same device whichever of its
+    /// addresses (home or tunnel) the app reaches, so switching networks does not use up its two devices.
+    static String client(Context c) {
+        SharedPreferences p = prefs(c);
+        String id = p.getString("client", "");
+        if (id.isEmpty()) {
+            id = java.util.UUID.randomUUID().toString();
+            p.edit().putString("client", id).apply();
+        }
+        return id;
+    }
+
     static void forget(Context c) {
         prefs(c).edit().remove("code").remove("public").remove("lan").remove("base").apply();
     }

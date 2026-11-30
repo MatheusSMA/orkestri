@@ -1,12 +1,12 @@
 {
   "id": "orkestri.soundcraft",
   "name": "SoundCraft",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/soundcraft",
   "description": "SoundCraft, a digital audio workstation (tracks, mixer, MIDI, effects), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads SoundCraft 0.20.1 for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
-  "minAppVersion": "0.1.106",
+  "minAppVersion": "0.1.120",
   "icon": "icon.png",
   "kinds": [
     "app"
@@ -29,10 +29,10 @@
         "window": true,
         "port": "auto",
         "download": {
-          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-29/soundcraft-0.20.1-orkestri-windows-x64-portable.zip",
-          "sha256": "4b9521156d1c4830a4fd1839ca146cb7677daa7526fab61fb50a602d33655f8c",
-          "size": 19817165,
-          "version": "0.20.1-orkestri",
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-30-scale/soundcraft-0.20.1-orkestri-windows-x64-portable.zip",
+          "sha256": "a7982c1ece7aa7e459beeb697e27350068a0e230f04c3713ac2b46e09296fe70",
+          "size": 19817520,
+          "version": "0.20.1-orkestri-scale",
           "strip": 1
         },
         "command": "${appPath}/soundcraft.exe",
@@ -44,13 +44,24 @@
         "env": {
           "CRAFT_SUITE_DIR": "${dataPath}/themes",
           "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json",
-          "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"
+          "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json",
+          "ORKESTRI_SCALE_FILE": "${instancePath}/orkestri-scale.txt"
         },
         "controller": {
           "command": "${extensionPath}/controller.exe",
           "args": [
             "--auth",
             "none"
+          ]
+        },
+        "views": {
+          "scale": [
+            "file",
+            "${scale}"
+          ],
+          "scaleRange": [
+            0.5,
+            3
           ]
         }
       }

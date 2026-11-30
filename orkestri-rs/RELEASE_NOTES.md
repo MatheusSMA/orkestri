@@ -20,6 +20,28 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.120 (2026-11-30)
+
+### New
+
+- DeckCraft, SoundCraft, AniCraft and ReaCut follow the canvas zoom too, so their windows always fit the card.
+- Simple mode without the row of tabs: the sidebar lists every card of the open workspace, gathered by the groups made on the canvas (a press on a group's name folds it); press a card to show it, or drag it onto a pane.
+- The phone app stays connected when the phone changes networks (5G, Wi-Fi); it asks for the QR again only when disconnected on the PC or its data is cleared.
+
+### Fixes
+
+- Focus mode no longer ends with a press beside the card (Escape twice, the key or a double press on the title bar end it).
+- In simple mode a group in Codex's white had its name in white too: it shows now.
+- The site on a phone: the videos below Git show whole.
+
+### Extensions
+
+- orkestri.anicraft: follows the canvas zoom (needs Orkestri 0.1.120).
+- orkestri.deckcraft: follows the canvas zoom (needs Orkestri 0.1.120).
+- orkestri.soundcraft: follows the canvas zoom (needs Orkestri 0.1.120).
+- orkestri.reacut: follows the canvas zoom (needs Orkestri 0.1.120).
+- orkestri.print3d: Só ver, for a model only to look at: no bed, no overhang marks, no print tabs.
+
 ## 0.1.119 (2026-11-30)
 
 ### New

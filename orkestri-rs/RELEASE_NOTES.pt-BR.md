@@ -6,6 +6,28 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.120 (2026-11-30)
+
+### New
+
+- DeckCraft, SoundCraft, AniCraft e ReaCut também acompanham o zoom do canvas, então a janela sempre cabe no card.
+- Modo simples sem a fileira de abas: a lateral lista todos os cards do espaço aberto, organizados pelos grupos criados no canvas (clicar no nome do grupo recolhe); clique num card para mostrar, ou arraste para um painel.
+- O app do celular continua conectado quando o celular troca de rede (5G, Wi-Fi); só pede o QR de novo se desconectar no PC ou apagar os dados.
+
+### Fixes
+
+- O modo foco não sai mais ao clicar fora do card (Esc duas vezes, o atalho ou dois cliques no título saem).
+- No modo simples, um grupo no branco do Codex tinha o nome em branco também: agora aparece.
+- O site no celular: os vídeos da parte do Git para baixo aparecem inteiros.
+
+### Extensions
+
+- orkestri.anicraft: acompanha o zoom do canvas (precisa do Orkestri 0.1.120).
+- orkestri.deckcraft: acompanha o zoom do canvas (precisa do Orkestri 0.1.120).
+- orkestri.soundcraft: acompanha o zoom do canvas (precisa do Orkestri 0.1.120).
+- orkestri.reacut: acompanha o zoom do canvas (precisa do Orkestri 0.1.120).
+- orkestri.print3d: Só ver, para um modelo só de olhar: sem a mesa, sem as marcas de balanço e sem as abas de impressão.
+
 ## 0.1.119 (2026-11-30)
 
 ### New

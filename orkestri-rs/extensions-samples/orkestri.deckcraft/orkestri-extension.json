@@ -1,12 +1,12 @@
 {
   "id": "orkestri.deckcraft",
   "name": "DeckCraft",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/deckcraft",
   "description": "DeckCraft, presentations (a PowerPoint-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads DeckCraft 0.20.0 for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
-  "minAppVersion": "0.1.106",
+  "minAppVersion": "0.1.120",
   "icon": "icon.png",
   "kinds": [
     "app"
@@ -29,10 +29,10 @@
         "window": true,
         "port": "auto",
         "download": {
-          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-29/deckcraft-0.20.0-orkestri-windows-x64-portable.zip",
-          "sha256": "f4883e6ff7c60ffea2887b0487c050364df283d3e8199601356ed3a58be800b9",
-          "size": 111113064,
-          "version": "0.20.0-orkestri",
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-30-scale/deckcraft-0.20.0-orkestri-windows-x64-portable.zip",
+          "sha256": "8cceb53886b1a61d706d9ef9cb59e172971f5747de89d8d514c3036282513e90",
+          "size": 111110123,
+          "version": "0.20.0-orkestri-scale",
           "strip": 1
         },
         "command": "${appPath}/deckcraft.exe",
@@ -44,7 +44,8 @@
         "env": {
           "CRAFT_SUITE_DIR": "${dataPath}/themes",
           "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json",
-          "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"
+          "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json",
+          "ORKESTRI_SCALE_FILE": "${instancePath}/orkestri-scale.txt"
         },
         "controller": {
           "command": "${extensionPath}/controller.exe",
@@ -63,6 +64,14 @@
             "call",
             "show.end",
             "{}"
+          ],
+          "scale": [
+            "file",
+            "${scale}"
+          ],
+          "scaleRange": [
+            0.5,
+            3
           ]
         }
       }

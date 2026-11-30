@@ -1,12 +1,12 @@
 {
   "id": "orkestri.reacut",
   "name": "ReaCut",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "publisher": "orkestri",
   "author": "Xiangyu-CAS",
   "authorUrl": "https://github.com/Xiangyu-CAS/ReaCut",
   "description": "ReaCut, the open-source AI video editor (a CapCut alternative, MIT), as its own window inside a card, in Orkestri's colours. Installing it downloads ReaCut 0.9.1 for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256), into Orkestri's own folder: nothing is installed on the computer. Linked agents edit through ReaCut's own MCP server. Not made or endorsed by ReaCut's authors.",
-  "minAppVersion": "0.1.109",
+  "minAppVersion": "0.1.120",
   "icon": "icon.png",
   "kinds": [
     "app"
@@ -27,10 +27,10 @@
         "icon": "clapperboard",
         "window": true,
         "download": {
-          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/reacut-orkestri-2026-11-29b/reacut-0.9.1-orkestri-windows-x64.zip",
-          "sha256": "237ff5eb6a1309f75d51d5031172f01e20a8389784a5ea37982c87d403916954",
-          "size": 228703238,
-          "version": "0.9.1-orkestri-b"
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/reacut-orkestri-2026-11-30-scale/reacut-0.9.1-orkestri-windows-x64.zip",
+          "sha256": "4e0bbc805c05c49b2df5c6ef701eeec839e0d1336c10de0da2afe68dd8b4c8d2",
+          "size": 228703293,
+          "version": "0.9.1-orkestri-scale"
         },
         "command": "${appPath}/ReaCut.exe",
         "args": [
@@ -40,7 +40,8 @@
           "REACUT_USER_DATA": "${instancePath}",
           "CRAFT_SUITE_DIR": "${dataPath}/themes",
           "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json",
-          "ORKESTRI_VIEW_FILE": "${instancePath}/orkestri-view.txt"
+          "ORKESTRI_VIEW_FILE": "${instancePath}/orkestri-view.txt",
+          "ORKESTRI_SCALE_FILE": "${instancePath}/orkestri-scale.txt"
         },
         "controller": {
           "command": "cmd.exe",
@@ -58,6 +59,14 @@
           "tools": [
             "file",
             "tools"
+          ],
+          "scale": [
+            "file",
+            "${scale}"
+          ],
+          "scaleRange": [
+            0.5,
+            3
           ]
         }
       }

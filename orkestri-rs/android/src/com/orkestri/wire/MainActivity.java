@@ -169,7 +169,7 @@ public final class MainActivity extends Activity {
         }
         clear();
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
-        web.loadUrl(to + "/?k=" + Uri.encode(Wire.prefs(this).getString("code", "")));
+        web.loadUrl(to + "/?k=" + Uri.encode(Wire.prefs(this).getString("code", "")) + "&d=" + Uri.encode(Wire.client(this)));
         WatchService.update(this);
     }
 

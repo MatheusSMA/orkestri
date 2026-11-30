@@ -384,17 +384,38 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             ok(snap)
         }
         // Own (BUGS #366): a device paired by the code: a token of its own, unless two are in already.
+        // Own (owner report 2026-11-30, BUGS #444: from 5G to Wi-Fi the app asked for the QR again): the phone app names
+        // itself (`client`, its own id); the same app pairing again (another address of this PC, the tunnel's new one,
+        // a lost cookie) is the same device, its token replaced, not one more of the two.
         "/internal/pair" => {
             let mut list = app.store.state.preferences["wireDevices"].as_array().cloned().unwrap_or_default();
-            if list.len() >= MAX_DEVICES {
+            let client = job.body["client"].as_str().unwrap_or_default();
+            let name = device_name(job.body["ua"].as_str().unwrap_or_default());
+            // A pairing made before the app named itself, from this same model, is taken over (it was this phone).
+            let same = (!client.is_empty()).then(|| list.iter().position(|d| d["client"] == client)
+                .or_else(|| list.iter().position(|d| d["client"].is_null() && d["name"] == name.as_str()))).flatten();
+            if same.is_none() && list.len() >= MAX_DEVICES {
                 return (409, "text/plain", b"full".to_vec());
             }
             let token = format!("{}{}", ork_ext::new_id().replace('-', ""), ork_ext::new_id().replace('-', ""));
-            let id = ork_ext::new_id();
             let hash = ork_ext::sha256_hex(token.as_bytes());
-            list.push(json!({ "id": id, "hash": hash, "name": device_name(job.body["ua"].as_str().unwrap_or_default()), "at": ork_store::iso_now() }));
+            let id = match same {
+                Some(i) => {
+                    list[i]["hash"] = json!(hash);
+                    list[i]["at"] = json!(ork_store::iso_now());
+                    list[i]["client"] = json!(client);
+                    list[i]["id"].as_str().unwrap_or_default().to_owned()
+                }
+                None => {
+                    let id = ork_ext::new_id();
+                    list.push(json!({ "id": id, "hash": hash, "name": name, "at": ork_store::iso_now(), "client": client }));
+                    id
+                }
+            };
             let _ = app.store.set_preferences(json!({ "wireDevices": list }));
-            DEVICES.lock().unwrap().push((id, hash));
+            let mut devices = DEVICES.lock().unwrap();
+            devices.retain(|(d, _)| *d != id);
+            devices.push((id, hash));
             ok(json!({ "token": token }))
         }
         // Own (BUGS #378): the portal's page loaded again on the PC.
@@ -1170,6 +1191,9 @@ fn serve(mut stream: TcpStream, peer: IpAddr) {
     let code = CODE.lock().unwrap().clone();
     let cookie = headers.iter().find(|(k, _)| k == "cookie").map(|(_, v)| v.as_str()).unwrap_or_default();
     let given = query.split('&').find_map(|kv| kv.strip_prefix("k=")).map(decode);
+    // BUGS #444: the phone app's own id (`d=`), the same whichever address of this PC it reaches.
+    let client = query.split('&').find_map(|kv| kv.strip_prefix("d=")).map(decode)
+        .filter(|d| (8..=64).contains(&d.len()) && d.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).unwrap_or_default();
     let header = |name: &str| headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
     // Away from home every request comes through cloudflared on this computer: the address is the one it names.
     let client = if peer.is_loopback() { header("cf-connecting-ip").chars().take(64).collect::<String>() } else { peer.to_string() };
@@ -1193,7 +1217,7 @@ fn serve(mut stream: TcpStream, peer: IpAddr) {
     let (mut known, mut full, mut set_cookie) = (device.is_some(), false, String::new());
     if !known && code_ok {
         if browser {
-            let (status, _, body) = ask_app("/internal/pair", json!({ "ua": header("user-agent") }));
+            let (status, _, body) = ask_app("/internal/pair", json!({ "ua": header("user-agent"), "client": client }));
             match serde_json::from_slice::<Value>(&body).ok().and_then(|v| v["token"].as_str().map(str::to_owned)) {
                 Some(token) if status == 200 => {
                     set_cookie = format!("Set-Cookie: ork_dev={token}; Max-Age=31536000; HttpOnly; SameSite=Strict\r\nSet-Cookie: ork_wire=; Max-Age=0; HttpOnly; SameSite=Strict\r\n");

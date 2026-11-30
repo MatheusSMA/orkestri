@@ -1,12 +1,12 @@
 {
   "id": "orkestri.anicraft",
   "name": "AniCraft",
-  "version": "1.2.5",
+  "version": "1.2.6",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/anicraft",
   "description": "AniCraft, a 2D animation editor (timeline, frames, tweens, a Flash-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads AniCraft 0.3.0 for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
-  "minAppVersion": "0.1.106",
+  "minAppVersion": "0.1.120",
   "icon": "icon.png",
   "kinds": [
     "app"
@@ -29,10 +29,10 @@
         "window": true,
         "port": "auto",
         "download": {
-          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-29/anicraft-0.3.0-orkestri-windows-x64-portable.zip",
-          "sha256": "a1fe3fa93367c7df8aa6321c4cb0c0d6846f1fc81ddd17b120569a1dabaf3448",
-          "size": 35911825,
-          "version": "0.3.0-orkestri"
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-30-scale/anicraft-0.3.0-orkestri-windows-x64-portable.zip",
+          "sha256": "47c4faca75011ac9f8f113ea889ca896d90c49e057b16569c42b2508a3f6b822",
+          "size": 35914046,
+          "version": "0.3.0-orkestri-scale"
         },
         "command": "${appPath}/anicraft.exe",
         "args": [
@@ -44,13 +44,24 @@
           "ANICRAFT_CONTROL_TOKEN": "${token}",
           "CRAFT_SUITE_DIR": "${dataPath}/themes",
           "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json",
-          "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"
+          "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json",
+          "ORKESTRI_SCALE_FILE": "${instancePath}/orkestri-scale.txt"
         },
         "controller": {
           "command": "${extensionPath}/controller.exe",
           "args": [
             "--auth",
             "tools"
+          ]
+        },
+        "views": {
+          "scale": [
+            "file",
+            "${scale}"
+          ],
+          "scaleRange": [
+            0.5,
+            3
           ]
         }
       }
