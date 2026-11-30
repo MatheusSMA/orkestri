@@ -94,6 +94,27 @@ pub struct TerminalService {
 fn refuse(code: &str, detail: &str) -> Error { Error::terminal(code, detail) }
 fn terminal_of(node: &Value) -> Option<&Value> { node.pointer("/content/terminal/_0") }
 
+/// A terminal's folder: a relative one (".", "src") under the workspace's folder `base`, Linux or Windows.
+fn under(dir: String, base: Option<&str>) -> String {
+    let b = dir.as_bytes();
+    let absolute = dir.starts_with(['/', '\\', '~']) || (b.len() >= 2 && b[1] == b':');
+    let Some(base) = base.filter(|_| !absolute) else { return dir };
+    let rest = dir.trim_start_matches("./").trim_start_matches(".\\");
+    if rest.is_empty() || rest == "." { base.to_owned() }
+    else if base.starts_with('/') { format!("{}/{}", base.trim_end_matches('/'), rest.replace('\\', "/")) }
+    else { Path::new(base).join(rest).to_string_lossy().into_owned() }
+}
+
+#[test]
+fn a_relative_folder_is_under_the_workspace() {
+    assert_eq!(under(".".into(), Some("/home/x/p")), "/home/x/p");
+    assert_eq!(under("src".into(), Some("/home/x/p/")), "/home/x/p/src");
+    assert_eq!(under(".".into(), Some("C:\\work")), "C:\\work");
+    assert_eq!(under("/opt".into(), Some("C:\\work")), "/opt");
+    assert_eq!(under("D:\\x".into(), Some("C:\\work")), "D:\\x");
+    assert_eq!(under(".".into(), None), ".");
+}
+
 impl TerminalService {
     pub fn new(host: Arc<dyn Host>, options: ServiceOptions) -> Arc<TerminalService> {
         Arc::new_cyclic(|me: &Weak<TerminalService>| {
@@ -204,8 +225,12 @@ impl TerminalService {
         let home = || std::env::var(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).unwrap_or_default();
         // Own (BUGS #138): a terminal of a WSL distribution (its workspace's, or its own) runs there, unless WSL is off in
         // the settings.
-        let wsl = self.host.workspace(workspace_id).ok().and_then(|w| crate::wsl::place(&w["workspace"], terminal))
+        let workspace = self.host.workspace(workspace_id).ok();
+        let wsl = workspace.as_ref().and_then(|w| crate::wsl::place(&w["workspace"], terminal))
             .filter(|_| preferences.get("wslEnabled") != Some(&Value::Bool(false)));
+        // Own (a friend's report 2026-11-30, BUGS #418: a WSL terminal stayed black, and empty on the phone): a terminal's
+        // folder "." (or another relative one) is under its workspace's folder; `wsl --cd .` refused it and closed.
+        let base = workspace.as_ref().and_then(|w| text(w["workspace"].get("workingDirectory")));
         // Own (a friend's report 2026-11-29: the agent of a role opened in `.orkestri/roles/<id>`, not in the project):
         // Claude Code starts in the project and is given the role's CLAUDE.md as `--append-system-prompt-file`; other
         // agents still start in the role's folder, where their AGENTS.md is read.
@@ -213,7 +238,7 @@ impl TerminalService {
             .filter(|_| decided.command.as_deref().is_some_and(|c| c.split_whitespace().next() == Some("claude")));
         let cwd = self.host.cwd_of(workspace_id, terminal)
             .map(|dir| match &role { Some(r) if *r == dir => Path::new(r).ancestors().nth(3).map_or(dir.clone(), |p| p.to_string_lossy().into_owned()), _ => dir })
-            .or_else(|| text(terminal.get("workingDirectory")).filter(|dir| wsl.is_some() || Path::new(dir).is_dir()));
+            .or_else(|| text(terminal.get("workingDirectory")).map(|dir| under(dir, base.as_deref())).filter(|dir| wsl.is_some() || Path::new(dir).is_dir()));
         let address = self.host.core_address();
         if address.is_none() { self.host.log(&format!("terminal {id} starts without the core: its command line will not reach it")); }
         // The folder of the `orkestri` command leads the search path: the command a prompt names is found by name.
@@ -234,7 +259,7 @@ impl TerminalService {
             }
             Some((distro, user)) => {
                 self.host.prepare_wsl(distro);
-                let dir = cwd.map_or_else(|| "~".into(), |d| crate::wsl::linux_dir(&d, distro));
+                let dir = cwd.map(|d| crate::wsl::linux_dir(&d, distro)).filter(|d| d.starts_with(['/', '~'])).unwrap_or_else(|| "~".into());
                 (StartSpec { command: "wsl.exe".into(), args: crate::wsl::args(distro, user.as_deref(), &dir), cwd: home(), search_first: Some(search_first), env, ..StartSpec::default() },
                     json!({ "kind": "wsl", "distro": distro, "user": user }))
             }

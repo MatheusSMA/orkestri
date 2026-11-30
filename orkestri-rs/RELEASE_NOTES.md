@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.113 (2026-11-30)
+
+### Fixes
+
+- A WSL terminal whose folder is the workspace's (".") starts again: it stayed black on the PC and empty on the phone.
+
 ## 0.1.112 (2026-11-29)
 
 ### New

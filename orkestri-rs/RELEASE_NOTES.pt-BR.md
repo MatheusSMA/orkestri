@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.113 (2026-11-30)
+
+### Fixes
+
+- Terminal do WSL com a pasta do espaço de trabalho (".") volta a abrir: ficava preto no PC e vazio no celular.
+
 ## 0.1.112 (2026-11-29)
 
 ### New
