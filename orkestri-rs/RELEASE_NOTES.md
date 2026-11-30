@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.117 (2026-11-30)
+
+### New
+
+- Pencil: its colour, width, line, fill, corners and text size sit in a thin column at the left of the canvas, as in Excalidraw; the ⋮ at the end of its bar has the brush, smart drawing, highlighter and the other shapes. Corners at 0 draw sharp edges.
+
 ## 0.1.116 (2026-11-30)
 
 ### New

@@ -519,7 +519,8 @@ fn rough_round(item: &Item, kind: &str) -> Path {
     let (x0, y0, x1, y1) = (b.x, b.y, b.x + b.width, b.y + b.height);
     let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
     let corners: Vec<P> = if kind == "diamond" { vec![[cx, y0], [x1, cy], [cx, y1], [x0, cy]] } else { vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]] };
-    let r = (b.width.min(b.height) * 0.25).min(32.0);
+    // Own (BUGS #431): the corners the column's radius set (0: sharp, Excalidraw's other edges), else Excalidraw's.
+    let r = item.corner_radius.unwrap_or((b.width.min(b.height) * 0.25).min(32.0)).min(b.width.min(b.height) / 2.0);
     let n = corners.len();
     let mut ring: Vec<P> = vec![];
     for i in 0..n {

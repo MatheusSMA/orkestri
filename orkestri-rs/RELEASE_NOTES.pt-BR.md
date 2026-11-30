@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.117 (2026-11-30)
+
+### New
+
+- Lápis: cor, espessura, traço, preenchimento, cantos e tamanho do texto ficam numa barra fina à esquerda do canvas, como no Excalidraw; o ⋮ no fim da barra tem pincel, desenho inteligente, marca-texto e as outras formas. Cantos em 0 deixam a forma com canto reto.
+
 ## 0.1.116 (2026-11-30)
 
 ### New

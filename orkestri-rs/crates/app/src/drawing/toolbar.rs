@@ -14,7 +14,9 @@ use crate::draw::{self, mono, sans};
 use eframe::egui::{self, Align2, Color32, ColorImage, Id, Order, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextureOptions, Ui, Vec2};
 use serde_json::{Value, json};
 
-const GLYPHS: [(&str, &str); 18] = [
+const GLYPHS: [(&str, &str); 19] = [
+    // Own (BUGS #431): lucide's ellipsis-vertical, Excalidraw's "more".
+    ("more", r#"<circle cx="12" cy="12" r="1"/><circle cx="12" cy="5" r="1"/><circle cx="12" cy="19" r="1"/>"#),
     // Own (BUGS #429): lucide's pointer, hand and locks.
     ("select", r#"<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>"#),
     ("hand", r#"<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>"#),
@@ -108,6 +110,8 @@ enum El {
     Tool(usize),
     /// Own (BUGS #429): Excalidraw's lock.
     Lock,
+    /// Own (BUGS #431): Excalidraw's "more": the page's brush, smart drawing, highlighter and the other shapes.
+    More,
     Sep,
     Color,
     Minus(Num),
@@ -171,8 +175,7 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
     let tools_row: Vec<El> = if v.mode {
         let mut row = vec![El::Lock, El::Sep];
         row.extend((0..10).map(El::Tool));
-        row.push(El::Sep);
-        row.extend((10..TOOLS.len()).map(El::Tool));
+        row.extend([El::Sep, El::More]);
         row
     } else {
         vec![]
@@ -204,24 +207,48 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
     let mut anchors: Vec<(&'static str, Rect)> = vec![];
     let mut covered = vec![];
     let mut top = top_centre.y;
-    // Own (BUGS #429): the tools in a row of their own (Excalidraw's bar), the properties in a row under it.
-    for row in [tools_row, els].into_iter().filter(|r| !r.is_empty()) {
-    let inner: f32 = row.iter().map(|e| width_of(ui, *e)).sum::<f32>() + 4.875 * (row.len() - 1) as f32;
-    let pill = Rect::from_min_size(Pos2::new(top_centre.x - (inner + 13.0) / 2.0, top), Vec2::new(inner + 13.0, 26.0 + 2.0 * 4.875));
-    top = pill.bottom() + 6.0;
+    // Own (BUGS #429): the tools in a row of their own (Excalidraw's bar). Own (owner choice 2026-11-30, BUGS #431: "barra fina
+    // à esquerda"): the properties in a thin column at the canvas's left, as Excalidraw's, each opening beside it.
+    let column_w = els.iter().map(|e| width_of(ui, *e)).fold(26.0f32, f32::max);
+    let tall = |el: El| if matches!(el, El::Sep) { 12.5 } else { 26.0 };
+    for (side, row) in [(false, tools_row), (true, els)].into_iter().filter(|r| !r.1.is_empty()) {
+    let pill = if side {
+        let inner: f32 = row.iter().map(|e| tall(*e)).sum::<f32>() + 4.875 * (row.len() - 1) as f32;
+        Rect::from_min_size(Pos2::new(v.scene.rect.left() + 12.0, v.scene.rect.top() + 104.0), Vec2::new(column_w + 13.0, inner + 13.0))
+    } else {
+        let inner: f32 = row.iter().map(|e| width_of(ui, *e)).sum::<f32>() + 4.875 * (row.len() - 1) as f32;
+        Rect::from_min_size(Pos2::new(top_centre.x - (inner + 13.0) / 2.0, top), Vec2::new(inner + 13.0, 26.0 + 2.0 * 4.875))
+    };
+    if !side {
+        top = pill.bottom() + 6.0;
+    }
     draw::glass(ui, pill, &t);
-    let _ = ui.interact(pill, Id::NULL.with(("ork-draw-toolbar", pill.top() as i32)), Sense::click_and_drag());
+    let _ = ui.interact(pill, Id::NULL.with(("ork-draw-toolbar", side)), Sense::click_and_drag());
     covered.push(pill);
-    let mut x = pill.left() + 6.5;
-    let mid = pill.center().y;
+    let (mut x, mut y) = (pill.left() + 6.5, pill.top() + 6.5);
     for el in row {
-        let w = width_of(ui, el);
-        let r = Rect::from_min_size(Pos2::new(x, mid - 13.0), Vec2::new(w, 26.0));
-        x += w + 4.875;
+        let r = if side {
+            let r = Rect::from_min_size(Pos2::new(x, y), Vec2::new(column_w, tall(el)));
+            y += tall(el) + 4.875;
+            r
+        } else {
+            let w = width_of(ui, el);
+            let r = Rect::from_min_size(Pos2::new(x, pill.center().y - 13.0), Vec2::new(w, 26.0));
+            x += w + 4.875;
+            r
+        };
+        let mid = r.center().y;
         match el {
             El::Sep => {
-                // `.ork-draw-sep`: .5 x 16.25 of the ink at a fifth, 6 each side.
-                ui.painter().rect_filled(Rect::from_center_size(r.center(), Vec2::new(0.5, 16.25)), 0.0, t.fg.gamma_multiply(0.2));
+                // `.ork-draw-sep`: .5 x 16.25 of the ink at a fifth, 6 each side (lying down in the column).
+                ui.painter().rect_filled(Rect::from_center_size(r.center(), if side { Vec2::new(16.25, 0.5) } else { Vec2::new(0.5, 16.25) }), 0.0, t.fg.gamma_multiply(0.2));
+            }
+            El::More => {
+                let extra = matches!(v.layer.state.tool, "brush" | "smart" | "highlighter");
+                if button(app, ui, v, r, "Mais ferramentas", extra || v.layer.open == Some("more"), false, &glyph("more"), 16.25) {
+                    toggle = Some("more");
+                }
+                anchors.push(("more", r));
             }
             El::Tool(i) => {
                 let (id, label, _) = TOOLS[i];
@@ -309,6 +336,7 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
     }
     if v.mode {
         // Own (BUGS #429): what the tool does, under the bar.
+        let top = covered.first().map_or(top, |p| p.bottom() + 6.0);
         draw::text(ui, top_centre.x, top + 2.0, 14.0, model::hint(v.layer.state.tool), sans(11.0, 400.0), t.fg_muted, Align2::CENTER_TOP, None);
     }
     if let Some(name) = toggle {
@@ -368,12 +396,15 @@ fn popover(app: &mut App, ui: &mut Ui, v: &mut View, name: &'static str, anchor:
     let option_h = 26.0;
     let inner = match name {
         "shapes" => Vec2::new(4.0 * 30.0 + 3.0 * 4.0, 4.0 * 28.0 + 3.0 * 4.0),
+        "more" => Vec2::new(4.0 * 30.0 + 3.0 * 4.0, 28.0 + 12.0 + 4.0 * 28.0 + 3.0 * 4.0),
         "color" => Vec2::new(6.0 * 23.0 + 5.0 * 4.75, 3.0 * 23.0 + 2.0 * 4.75),
         "pattern" => Vec2::new(168.0, 3.0 * option_h + 2.0 * 2.0),
         "fill" => Vec2::new(168.0, 5.0 * option_h + 4.0 * 2.0),
         _ => Vec2::new(26.0 + 4.0 + draw::width(ui, &format!("{}pt", fmt(radius)), mono(11.0)).max(26.0) + 4.0 + 26.0, 26.0),
     };
-    let rect = Rect::from_min_size(Pos2::new(anchor.left(), anchor.bottom() + 6.0), inner + Vec2::splat(16.0));
+    // Own (BUGS #431): from the column at the left, beside its button.
+    let at = if anchor.center().x < v.scene.rect.left() + 80.0 { Pos2::new(anchor.right() + 14.0, anchor.top()) } else { Pos2::new(anchor.left(), anchor.bottom() + 6.0) };
+    let rect = Rect::from_min_size(at, inner + Vec2::splat(16.0));
     covered.push(rect);
     let mut chosen = vec![];
     let mut closed = false;
@@ -395,6 +426,30 @@ fn popover(app: &mut App, ui: &mut Ui, v: &mut View, name: &'static str, anchor:
             (response, if chosen { t.accent } else { t.fg })
         };
         match name {
+            // Own (BUGS #431): the page's three hand tools, then every shape (one is drawn with the rectangle tool).
+            "more" => {
+                for (i, id) in ["brush", "smart", "highlighter"].into_iter().enumerate() {
+                    let r = Rect::from_min_size(o + Vec2::new(i as f32 * 34.0, 0.0), Vec2::new(30.0, 28.0));
+                    let (response, ink) = option(ui, r, id, v.layer.state.tool == id);
+                    icon(ui, v, &glyph(id), r.center() - Vec2::splat(8.0), 16.0, ink);
+                    let (label, key) = (TOOLS.iter().find(|t| t.0 == id).map_or(id, |t| t.1), model::KEYS.iter().find(|k| k.0 == id).map_or("", |k| k.1));
+                    if response.on_hover_text(format!("{label} — {key}")).clicked() {
+                        chosen.push(("tool", json!(id)));
+                        closed = true;
+                    }
+                }
+                ui.painter().hline(rect.x_range().shrink(8.0), o.y + 34.0, Stroke::new(0.5, t.fg.gamma_multiply(0.2)));
+                for (i, (id, label, inner)) in SHAPES.iter().enumerate() {
+                    let r = Rect::from_min_size(o + Vec2::new((i % 4) as f32 * 34.0, 40.0 + (i / 4) as f32 * 32.0), Vec2::new(30.0, 28.0));
+                    let (response, ink) = option(ui, r, id, v.layer.state.tool == "rectangle" && v.layer.state.shape == *id);
+                    icon(ui, v, &shape_glyph(inner), r.center() - Vec2::splat(8.0), 16.0, ink);
+                    if response.on_hover_text(*label).clicked() {
+                        chosen.push(("tool", json!("rectangle")));
+                        chosen.push(("shape", json!(id)));
+                        closed = true;
+                    }
+                }
+            }
             "shapes" => {
                 for (i, (id, label, inner)) in SHAPES.iter().enumerate() {
                     let r = Rect::from_min_size(o + Vec2::new((i % 4) as f32 * 34.0, (i / 4) as f32 * 32.0), Vec2::new(30.0, 28.0));
