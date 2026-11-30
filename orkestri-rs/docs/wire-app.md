@@ -97,6 +97,13 @@ page cannot do:
   (`Wire.find`), home only; or a link shared to the app. `Wire.java` keeps the code, the tunnel's address and the home one (`lan`); each start, and each network change,
   it tries home first (`/api/ping`), else the tunnel. `/api/ping` answers `public`, the tunnel's address now, which the
   app saves while home, as the tunnel gets a new one each time Orkestri starts.
+- Away from home after a restart (BUGS #417): each new tunnel address is posted to ntfy.sh (public, no account) by
+  `wire.rs` `beacon`, on topic `orkestri-wire-<first 16 bytes of SHA-256("orkestri-wire-topic:" + CODE) in hex>`, as
+  base64(nonce 12 bytes + AES-256-GCM of the address with key SHA-256("orkestri-wire-key:" + CODE)), again every 6 h
+  (ntfy keeps a message 12 h). When neither saved address answers, `Wire.reach` polls
+  `https://ntfy.sh/<topic>/json?poll=1&since=all`, opens the newest message and tries that address. Settings › Wire
+  "Abrir com o computador" puts Orkestri in the user's `Run` key (Linux: `~/.config/autostart/orkestri.desktop`), so
+  Wire is up again after a restart. Checked: the Rust seal opened by the Java code, a post and poll on ntfy.sh.
 - `window.OrkestriApp` (the page checks it as `app`): `haptic(name)` (`Haptics.java`, the page's `buzz` names), `vibrate(json)`, `recStart()`/`recStop()` (16 kHz mono WAV handed
   back to `wireAudio(base64)`, as the page's microphone is refused on plain http), `scan()`, `forget()`, `flags(json)`
   (the page's warning switches). The phone's back button calls `wireBack()`.

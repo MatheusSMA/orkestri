@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.112 (2026-11-29)
+
+### New
+
+- Wire: "Open with the computer" in Settings › Wire opens Orkestri when you sign in, and the phone app finds the PC away from home after a restart (the PC posts its new address, sealed with your access code).
+
 ## 0.1.111 (2026-11-29)
 
 ### New

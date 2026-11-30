@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.112 (2026-11-29)
+
+### New
+
+- Wire: "Abrir com o computador" em Configurações › Wire abre o Orkestri quando você entra no computador, e o app do celular acha o PC fora de casa depois de reiniciar (o PC publica o endereço novo, lacrado com o seu código de acesso).
+
 ## 0.1.111 (2026-11-29)
 
 ### New

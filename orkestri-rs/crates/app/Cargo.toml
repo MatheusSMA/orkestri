@@ -33,6 +33,8 @@ raw-window-handle = "0.6"
 resvg = { version = "0.50", default-features = false, features = ["text"] } # text: the drawing boards (cards/board.rs) draw an SVG's <text>
 serde_json.workspace = true
 base64 = "0.22"
+aes-gcm = "0.10" # wire.rs: the tunnel address the phone finds away from home, sealed with the access code
+sha2 = "0.10"
 pulldown-cmark = { version = "0.13", default-features = false, features = ["html"] } # html: a note exported as PDF (sticky_note.rs)
 mermaid-rs-renderer = { version = "0.3", default-features = false }
 latex-rust = "2.1.1"

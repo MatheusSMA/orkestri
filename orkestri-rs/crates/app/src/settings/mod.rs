@@ -451,6 +451,18 @@ fn frame(app: &mut App, ui: &mut egui::Ui, window: Rect, tab: &'static str, popu
                     let code = app.store.state.preferences["wireCode"].as_str().filter(|c| !c.is_empty()).map_or_else(crate::wire::new_code, str::to_owned);
                     set(app, serde_json::json!({ "wireEnabled": next, "wireCode": code }));
                 }
+                // Own (owner request 2026-11-29, BUGS #417): Orkestri opens with the computer, so Wire answers again after a
+                // restart (the phone finds the tunnel's new address by itself). Read from the system once a second at most.
+                let id = egui::Id::new("wire-starts-with-computer");
+                let now = ui.input(|i| i.time);
+                let known: Option<(f64, bool)> = ui.ctx().data(|d| d.get_temp(id));
+                let starts = match known { Some((at, v)) if now - at < 1.0 => v, _ => { let v = crate::wire::starts_with_computer(); ui.ctx().data_mut(|d| d.insert_temp(id, (now, v))); v } };
+                if let Some(Out::Toggle(next)) = controls::row(app, ui, &mut f, pick(app, "Abrir com o computador", "Open with the computer"), Some(pick(app, "O Orkestri abre quando você entra no computador: depois de reiniciar, o celular volta a achá-lo, em casa ou fora.", "Orkestri opens when you sign in to the computer: after a restart the phone finds it again, at home or away.")), false, vec![Ctl::Switch { on: starts, disabled: false }]).pop() {
+                    if let Err(e) = crate::wire::start_with_computer(next) {
+                        eprintln!("start with the computer: {e}");
+                    }
+                    ui.ctx().data_mut(|d| d.remove_temp::<(f64, bool)>(id));
+                }
                 if on {
                     // Own (owner request 2026-11-26, BUGS #315, #332): at home and away through a tunnel, always (no switch:
                     // a phone that scanned the QR code works anywhere); the code inside the QR code.

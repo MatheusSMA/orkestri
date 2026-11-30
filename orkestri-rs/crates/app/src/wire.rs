@@ -18,6 +18,7 @@
 use crate::App;
 use eframe::egui;
 use serde_json::{Value, json};
+use sha2::Digest;
 use std::io::{Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -128,7 +129,9 @@ fn tunnel(on: bool) {
                 use std::io::BufRead;
                 for line in std::io::BufReader::new(err.into_iter().next().unwrap()).lines().map_while(Result::ok) {
                     if let Some(at) = line.find("https://").map(|i| &line[i..]) && at.contains(".trycloudflare.com") {
-                        *found.lock().unwrap() = Some(at.split_whitespace().next().unwrap_or(at).trim_end_matches('|').trim().to_owned());
+                        let address = at.split_whitespace().next().unwrap_or(at).trim_end_matches('|').trim().to_owned();
+                        *found.lock().unwrap() = Some(address.clone());
+                        beacon(address);
                         wake();
                     }
                 }
@@ -136,6 +139,86 @@ fn tunnel(on: bool) {
             *t = Some((child, url));
         }
         Err(e) => *TUNNEL_ERROR.lock().unwrap() = Some(e.to_string()),
+    }
+}
+
+/// Own (owner request 2026-11-29, BUGS #417): the tunnel's address is new at each start, and a phone away from home
+/// could not learn it after the computer restarted. Each new address is posted to ntfy.sh (public, no account), on a
+/// topic and sealed (AES-256-GCM) with keys made from the access code: only a phone that has the code finds and reads it.
+/// ntfy keeps a message 12 hours, so it is posted again every 6 while the tunnel keeps that address.
+pub fn beacon_topic(code: &str) -> String {
+    format!("orkestri-wire-{}", &ork_core::hex(&sha2::Sha256::digest(format!("orkestri-wire-topic:{}", code.to_uppercase())))[..32])
+}
+
+pub fn seal(code: &str, text: &str) -> String {
+    use aes_gcm::aead::{Aead, KeyInit};
+    use base64::Engine;
+    let key = sha2::Sha256::digest(format!("orkestri-wire-key:{}", code.to_uppercase()));
+    let nonce = ork_core::random_bytes(12);
+    let sealed = aes_gcm::Aes256Gcm::new(&key).encrypt(aes_gcm::Nonce::from_slice(&nonce), text.as_bytes()).unwrap_or_default();
+    base64::engine::general_purpose::STANDARD.encode([nonce, sealed].concat())
+}
+
+fn beacon(address: String) {
+    std::thread::spawn(move || loop {
+        let code = CODE.lock().unwrap().clone();
+        if !code.is_empty() {
+            let mut c = std::process::Command::new("curl");
+            c.args(["-s", "-m", "20", "-d", &seal(&code, &address), &format!("https://ntfy.sh/{}", beacon_topic(&code))])
+                .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            #[cfg(windows)]
+            ork_os::NoWindow::no_window(&mut c);
+            let _ = c.status();
+        }
+        std::thread::sleep(Duration::from_secs(6 * 3600));
+        // ponytail: the address is posted again only while the tunnel still has it.
+        let current = TUNNEL.lock().unwrap().as_ref().and_then(|(_, u)| u.lock().unwrap().clone());
+        if current.as_deref() != Some(address.as_str()) {
+            return;
+        }
+    });
+}
+
+/// Own (owner request 2026-11-29, BUGS #417): Orkestri opens when the person signs in to the computer, so Wire answers
+/// again after a restart. Windows: the `Run` key of the user; Linux: `~/.config/autostart/orkestri.desktop`.
+#[cfg(windows)]
+const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+
+pub fn starts_with_computer() -> bool {
+    #[cfg(windows)]
+    {
+        let mut c = std::process::Command::new("reg");
+        c.args(["query", RUN_KEY, "/v", "Orkestri"]).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        ork_os::NoWindow::no_window(&mut c);
+        c.status().is_ok_and(|s| s.success())
+    }
+    #[cfg(not(windows))]
+    autostart_file().is_some_and(|f| f.is_file())
+}
+
+#[cfg(not(windows))]
+fn autostart_file() -> Option<std::path::PathBuf> {
+    Some(std::path::PathBuf::from(std::env::var_os("HOME")?).join(".config/autostart/orkestri.desktop"))
+}
+
+pub fn start_with_computer(on: bool) -> Result<(), String> {
+    // An AppImage runs from a temporary mount: the file itself is what starts again.
+    let exe = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).map_or_else(std::env::current_exe, Ok).map_err(|e| e.to_string())?;
+    #[cfg(windows)]
+    {
+        let mut c = std::process::Command::new("reg");
+        let value = format!("\"{}\"", exe.display());
+        if on { c.args(["add", RUN_KEY, "/v", "Orkestri", "/t", "REG_SZ", "/d", &value, "/f"]); } else { c.args(["delete", RUN_KEY, "/v", "Orkestri", "/f"]); }
+        c.stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        ork_os::NoWindow::no_window(&mut c);
+        c.status().map_err(|e| e.to_string()).and_then(|s| if s.success() { Ok(()) } else { Err(format!("reg {s}")) })
+    }
+    #[cfg(not(windows))]
+    {
+        let file = autostart_file().ok_or("no HOME")?;
+        if !on { return std::fs::remove_file(&file).or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) }).map_err(|e| e.to_string()); }
+        std::fs::create_dir_all(file.parent().unwrap()).map_err(|e| e.to_string())?;
+        std::fs::write(&file, format!("[Desktop Entry]\nType=Application\nName=Orkestri\nExec=\"{}\"\nX-GNOME-Autostart-enabled=true\n", exe.display())).map_err(|e| e.to_string())
     }
 }
 
@@ -1245,6 +1328,20 @@ fn agent_of(t: &Value) -> &'static str {
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+    // BUGS #417: the sealed address opens with the code's key (as the phone app opens it) and the topic is the code's;
+    // the vectors are the ones Wire.java is checked against.
+    #[test]
+    fn beacon_seals_with_the_code() {
+        use aes_gcm::aead::{Aead, KeyInit};
+        use base64::Engine;
+        use sha2::Digest;
+        assert_eq!(super::beacon_topic("k1"), super::beacon_topic("K1"));
+        assert_eq!(super::beacon_topic("ABC123XYZ9"), "orkestri-wire-e59916a914ec6d91a7d55f8c43322934");
+        let bytes = base64::engine::general_purpose::STANDARD.decode(super::seal("ABC123XYZ9", "https://a.trycloudflare.com")).unwrap();
+        let key = sha2::Sha256::digest("orkestri-wire-key:ABC123XYZ9");
+        let open = aes_gcm::Aes256Gcm::new(&key).decrypt(aes_gcm::Nonce::from_slice(&bytes[..12]), &bytes[12..]).unwrap();
+        assert_eq!(open, b"https://a.trycloudflare.com");
+    }
     // BUGS #351: the phone's files older than a week go; the one just sent stays.
     #[test]
     fn old_files_from_the_phone_are_cleared() {

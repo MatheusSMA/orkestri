@@ -121,7 +121,49 @@ final class Wire {
                 if ("HTTP 401".equals(e.getMessage())) return base;
             }
         }
-        return null;
+        // Own (owner request 2026-11-29, BUGS #417): away from home after the PC restarted, its new address is on ntfy.sh,
+        // sealed with the access code (wire.rs `beacon`).
+        String found = beacon(p.getString("code", ""));
+        if (found == null || found.equals(pub)) return null;
+        try {
+            get(c, found, "/api/ping", 4000);
+        } catch (Exception e) {
+            if (!"HTTP 401".equals(e.getMessage())) return null;
+        }
+        p.edit().putString("public", found).putString("base", found).apply();
+        return found;
+    }
+
+    /// The newest address the PC posted for this code, or null. Topic and key as wire.rs `beacon_topic` and `seal`.
+    static String beacon(String code) {
+        if (code.isEmpty()) return null;
+        try {
+            java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+            StringBuilder topic = new StringBuilder("orkestri-wire-");
+            byte[] t = sha.digest(("orkestri-wire-topic:" + code.toUpperCase()).getBytes("UTF-8"));
+            for (int i = 0; i < 16; i++) topic.append(String.format("%02x", t[i] & 255));
+            byte[] key = sha.digest(("orkestri-wire-key:" + code.toUpperCase()).getBytes("UTF-8"));
+            HttpURLConnection h = (HttpURLConnection) new URL("https://ntfy.sh/" + topic + "/json?poll=1&since=all").openConnection();
+            h.setConnectTimeout(5000);
+            h.setReadTimeout(8000);
+            String last = null;
+            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(h.getInputStream(), "UTF-8"))) {
+                for (String line; (line = r.readLine()) != null; ) {
+                    JSONObject m = new JSONObject(line);
+                    if ("message".equals(m.optString("event"))) last = m.optString("message", null);
+                }
+            } finally {
+                h.disconnect();
+            }
+            if (last == null) return null;
+            byte[] sealed = android.util.Base64.decode(last, android.util.Base64.DEFAULT);
+            javax.crypto.Cipher aes = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
+            aes.init(javax.crypto.Cipher.DECRYPT_MODE, new javax.crypto.spec.SecretKeySpec(key, "AES"), new javax.crypto.spec.GCMParameterSpec(128, sealed, 0, 12));
+            String address = new String(aes.doFinal(sealed, 12, sealed.length - 12), "UTF-8");
+            return address.startsWith("https://") ? address : null;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     static String get(Context c, String base, String path, int timeout) throws Exception {
