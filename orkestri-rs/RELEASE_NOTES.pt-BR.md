@@ -6,6 +6,21 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.116 (2026-11-30)
+
+### New
+
+- O lápis agora funciona como o Excalidraw: a barra dele (cadeado, mão, selecionar, retângulo, losango, elipse, seta, linha, desenhar, texto, borracha) com os atalhos, formas à mão com cantos arredondados, volta para selecionar depois de cada forma (a não ser com o cadeado); caneta, pincel, desenho inteligente e setas presas aos cards continuam. O botão separado do Esboço saiu da barra.
+
+### Fixes
+
+- O Claude Code no WSL volta depois de reiniciar também quando a distro usa o Claude do Windows.
+- Programas de terminal que usam o mouse (htop, lazygit, menus) recebem seus cliques; arrastar continua selecionando texto para copiar, e Shift+clique fica com o terminal.
+
+### Extensions
+
+- orkestri.wordcraft: a janela acompanha o zoom do canvas, então sempre cabe no card (pacotes Craft 1.2.4).
+
 ## 0.1.115 (2026-11-30)
 
 ### New

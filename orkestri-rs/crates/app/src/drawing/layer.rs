@@ -45,6 +45,10 @@ pub struct Layer {
     pub removed: Vec<Vec<Value>>,
     picture: Option<(u64, TextureHandle)>,
     pub icons: std::collections::HashMap<(String, u32, u32, u32), TextureHandle>,
+    /// Own (BUGS #428): the drawings the eraser went over while it is held (removed at its release).
+    erasing: Option<Vec<String>>,
+    /// Own (BUGS #428): where a text box was just placed: its field opens once the store has it.
+    pending_text: Option<P>,
 }
 
 struct Draft {
@@ -74,6 +78,8 @@ pub struct View<'a> {
     pub origin: (f64, f64),
     pub zoom: f64,
     pub armed: bool,
+    /// Own (BUGS #429): the pencil is on (its bar shows), whatever its tool; `armed` is a tool that draws or erases.
+    pub mode: bool,
     pub selected: &'a mut Vec<String>,
     pub overlays: &'a [Rect],
 }
@@ -124,7 +130,8 @@ impl View<'_> {
     /// The items as drawn: a bound arrow's ends moved to where their targets are now.
     fn items(&self, stored: &[Item], targets: &[Target]) -> Vec<Item> {
         let frame_of = |c: &Value| targets.iter().find(|t| ["drawingId", "nodeId", "groupId"].iter().any(|k| c[k].is_string() && t.r#ref[k] == c[k])).map(|t| t.frame);
-        stored.iter().map(|i| resolved(i, frame_of)).collect()
+        let erased = |i: &&Item| self.layer.erasing.as_ref().is_some_and(|e| e.contains(&i.id));
+        stored.iter().filter(|i| !erased(i)).map(|i| resolved(i, frame_of)).collect()
     }
     fn only<'b>(&self, items: &'b [Item]) -> Option<&'b Item> {
         match self.selected.as_slice() {
@@ -194,7 +201,7 @@ fn stroke_at(items: &[Item], p: P, zoom: f64) -> Option<&Item> {
         let Some(first) = specs.iter().find(|s| s.clip.is_none() && s.fill.is_none()).or(specs.last()) else { return false };
         let q = unrotate(item, p);
         let reach = ((if item.tool == "highlighter" { item.line_width * 4.0 } else { item.line_width }) + 8.0 / zoom) / 2.0;
-        (item.filled() && model::inside(&first.path, q)) || first.path.subs.iter().any(|s| s.windows(2).any(|w| model::segment_distance(q, w[0], w[1]) <= reach))
+        ((item.filled() || item.tool == "text") && model::inside(&first.path, q)) || first.path.subs.iter().any(|s| s.windows(2).any(|w| model::segment_distance(q, w[0], w[1]) <= reach))
     })
 }
 
@@ -212,6 +219,11 @@ pub fn pressed(v: &mut View, p: Pos2, button: PointerButton) -> bool {
     if v.armed {
         if button != PointerButton::Primary {
             return false;
+        }
+        // BUGS #428: the eraser takes every drawing it goes over, removed at the release.
+        if v.layer.state.tool == "eraser" {
+            v.layer.erasing = Some(stroke_at(&items, at, v.zoom).map(|i| vec![i.id.clone()]).unwrap_or_default());
+            return true;
         }
         let mut samples = vec![at];
         let from = if v.layer.state.tool == "arrow" { bind_end(&targets, at, None) } else { None };
@@ -260,6 +272,15 @@ pub fn pressed(v: &mut View, p: Pos2, button: PointerButton) -> bool {
 
 /// A move of the pointer while a press of the layer is held: the stroke grows, or the held items follow, drawn live.
 pub fn moved(v: &mut View, p: Pos2) {
+    if v.layer.erasing.is_some() {
+        let stored = v.stored();
+        let targets = v.targets(&stored);
+        let items = v.items(&stored, &targets);
+        if let Some(id) = stroke_at(&items, v.to_canvas(p), v.zoom).map(|i| i.id.clone()) {
+            v.layer.erasing.get_or_insert_with(Vec::new).push(id);
+        }
+        return;
+    }
     if v.layer.draft.is_none() && v.layer.edit.is_none() {
         return;
     }
@@ -315,6 +336,12 @@ pub fn released(app: &mut App, v: &mut View, p: Pos2, button: PointerButton) -> 
         return false;
     }
     let ws = v.ws_id();
+    if let Some(ids) = v.layer.erasing.take() {
+        if !ids.is_empty() {
+            remove(v.layer, app, &v.scene.ws, &ids);
+        }
+        return true;
+    }
     if let Some(draft) = v.layer.draft.take() {
         v.layer.hover = None;
         let state = v.layer.state.clone();
@@ -336,6 +363,18 @@ pub fn released(app: &mut App, v: &mut View, p: Pos2, button: PointerButton) -> 
                 return true;
             }
         }
+        // BUGS #428: a click of the text tool places a box of one line there and opens its field.
+        let typed = (state.tool == "text").then(|| item_from_stroke(&state, &draft.samples).unwrap_or_else(|| {
+            let at = [js_round(draft.samples[0][0]), js_round(draft.samples[0][1] - 20.0)];
+            json!({ "tool": "text", "color": state.color, "lineWidth": model::num(state.line_width), "opacity": 1, "origin": at, "size": [240, 40], "originalSize": [240, 40],
+                "points": [[0, 0], [240, 40]], "rotation": 0, "strokePattern": state.stroke_pattern, "textFontSize": 20, "isLocked": false, "textContent": "" })
+        }));
+        if let Some(item) = typed {
+            v.layer.pending_text = item["origin"].as_array().and_then(|o| Some([o.first()?.as_f64()?, o.get(1)?.as_f64()?]));
+            let _ = app.store.change("drawing.create", &ws, vec![item]);
+            give_back(v);
+            return true;
+        }
         if let Some(mut item) = item_from_stroke(&state, &draft.samples) {
             if state.tool == "arrow" {
                 if draft.from.is_some() {
@@ -346,6 +385,7 @@ pub fn released(app: &mut App, v: &mut View, p: Pos2, button: PointerButton) -> 
                 }
             }
             let _ = app.store.change("drawing.create", &ws, vec![item]);
+            give_back(v);
         }
         return true;
     }
@@ -357,6 +397,15 @@ pub fn released(app: &mut App, v: &mut View, p: Pos2, button: PointerButton) -> 
         return true;
     }
     false
+}
+
+/// Own (BUGS #429): as Excalidraw, a shape, a line, an arrow or a text drawn gives the select tool back unless the lock
+/// is on; the hand-drawn tools and the eraser stay.
+fn give_back(v: &mut View) {
+    let s = &mut v.layer.state;
+    if !s.lock && !matches!(s.tool, "pen" | "brush" | "smart" | "highlighter" | "eraser") {
+        s.tool = "select";
+    }
 }
 
 /// The drawings a box on the canvas touches (owner, U13: a box over every drawing selected none).
@@ -572,7 +621,7 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, v: &mut View, hit: &mut dyn FnMut
     picture(ui, v, &items, preview.as_ref());
     for item in &items {
         if let Some(text) = item.text_content.as_deref().filter(|s| !s.is_empty())
-            && is_shape(&item.tool)
+            && (is_shape(&item.tool) || item.tool == "text")
             && v.layer.editing.as_deref() != Some(item.id.as_str())
         {
             label(ui, v, item, text);
@@ -656,6 +705,17 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, v: &mut View, hit: &mut dyn FnMut
         hit(ui, Rect::from_center_size(p, Vec2::splat(2.0)), base.with("stroke"), Sense::click_and_drag());
         ui.ctx().set_cursor_icon(CursorIcon::Default);
     }
+    // BUGS #428: the text box just placed has its field open.
+    if let Some(at) = v.layer.pending_text
+        && let Some(item) = items.iter().find(|i| i.tool == "text" && i.origin == at)
+    {
+        v.layer.pending_text = None;
+        end_text(app, v);
+        v.layer.editing = Some(item.id.clone());
+        v.layer.text = item.text_content.clone().unwrap_or_default();
+        *v.selected = vec![item.id.clone()];
+        ui.ctx().memory_mut(|m| m.request_focus(Id::NULL.with(("ork-drawing-text", item.id.as_str()))));
+    }
     double_click(app, ui, v, &items);
     field(app, ui, v, &items);
     menu(app, ui, v);
@@ -674,7 +734,7 @@ fn double_click(app: &mut App, ui: &egui::Ui, v: &mut View, items: &[Item]) {
         return;
     }
     let found = items.iter().rev().find(|i| {
-        if !is_shape(&i.tool) || i.is_locked {
+        if !(is_shape(&i.tool) || i.tool == "text") || i.is_locked {
             return false;
         }
         let [x, y] = unrotate(i, at);
@@ -696,7 +756,13 @@ pub fn end_text(app: &mut App, v: &mut View) {
     let Some(id) = v.layer.editing.take() else { return };
     v.layer.field = None;
     let text = std::mem::take(&mut v.layer.text);
-    let stored = v.scene.ws["drawings"].as_array().into_iter().flatten().find(|d| d["id"] == id.as_str()).and_then(|d| d["textContent"].as_str()).unwrap_or_default().to_owned();
+    let item = v.scene.ws["drawings"].as_array().into_iter().flatten().find(|d| d["id"] == id.as_str());
+    let stored = item.and_then(|d| d["textContent"].as_str()).unwrap_or_default().to_owned();
+    // BUGS #428: a text box left empty goes.
+    if text.trim().is_empty() && item.is_some_and(|d| d["tool"] == "text") {
+        let _ = app.store.change("drawing.deleteMany", &v.ws_id(), vec![json!([id])]);
+        return;
+    }
     if text != stored {
         let _ = app.store.change("drawing.patch", &v.ws_id(), vec![json!(id), json!({ "textContent": text })]);
     }

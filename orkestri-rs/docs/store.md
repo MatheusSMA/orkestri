@@ -1222,6 +1222,9 @@ package as `controller.exe`).
   in `params.token`, so both protocols pass.
 - **Só o resultado** (`views`): WordCraft's is Focus (`view.focus {"value":true}`, only the page; Read Mode kept the
   menus and the search). Focus puts the program in full screen; the card puts its window back in place every frame.
+- **Scale with the canvas** (BUGS #427, packages 1.2.4): `views.scale`, an op of the controller with `${percent}`, sent
+  as the card zooms with 100 x Orkestri's scale x the zoom (50..300), the latest last (`app_window::scale_ui`).
+  WordCraft's: `call ui.interfaceSize {"percent":${percent}}`; the other Craft apps have no such method yet.
 - **Design is FigCraft from the store** (BUGS #422, replacing #401): no built-in Design card and no fetch on its own;
   once `orkestri.figcraft` is installed and enabled, the tool bar's Design and Adicionar › Design open its card
   (`modules::UNLOCKED` "design", `extensions::open_design`), and it is not listed again among the extensions' apps.

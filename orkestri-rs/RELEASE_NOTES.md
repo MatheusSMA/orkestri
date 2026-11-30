@@ -20,6 +20,21 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.116 (2026-11-30)
+
+### New
+
+- The pencil now works like Excalidraw: its bar (lock, hand, select, rectangle, diamond, ellipse, arrow, line, draw, text, eraser) with its keys, shapes drawn by hand with round corners, back to select after each shape unless locked; the pen, brush, smart drawing and arrows tied to cards stay. The separate Sketch button left the bar.
+
+### Fixes
+
+- Claude Code in WSL comes back after a restart also when the distro runs the Windows Claude.
+- Terminal programs that use the mouse (htop, lazygit, menus) get your clicks; dragging still selects text to copy, and Shift+click stays the terminal's.
+
+### Extensions
+
+- orkestri.wordcraft: its window follows the canvas zoom, so it always fits its card (Craft packages 1.2.4).
+
 ## 0.1.115 (2026-11-30)
 
 ### New

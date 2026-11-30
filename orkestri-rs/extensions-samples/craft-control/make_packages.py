@@ -62,6 +62,11 @@ VIEWS = {
     "deckcraft": (["call", "show.start", "{}"], ["call", "show.end", "{}"]),
 }
 
+# BUGS #427: the op that draws the app's interface at the canvas's scale (`${percent}`, 50..300), sent as the card zooms.
+SCALE = {
+    "wordcraft": ["call", "ui.interfaceSize", '{"percent":${percent}}'],
+}
+
 for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open_, new_, save_, example) in APPS:
     ext = f"orkestri.{app}"
     dest = os.path.join(OUT, ext)
@@ -72,7 +77,7 @@ for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open
     # BUGS #397: the folder of the apps' themes, where Orkestri writes its own (they follow the canvas's colours).
     env = {**({token_env: "${token}"} if token_env else {}), "CRAFT_SUITE_DIR": "${dataPath}/themes", "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json", "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"}
     manifest = {
-        "id": ext, "name": name, "version": "1.2.3", "publisher": "orkestri",
+        "id": ext, "name": name, "version": "1.2.4", "publisher": "orkestri",
         "author": "ArtCraft (storytold)", "authorUrl": f"https://github.com/storytold/{app}",
         "description": f"{name}, {what}, open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. "
                        f"Installing it downloads {name} {ver} for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). "
@@ -87,7 +92,7 @@ for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open
             "command": exe, "args": ["--control", "${port}", *(["--automation-read-root", "${folder}", "--automation-write-root", "${folder}"] if app in ("photocraft", "figcraft") else []), "${file}"],
             **({"env": env} if env else {}),
             "controller": {"command": "${extensionPath}/controller.exe", "args": ["--auth", auth]},
-            **({"views": {"result": VIEWS[app][0], "tools": VIEWS[app][1]}} if app in VIEWS else {}),
+            **({"views": {"result": VIEWS[app][0], "tools": VIEWS[app][1], **({"scale": SCALE[app]} if app in SCALE else {})}} if app in VIEWS else {}),
         }]},
     }
     with open(os.path.join(dest, "orkestri-extension.json"), "w", encoding="utf-8", newline="\n") as f:

@@ -117,6 +117,12 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     if f["resultView"] == true && matches!(state, Body::Window) && let Some(views) = views_of(app, &key) {
         apply_once(&node, &views);
     }
+    // Own (owner request 2026-11-30, BUGS #427: "o conteudo precisa dar fit na janela sempre ... quando dou zoom in ou
+    // zoom out ele n fica certinho na janela"): a program whose package names `views.scale` draws its interface at the
+    // canvas's scale, so its window shows the same as the card at every zoom.
+    if matches!(state, Body::Window) && let Some(op) = crate::extensions::enabled_spec(app, &key).map(|s| s["views"]["scale"].clone()).filter(Value::is_array) {
+        scale_ui(&node, &op, ((ui.ctx().pixels_per_point() * z * 100.0).round() as u32).clamp(50, 300));
+    }
     let radius = draw::radius_of(8.125 * z);
     let corners = CornerRadius { nw: 0, ne: 0, sw: radius.sw, se: radius.se };
     // The paper under the window (the window is cut where something covers it).
@@ -351,6 +357,45 @@ fn apply_once(node: &str, views: &Value) {
                 return;
             }
             std::thread::sleep(std::time::Duration::from_millis(1500));
+        }
+    });
+}
+
+/// Own (BUGS #427): card `node`'s program told to draw its interface at `percent` (`op`, its words with `${percent}`): on
+/// a thread, the latest percent last (a zoom gesture changes it every frame), again for a new window of the program; a
+/// program still starting is tried a few times.
+fn scale_ui(node: &str, op: &Value, percent: u32) {
+    // By card: the percent wanted, the window and percent last put, and whether a thread is at it.
+    static SCALES: std::sync::Mutex<Option<std::collections::HashMap<String, (u32, (isize, u32), bool)>>> = std::sync::Mutex::new(None);
+    let window = crate::native_window::window_of(node);
+    let mut all = SCALES.lock().unwrap();
+    let s = all.get_or_insert_with(Default::default).entry(node.to_owned()).or_insert((0, (0, 0), false));
+    s.0 = percent;
+    if s.2 || s.1 == (window, percent) {
+        return;
+    }
+    s.2 = true;
+    let (id, op) = (node.to_owned(), op.clone());
+    std::thread::spawn(move || {
+        let mut tries = 0;
+        loop {
+            let want = SCALES.lock().unwrap().as_ref().and_then(|m| m.get(&id)).map_or(percent, |s| s.0);
+            let words: Vec<Value> = op.as_array().into_iter().flatten().map(|w| w.as_str().map_or(w.clone(), |t| json!(t.replace("${percent}", &want.to_string())))).collect();
+            let done = words.split_first().is_some_and(|(o, args)| crate::app_bridge::call(&id, &id, o.as_str().unwrap_or_default(), args, "", std::time::Duration::from_secs(10)).is_ok());
+            tries += 1;
+            let mut all = SCALES.lock().unwrap();
+            let Some(s) = all.as_mut().and_then(|m| m.get_mut(&id)) else { return };
+            if done {
+                s.1 = (window, want);
+            }
+            if s.0 == s.1.1 || (!done && tries >= 10) {
+                s.2 = false;
+                return;
+            }
+            drop(all);
+            if !done {
+                std::thread::sleep(std::time::Duration::from_millis(1500));
+            }
         }
     });
 }

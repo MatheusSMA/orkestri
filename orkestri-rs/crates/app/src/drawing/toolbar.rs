@@ -14,13 +14,23 @@ use crate::draw::{self, mono, sans};
 use eframe::egui::{self, Align2, Color32, ColorImage, Id, Order, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, TextureOptions, Ui, Vec2};
 use serde_json::{Value, json};
 
-const GLYPHS: [(&str, &str); 10] = [
+const GLYPHS: [(&str, &str); 18] = [
+    // Own (BUGS #429): lucide's pointer, hand and locks.
+    ("select", r#"<path d="M4.037 4.688a.495.495 0 0 1 .651-.651l16 6.5a.5.5 0 0 1-.063.947l-6.124 1.58a2 2 0 0 0-1.438 1.435l-1.579 6.126a.5.5 0 0 1-.947.063z"/>"#),
+    ("hand", r#"<path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/>"#),
+    ("lock", r#"<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>"#),
+    ("unlock", r#"<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 9.9-1"/>"#),
+    // Own (BUGS #428): lucide's diamond, circle, type and eraser.
+    ("diamond", r#"<path d="M2.7 10.3a2.41 2.41 0 0 0 0 3.41l7.59 7.59a2.41 2.41 0 0 0 3.41 0l7.59-7.59a2.41 2.41 0 0 0 0-3.41l-7.59-7.59a2.41 2.41 0 0 0-3.41 0Z"/>"#),
+    ("ellipse", r#"<circle cx="12" cy="12" r="10"/>"#),
+    ("text", r#"<path d="M4 7V4h16v3"/><path d="M9 20h6"/><path d="M12 4v16"/>"#),
+    ("eraser", r#"<path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/>"#),
     ("pen", r#"<path d="M21.174 6.812a1 1 0 0 0-3.986-3.987L3.842 16.174a2 2 0 0 0-.5.83l-1.321 4.352a.5.5 0 0 0 .623.622l4.353-1.32a2 2 0 0 0 .83-.497z"/><path d="m15 5 4 4"/>"#),
     ("brush", r#"<path d="m14.622 17.897-10.68-2.913"/><path d="M18.376 2.622a1 1 0 1 1 3.002 3.002L17.36 9.643a.5.5 0 0 0 0 .707l.944.944a2.41 2.41 0 0 1 0 3.408l-.944.944a.5.5 0 0 1-.707 0L8.354 7.348a.5.5 0 0 1 0-.707l.944-.944a2.41 2.41 0 0 1 3.408 0l.944.944a.5.5 0 0 0 .707 0z"/><path d="M9 8c-1.804 2.71-3.97 3.46-6.583 3.948a.507.507 0 0 0-.302.819l7.32 8.883a1 1 0 0 0 1.185.204C12.735 20.405 16 16.792 16 15"/>"#),
     ("smart", r#"<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4"/><path d="M22 5h-4"/><path d="M4 17v2"/><path d="M5 18H3"/>"#),
-    ("arrow", r#"<path d="M7 7h10v10"/><path d="M7 17 17 7"/>"#),
+    ("arrow", r#"<path d="M5 12h14"/><path d="m12 5 7 7-7 7"/>"#),
     ("highlighter", r#"<path d="m9 11-6 6v3h9l3-3"/><path d="m22 12-4.6 4.6a2 2 0 0 1-2.8 0l-5.2-5.2a2 2 0 0 1 0-2.8L14 4"/>"#),
-    ("line", r#"<path d="M22 2 2 22"/>"#),
+    ("line", r#"<path d="M4 12h16"/>"#),
     ("rectangle", r#"<path d="M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z"/>"#),
     ("minus", r#"<path d="M5 12h14"/>"#),
     ("plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#),
@@ -96,6 +106,8 @@ enum Num {
 #[derive(Clone, Copy)]
 enum El {
     Tool(usize),
+    /// Own (BUGS #429): Excalidraw's lock.
+    Lock,
     Sep,
     Color,
     Minus(Num),
@@ -120,10 +132,10 @@ struct Current {
 /// the contextual slot. Answers the rects it covers (the pill and an open popover).
 pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Option<Vec<Rect>> {
     let item: Option<Item> = match v.selected.as_slice() {
-        [one] if !v.armed => v.scene.ws["drawings"].as_array().into_iter().flatten().find(|d| d["id"] == one.as_str()).map(Item::of),
+        [one] if !v.armed && !v.layer.state.tool.is_empty() => v.scene.ws["drawings"].as_array().into_iter().flatten().find(|d| d["id"] == one.as_str()).map(Item::of),
         _ => None,
     };
-    if !v.armed && item.is_none() {
+    if !v.mode && item.is_none() {
         v.layer.pill.clear();
         v.layer.open = None;
         return None;
@@ -135,17 +147,41 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
             fill_style: i.fill_style.clone().unwrap_or_else(|| "noFill".into()), corner_radius: i.corner_radius.unwrap_or(RADIUS_DEFAULT) },
         None => Current { tool: s.tool.into(), color: s.color.clone(), line_width: s.line_width, stroke_pattern: s.stroke_pattern.into(), fill_style: s.fill_style.into(), corner_radius: s.corner_radius },
     };
-    let rectangle = if item.is_some() { is_shape(&current.tool) } else { current.tool == "rectangle" };
+    let rectangle = is_shape(&current.tool);
     // The size of a text: the one of the selected shape, or of the shape whose text is being written.
     let written = v.layer.editing.as_ref().and_then(|id| v.scene.ws["drawings"].as_array().into_iter().flatten().find(|d| d["id"] == id.as_str())).map(Item::of);
     let text: Option<Item> = item.clone().filter(|i| is_shape(&i.tool)).or(written);
 
-    let mut els = vec![];
-    if item.is_none() {
-        els.extend((0..TOOLS.len()).map(El::Tool));
-        els.push(El::Sep);
+    // Own (BUGS #429): Excalidraw's keys, while nothing takes the keyboard.
+    if v.mode && v.layer.editing.is_none() && ui.memory(|m| m.focused().is_none()) {
+        let typed: Option<String> = ui.input(|i| i.events.iter().find_map(|e| match e {
+            egui::Event::Text(t) if t.chars().count() == 1 => Some(t.to_uppercase()),
+            _ => None,
+        }));
+        if let Some(t) = typed {
+            if t == "Q" {
+                v.layer.state.lock = !v.layer.state.lock;
+            } else if let Some((tool, _)) = model::KEYS.iter().find(|k| k.1 == t) {
+                v.layer.state.tool = tool;
+                v.layer.open = None;
+            }
+        }
     }
-    els.extend([El::Color, El::Sep, El::Minus(Num::Width), El::Value(Num::Width), El::Plus(Num::Width), El::Sep, El::Pattern]);
+    let s = &v.layer.state;
+    let tools_row: Vec<El> = if v.mode {
+        let mut row = vec![El::Lock, El::Sep];
+        row.extend((0..10).map(El::Tool));
+        row.push(El::Sep);
+        row.extend((10..TOOLS.len()).map(El::Tool));
+        row
+    } else {
+        vec![]
+    };
+    // The properties: of the selected drawing, or of what the tool will draw.
+    let mut els = vec![];
+    if item.is_some() || model::draws(s.tool) {
+        els.extend([El::Color, El::Sep, El::Minus(Num::Width), El::Value(Num::Width), El::Plus(Num::Width), El::Sep, El::Pattern]);
+    }
     if rectangle {
         els.extend([El::Sep, El::Fill, El::Sep, El::Radius]);
     }
@@ -163,17 +199,22 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
         El::Value(n) => draw::width(ui, &label_of(n), mono(11.0)).max(26.0),
         _ => 26.0,
     };
-    let inner: f32 = els.iter().map(|e| width_of(ui, *e)).sum::<f32>() + 4.875 * (els.len() - 1) as f32;
-    let pill = Rect::from_min_size(Pos2::new(top_centre.x - (inner + 13.0) / 2.0, top_centre.y), Vec2::new(inner + 13.0, 26.0 + 2.0 * 4.875));
-    draw::glass(ui, pill, &t);
-    let _ = ui.interact(pill, Id::NULL.with("ork-draw-toolbar"), Sense::click_and_drag());
-
     let mut changes: Vec<(&'static str, Value)> = vec![];
     let mut toggle: Option<&'static str> = None;
     let mut anchors: Vec<(&'static str, Rect)> = vec![];
+    let mut covered = vec![];
+    let mut top = top_centre.y;
+    // Own (BUGS #429): the tools in a row of their own (Excalidraw's bar), the properties in a row under it.
+    for row in [tools_row, els].into_iter().filter(|r| !r.is_empty()) {
+    let inner: f32 = row.iter().map(|e| width_of(ui, *e)).sum::<f32>() + 4.875 * (row.len() - 1) as f32;
+    let pill = Rect::from_min_size(Pos2::new(top_centre.x - (inner + 13.0) / 2.0, top), Vec2::new(inner + 13.0, 26.0 + 2.0 * 4.875));
+    top = pill.bottom() + 6.0;
+    draw::glass(ui, pill, &t);
+    let _ = ui.interact(pill, Id::NULL.with(("ork-draw-toolbar", pill.top() as i32)), Sense::click_and_drag());
+    covered.push(pill);
     let mut x = pill.left() + 6.5;
     let mid = pill.center().y;
-    for el in els {
+    for el in row {
         let w = width_of(ui, el);
         let r = Rect::from_min_size(Pos2::new(x, mid - 13.0), Vec2::new(w, 26.0));
         x += w + 4.875;
@@ -184,12 +225,21 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
             }
             El::Tool(i) => {
                 let (id, label, _) = TOOLS[i];
+                let key = model::KEYS.iter().find(|k| k.0 == id).map_or("", |k| k.1);
                 // Observed: a click on the rectangle while it is pressed opens the shape menu ("Formas"); it keeps its label and glyph.
-                if button(app, ui, v, r, label, current.tool == id, false, &glyph(id), 16.25) {
-                    if id == "rectangle" && current.tool == "rectangle" { toggle = Some("shapes") } else { changes.push(("tool", json!(id))) }
+                if button(app, ui, v, r, &format!("{label} — {key}"), v.layer.state.tool == id, false, &glyph(if id == "smart" { "smart" } else { id }), 16.25) {
+                    if id == "rectangle" && v.layer.state.tool == "rectangle" { toggle = Some("shapes") } else { changes.push(("tool", json!(id))) }
                 }
+                // Own (BUGS #429): the key in the button's corner, as Excalidraw writes it.
+                draw::text(ui, r.right() - 1.0, r.bottom() - 9.0, 9.0, key, sans(7.5, 500.0), t.fg_muted.gamma_multiply(0.8), Align2::RIGHT_TOP, None);
                 if id == "rectangle" {
                     anchors.push(("shapes", r));
+                }
+            }
+            El::Lock => {
+                let lock = v.layer.state.lock;
+                if button(app, ui, v, r, if lock { "Ferramenta travada — Q" } else { "Travar a ferramenta — Q" }, lock, false, &glyph(if lock { "lock" } else { "unlock" }), 16.25) {
+                    changes.push(("lock", json!(!lock)));
                 }
             }
             El::Color => {
@@ -256,11 +306,15 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
             }
         }
     }
+    }
+    if v.mode {
+        // Own (BUGS #429): what the tool does, under the bar.
+        draw::text(ui, top_centre.x, top + 2.0, 14.0, model::hint(v.layer.state.tool), sans(11.0, 400.0), t.fg_muted, Align2::CENTER_TOP, None);
+    }
     if let Some(name) = toggle {
         v.layer.open = if v.layer.open == Some(name) { None } else { Some(name) };
         v.layer.picking = false;
     }
-    let mut covered = vec![pill];
     if let Some((name, anchor)) = v.layer.open.and_then(|o| anchors.iter().find(|a| a.0 == o).copied()) {
         let (chosen, closed) = popover(app, ui, v, name, anchor, &current, value_of(Num::Radius), &mut covered);
         changes.extend(chosen);
@@ -279,7 +333,8 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
 /// A choice: stored on the selected drawing (or, for the size of a text, on the shape whose text it is), or kept in the
 /// draw state for the next strokes.
 fn set(app: &mut App, v: &mut View, item: Option<&Item>, text: Option<&Item>, key: &'static str, value: Value) {
-    let target = if key == "textFontSize" { text } else { item };
+    // Own (BUGS #429): the tool and the lock are the pencil's, never the selected drawing's.
+    let target = if key == "tool" || key == "lock" { None } else if key == "textFontSize" { text } else { item };
     if let Some(i) = target {
         let _ = app.store.change("drawing.patch", &v.scene.id, vec![json!(i.id), json!({ key: value })]);
         return;
@@ -287,8 +342,15 @@ fn set(app: &mut App, v: &mut View, item: Option<&Item>, text: Option<&Item>, ke
     let s = &mut v.layer.state;
     let pick = |list: &[&'static str]| list.iter().copied().find(|x| value == **x);
     match key {
-        "tool" => s.tool = pick(&TOOLS.map(|t| t.0)).unwrap_or(s.tool),
+        "tool" => {
+            s.tool = pick(&TOOLS.map(|t| t.0)).unwrap_or(s.tool);
+            // Own (BUGS #428): another tool puts the rectangle's shape menu away.
+            if v.layer.open == Some("shapes") {
+                v.layer.open = None;
+            }
+        }
         "shape" => s.shape = pick(&SHAPES.map(|t| t.0)).unwrap_or(s.shape),
+        "lock" => s.lock = value == true,
         "color" => s.color = value.as_str().unwrap_or("#000000").to_owned(),
         "lineWidth" => s.line_width = value.as_f64().unwrap_or(s.line_width).min(1000.0),
         "strokePattern" => s.stroke_pattern = pick(&PATTERNS.map(|t| t.0)).unwrap_or(s.stroke_pattern),

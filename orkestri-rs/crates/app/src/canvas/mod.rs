@@ -405,7 +405,10 @@ impl Canvas {
     }
     // drawing: what the drawing layer is told of the canvas.
     fn drawing_view<'a>(&'a mut self, scene: &'a Scene) -> crate::drawing::View<'a> {
-        crate::drawing::View { layer: &mut self.drawing, scene, origin: self.origin, zoom: self.zoom, armed: self.tool == Some("draw"), selected: &mut self.selected, overlays: &self.overlays }
+        // Own (BUGS #429): the pencil's select and hand tools leave the layer unarmed (a press selects, or pans).
+        let mode = self.tool == Some("draw");
+        let armed = mode && !matches!(self.drawing.state.tool, "select" | "hand");
+        crate::drawing::View { layer: &mut self.drawing, scene, origin: self.origin, zoom: self.zoom, armed, mode, selected: &mut self.selected, overlays: &self.overlays }
     }
 
     /// Zooms keeping the canvas point under `at` (the middle of the view by default) where it is.
@@ -849,7 +852,9 @@ impl Canvas {
         }
         // Own (owner request 2026-11-25, BUGS #283): Space held and a left drag moves the view, over cards too, while
         // nothing has the keyboard (a terminal or a field takes the Space as typing).
-        if button == PointerButton::Primary && !over && ctx.input(|i| i.key_down(Key::Space)) && ctx.memory(|m| m.focused().is_none()) {
+        // Own (BUGS #429): and so does the pencil's hand.
+        let hand = self.tool == Some("draw") && self.drawing.state.tool == "hand";
+        if button == PointerButton::Primary && !over && (hand || ctx.input(|i| i.key_down(Key::Space)) && ctx.memory(|m| m.focused().is_none())) {
             self.gesture = Some(Gesture::Pan { start: p, last: p, moved: false, end: PanEnd::Space });
             return;
         }

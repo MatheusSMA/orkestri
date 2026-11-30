@@ -14,12 +14,37 @@ pub type P = [f64; 2];
 
 /// The tools of the pill, in its order: (id, label, stored tool). Smart drawing (Desenho Inteligente) stores the shape
 /// its stroke clearly is (recognise.rs) and a pen stroke otherwise; the rectangle stores the shape chosen in its menu.
-pub const TOOLS: [(&str, &str, &str); 7] = [("pen", "Caneta", "pen"), ("brush", "Pincel", "brush"), ("smart", "Desenho Inteligente", "pen"), ("arrow", "Seta", "arrow"),
-    ("highlighter", "Marca-texto", "highlighter"), ("line", "Linha", "line"), ("rectangle", "Retângulo", "rectangle")];
+/// Own (owner request 2026-11-30, BUGS #428: "uma mescla dos dois como se fosse o excalidraw ali"): Excalidraw's losango,
+/// elipse, texto and borracha after the page's seven.
+/// Own (owner 2026-11-30, BUGS #429: "a ideia é ser o excalidraw, só que aqui dentro"): in Excalidraw's order, select and the
+/// hand first (they draw nothing), then the page's brush, smart drawing and highlighter after a rule.
+pub const TOOLS: [(&str, &str, &str); 13] = [("select", "Selecionar", "select"), ("hand", "Mão (mover a vista)", "hand"), ("rectangle", "Retângulo", "rectangle"),
+    ("diamond", "Losango", "diamond"), ("ellipse", "Elipse", "ellipse"), ("arrow", "Seta", "arrow"), ("line", "Linha", "line"), ("pen", "Desenhar", "pen"),
+    ("text", "Texto", "text"), ("eraser", "Borracha", "eraser"), ("brush", "Pincel", "brush"), ("smart", "Desenho Inteligente", "pen"), ("highlighter", "Marca-texto", "highlighter")];
+/// Own (BUGS #429): the tools that draw nothing.
+pub fn draws(tool: &str) -> bool {
+    !matches!(tool, "select" | "hand" | "eraser")
+}
+/// Own (BUGS #429): Excalidraw's keys of the tools (Q: the lock).
+pub const KEYS: [(&str, &str); 13] = [("select", "V"), ("hand", "H"), ("rectangle", "R"), ("diamond", "D"), ("ellipse", "O"), ("arrow", "A"), ("line", "L"),
+    ("pen", "P"), ("text", "T"), ("eraser", "E"), ("brush", "B"), ("smart", "S"), ("highlighter", "M")];
+/// Own (BUGS #429): the line under the tool bar, as Excalidraw tells what the tool does.
+pub fn hint(tool: &str) -> &'static str {
+    match tool {
+        "select" => "Clique para selecionar, arraste para mover · Q trava a ferramenta",
+        "hand" => "Arraste para mover a vista",
+        "arrow" => "Clique e arraste; as pontas se prendem a cards e formas",
+        "pen" | "brush" | "highlighter" => "Clique e arraste para desenhar à mão",
+        "smart" => "Desenhe à mão: vira forma quando parece uma",
+        "text" => "Clique onde quer escrever",
+        "eraser" => "Arraste por cima do que quer apagar",
+        _ => "Clique e arraste para desenhar · Q trava a ferramenta",
+    }
+}
 
 /// Tools that keep only where the press started and where it ended.
 pub fn two_point(tool: &str) -> bool {
-    matches!(tool, "arrow" | "line") || is_shape(tool)
+    matches!(tool, "arrow" | "line" | "text") || is_shape(tool)
 }
 /// Tools whose two points are moved by end handles instead of a box (observed for the line).
 pub fn endpoint_tool(tool: &str) -> bool {
@@ -56,12 +81,14 @@ pub struct DrawState {
     pub stroke_pattern: &'static str,
     pub fill_style: &'static str,
     pub corner_radius: f64,
+    /// Own (BUGS #429): Excalidraw's lock: off, a shape drawn gives the select tool back.
+    pub lock: bool,
 }
 
 /// The pill as it opens: rectangle pressed, red, 3 pt, solid, no fill, corners of 6.
 impl Default for DrawState {
     fn default() -> Self {
-        DrawState { tool: "rectangle", shape: "rectangle", color: "#FF3B30".into(), line_width: 3.0, stroke_pattern: "solid", fill_style: "noFill", corner_radius: 6.0 }
+        DrawState { tool: "rectangle", shape: "rectangle", color: "#FF3B30".into(), line_width: 3.0, stroke_pattern: "solid", fill_style: "noFill", corner_radius: 6.0, lock: false }
     }
 }
 
@@ -248,7 +275,7 @@ pub fn patched(item: &Value, patch: &Value) -> Value {
 /// The stored item for one press-drag-release of the armed tool, without id and zIndex. `samples` are the pointer
 /// positions in canvas units, first to last; every sample is kept. None when the pointer did not move.
 pub fn item_from_stroke(state: &DrawState, samples: &[P]) -> Option<Value> {
-    let tool = TOOLS.iter().find(|t| t.0 == state.tool)?;
+    let tool = TOOLS.iter().find(|t| t.0 == state.tool && draws(t.0))?;
     if samples.is_empty() {
         return None;
     }
@@ -274,6 +301,13 @@ pub fn item_from_stroke(state: &DrawState, samples: &[P]) -> Option<Value> {
     let mut item = json!({ "tool": stores, "color": state.color, "lineWidth": num(state.line_width), "opacity": 1, "origin": pair(origin), "size": pair(size),
         "originalSize": pair(size), "points": raw.iter().map(|p| pair([p[0] - origin[0], p[1] - origin[1]])).collect::<Vec<_>>(),
         "rotation": num(seen.as_ref().map_or(0.0, |s| s.rotation)), "strokePattern": state.stroke_pattern, "textFontSize": 20, "isLocked": false });
+    // BUGS #428: what Excalidraw draws by hand is drawn by hand (`roughness`, as its elements); the pen's strokes stay.
+    if matches!(stores, "rectangle" | "ellipse" | "diamond" | "line" | "arrow") {
+        item["roughness"] = json!(1);
+    }
+    if stores == "text" {
+        item["textContent"] = json!("");
+    }
     if is_shape(stores) {
         item["fillStyle"] = json!(state.fill_style);
         if state.corner_radius != RADIUS_DEFAULT {
@@ -389,7 +423,27 @@ pub fn shapes_of(item: &Item) -> Vec<Spec> {
     let w = item.line_width;
     let stroke = Spec { stroke: Some(item.color.clone()), stroke_opacity: Some(item.opacity), stroke_width: Some(w), dash: dash_of(item), ..Default::default() };
     let (first, last) = (pts[0], pts[pts.len() - 1]);
+    let rough = item.raw["roughness"].as_f64().is_some_and(|r| r > 0.0);
     match item.tool.as_str() {
+        // BUGS #428: a text box draws no line of its own (its text is the layer's label).
+        "text" => {
+            let b = box_of(item);
+            let mut d = Path::polyline(&[[b.x, b.y], [b.x + b.width, b.y], [b.x + b.width, b.y + b.height], [b.x, b.y + b.height]]);
+            d.z();
+            vec![Spec { path: d, ..Default::default() }]
+        }
+        "line" | "arrow" if rough => {
+            let mut d = rough_path(item, "line");
+            if item.tool == "arrow" {
+                let (a, b, w) = (first, last, item.line_width);
+                let (angle, arm) = ((b[1] - a[1]).atan2(b[0] - a[0]), 5.0 * w);
+                let side = |s: f64| [b[0] - arm * (angle + s * PI / 6.0).cos(), b[1] - arm * (angle + s * PI / 6.0).sin()];
+                d.m(side(-1.0));
+                d.l(b);
+                d.l(side(1.0));
+            }
+            vec![Spec { path: d, cap_round: true, join_round: true, ..stroke }]
+        }
         "pen" => vec![Spec { path: Path::polyline(&pts), cap_round: true, join_round: true, ..stroke }],
         // Observed: the same path, 0.3 opacity and four times the width.
         "highlighter" => vec![Spec { path: Path::polyline(&pts), stroke_opacity: Some(0.3 * item.opacity), stroke_width: Some(w * 4.0), cap_round: true, join_round: true, ..stroke }],
@@ -422,6 +476,11 @@ pub fn shapes_of(item: &Item) -> Vec<Spec> {
                 out.push(Spec { path: hatch_of(&b, fill == "crossHatch"), clip: Some(outline.d.clone()), stroke: Some(item.color.clone()), stroke_opacity: Some(0.25 * item.opacity),
                     stroke_width: Some(w / 2.0), cap_round: true, ..Default::default() });
             }
+            let outline = match tool {
+                "rectangle" | "diamond" if rough => rough_round(item, tool),
+                "ellipse" if rough => rough_path(item, tool),
+                _ => outline,
+            };
             out.push(Spec { path: outline, cap_round: true, join_round: true, ..stroke.clone() });
             if let Some(inner) = inner {
                 out.push(Spec { path: inner, cap_round: true, join_round: true, ..stroke });
@@ -429,6 +488,81 @@ pub fn shapes_of(item: &Item) -> Vec<Spec> {
             out
         }
     }
+}
+
+/// Own (BUGS #428): item `item` drawn by hand as Excalidraw draws element `kind` (rectangle, ellipse, diamond, line): two
+/// wobbly passes, the same every frame (seeded by its id; cards/sketch.rs `strokes`).
+fn rough_path(item: &Item, kind: &str) -> Path {
+    let e = if kind == "line" {
+        let pts = absolute(item);
+        let (a, b) = (pts[0], pts[pts.len() - 1]);
+        json!({ "type": "line", "x": 0, "y": 0, "points": [a, b], "id": item.id, "roughness": item.raw["roughness"] })
+    } else {
+        let b = box_of(item);
+        json!({ "type": kind, "x": b.x, "y": b.y, "width": b.width, "height": b.height, "id": item.id, "roughness": item.raw["roughness"] })
+    };
+    let mut d = Path::default();
+    for line in crate::cards::sketch::strokes(&e) {
+        for (i, p) in line.iter().enumerate() {
+            let q = [p.0 as f64, p.1 as f64];
+            if i == 0 { d.m(q) } else { d.l(q) }
+        }
+    }
+    d
+}
+
+/// Own (BUGS #429): Excalidraw's round corners drawn by hand, for a rectangle or a diamond: its outline with corners of a
+/// quarter of its shorter side (32 at most), then two passes, each moved by a slow wobble along it and closing a little
+/// past where it began. The same every frame (seeded by its id).
+fn rough_round(item: &Item, kind: &str) -> Path {
+    let b = box_of(item);
+    let (x0, y0, x1, y1) = (b.x, b.y, b.x + b.width, b.y + b.height);
+    let (cx, cy) = ((x0 + x1) / 2.0, (y0 + y1) / 2.0);
+    let corners: Vec<P> = if kind == "diamond" { vec![[cx, y0], [x1, cy], [cx, y1], [x0, cy]] } else { vec![[x0, y0], [x1, y0], [x1, y1], [x0, y1]] };
+    let r = (b.width.min(b.height) * 0.25).min(32.0);
+    let n = corners.len();
+    let mut ring: Vec<P> = vec![];
+    for i in 0..n {
+        let (prev, c, next) = (corners[(i + n - 1) % n], corners[i], corners[(i + 1) % n]);
+        let toward = |a: P| {
+            let (dx, dy) = (a[0] - c[0], a[1] - c[1]);
+            let k = (r / (dx * dx + dy * dy).sqrt().max(1e-9)).min(0.5);
+            [c[0] + dx * k, c[1] + dy * k]
+        };
+        let (a, z) = (toward(prev), toward(next));
+        for s in 0..=8 {
+            let (t, u) = (s as f64 / 8.0, 1.0 - s as f64 / 8.0);
+            ring.push([u * u * a[0] + 2.0 * u * t * c[0] + t * t * z[0], u * u * a[1] + 2.0 * u * t * c[1] + t * t * z[1]]);
+        }
+    }
+    // Long straight sides get points of their own, so the wobble bends them.
+    let mut pts: Vec<P> = vec![];
+    for i in 0..ring.len() {
+        let (a, z) = (ring[i], ring[(i + 1) % ring.len()]);
+        let steps = ((((z[0] - a[0]).powi(2) + (z[1] - a[1]).powi(2)).sqrt() / 16.0).ceil() as usize).max(1);
+        pts.extend((0..steps).map(|s| [a[0] + (z[0] - a[0]) * s as f64 / steps as f64, a[1] + (z[1] - a[1]) * s as f64 / steps as f64]));
+    }
+    let seed = item.id.bytes().fold(0xcbf2_9ce4_8422_2325u64, |h, c| (h ^ c as u64).wrapping_mul(0x100_0000_01b3));
+    let phase = |k: u64| ((seed.rotate_left(k as u32 * 7) % 10_000) as f64 / 10_000.0) * std::f64::consts::TAU;
+    let rough = item.raw["roughness"].as_f64().unwrap_or(1.0).clamp(0.0, 3.0);
+    let amp = (0.6 + (b.width + b.height) * 0.002).min(1.8) * rough;
+    let count = pts.len();
+    let mut d = Path::default();
+    for pass in 0..2u64 {
+        let (p1, p2, start) = (phase(pass * 3 + 1), phase(pass * 3 + 2), (phase(pass * 3 + 3) / std::f64::consts::TAU * count as f64) as usize);
+        let extra = count / 20 + 1;
+        for j in 0..=count + extra {
+            let i = (start + j) % count;
+            let t = i as f64 / count as f64 * std::f64::consts::TAU;
+            let (prev, next) = (pts[(i + count - 1) % count], pts[(i + 1) % count]);
+            let (tx, ty) = (next[0] - prev[0], next[1] - prev[1]);
+            let len = (tx * tx + ty * ty).sqrt().max(1e-9);
+            let off = amp * (0.6 * (t * 2.0 + p1).sin() + 0.4 * (t * 5.0 + p2).sin());
+            let q = [pts[i][0] - ty / len * off, pts[i][1] + tx / len * off];
+            if j == 0 { d.m(q) } else { d.l(q) }
+        }
+    }
+    d
 }
 
 /// The box of an item in canvas units, around its points (not its line width), before rotation.
@@ -584,7 +718,7 @@ mod tests {
     fn the_pill_opens_on_the_rectangle_red_3_pt_and_the_tools_are_the_seven_observed() {
         let d = DrawState::default();
         assert_eq!((d.tool, d.shape, d.color.as_str(), d.line_width, d.stroke_pattern, d.fill_style, d.corner_radius), ("rectangle", "rectangle", "#FF3B30", 3.0, "solid", "noFill", 6.0));
-        assert_eq!(TOOLS.map(|t| t.1), ["Caneta", "Pincel", "Desenho Inteligente", "Seta", "Marca-texto", "Linha", "Retângulo"]);
+        assert_eq!(TOOLS.map(|t| t.1), ["Selecionar", "Mão (mover a vista)", "Retângulo", "Losango", "Elipse", "Seta", "Linha", "Desenhar", "Texto", "Borracha", "Pincel", "Desenho Inteligente", "Marca-texto"]);
         assert_eq!(TOOLS.iter().find(|t| t.0 == "smart").unwrap().2, "pen");
         assert_eq!(COLORS.len(), 12);
     }
@@ -713,13 +847,35 @@ mod tests {
         assert!(item_from_stroke(&DrawState { tool: "pen", fill_style: "tint", ..Default::default() }, &at(&[[0.0, 0.0], [10.0, 10.0]])).unwrap().get("fillStyle").is_none());
     }
 
+    // BUGS #428 (owner, 2026-11-30): Excalidraw's tools in the pencil. Its shapes and lines are drawn by hand (two
+    // wobbly passes, the same each time), the pen's strokes and older drawings as they were; a text box draws no line
+    // and is hit inside; the eraser stores nothing.
+    #[test]
+    fn excalidraws_tools_draw_by_hand_and_the_eraser_stores_nothing() {
+        let at = |pts: &[P]| pts.to_vec();
+        let drawn = |tool: &'static str| item_from_stroke(&DrawState { tool, ..Default::default() }, &at(&[[0.0, 0.0], [120.0, 80.0]])).unwrap();
+        for tool in ["diamond", "ellipse", "rectangle", "line", "arrow"] {
+            let item = Item::of(&json!({ "id": "a", "zIndex": 1 }).as_object().unwrap().clone().into_iter().chain(drawn(tool).as_object().unwrap().clone()).collect::<Map<String, Value>>().into());
+            assert_eq!((item.tool.as_str(), &item.raw["roughness"]), (tool, &json!(1)));
+            let outline = shapes_of(&item).into_iter().rev().find(|s| s.stroke.is_some()).unwrap();
+            assert!(outline.path.subs.len() >= 2, "{tool}: two passes");
+            assert_eq!(outline.path.d, shapes_of(&item).into_iter().rev().find(|s| s.stroke.is_some()).unwrap().path.d, "{tool}: the same every frame");
+        }
+        let smooth = Item::of(&json!({ "id": "b", "tool": "rectangle", "origin": [0, 0], "size": [120, 80], "points": [[0, 0], [120, 80]] }));
+        assert_eq!(shapes_of(&smooth).last().unwrap().path.subs.len(), 1, "a drawing without roughness stays smooth");
+        let text = Item::of(&drawn("text"));
+        assert_eq!((text.tool.as_str(), text.text_content.as_deref()), ("text", Some("")));
+        assert!(shapes_of(&text).iter().all(|s| s.stroke.is_none() && s.fill.is_none()), "a text box draws no line");
+        assert!(item_from_stroke(&DrawState { tool: "eraser", ..Default::default() }, &at(&[[0.0, 0.0], [50.0, 50.0]])).is_none());
+    }
+
     #[test]
     fn smart_drawing_stores_the_shape_a_stroke_clearly_is_and_the_free_stroke_otherwise() {
         let s = DrawState { tool: "smart", color: "#007AFF".into(), line_width: 5.0, ..Default::default() };
         let by = |name: &str| super::super::recognise::tests::fixture(name);
         let b = item_from_stroke(&s, &by("rough-rectangle")).unwrap();
         assert_eq!(b.to_string(), json!({ "tool": "rectangle", "color": "#007AFF", "lineWidth": 5, "opacity": 1, "origin": [330, 139], "size": [190, 132], "originalSize": [190, 132],
-            "points": [[0, 0], [190, 132]], "rotation": 0, "strokePattern": "solid", "textFontSize": 20, "isLocked": false, "fillStyle": "noFill" }).to_string());
+            "points": [[0, 0], [190, 132]], "rotation": 0, "strokePattern": "solid", "textFontSize": 20, "isLocked": false, "roughness": 1, "fillStyle": "noFill" }).to_string());
         let arrow = item_from_stroke(&s, &by("arrow")).unwrap();
         assert_eq!((&arrow["tool"], &arrow["origin"], &arrow["points"]), (&json!("arrow"), &json!([620, 341]), &json!([[0, 78], [199, 0]])), "from where it began to its tip");
         assert_eq!(item_from_stroke(&s, &by("triangle")).unwrap()["tool"], "triangle");

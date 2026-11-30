@@ -2,7 +2,7 @@
 // ui/src/terminal-pool.js sets them up: the grid of the terminal's own screen (ork-pty keeps it, an alacritty Term)
 // drawn in cells, the cursor, a selection, the scrollback under the wheel, and the keys typed sent as xterm sends them.
 use eframe::egui::{
-    self, Color32, CursorIcon, Event, FontFamily, FontId, Id, Key, Modifiers, MouseWheelUnit, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
+    self, Color32, CursorIcon, Event, FontFamily, FontId, Id, Key, Modifiers, MouseWheelUnit, PointerButton, Pos2, Rect, Sense, Shape, Stroke, StrokeKind, Vec2,
     text::{LayoutJob, TextFormat},
 };
 use ork_pty::Manager;
@@ -66,6 +66,8 @@ pub struct View {
     /// Own (BUGS #180): Ctrl+V was down last frame; where copied files are read (the system's clipboard; a test's own).
     paste_down: bool,
     pub files: Option<fn() -> Vec<String>>,
+    /// Own (BUGS #426): the cell the pointer's motion was last reported at (a program that asked for every motion).
+    mouse_cell: Option<(usize, usize)>,
 }
 
 /// The id that holds a terminal's keyboard focus (pool.focus gives it).
@@ -433,8 +435,34 @@ impl View {
             };
             let cell_at = |p: Point| Point::new(p.line, Column(p.column.0.min(cols - 1)));
 
+            // Own (owner report 2026-11-30, BUGS #426): a program that asked for the mouse (htop, lazygit, a menu) gets a
+            // click of the left or middle button as xterm reports it, where it was, each click of a double one too; a drag
+            // stays the selection below (owner's choice: the agents' text is copied by dragging) and Shift keeps the click
+            // the terminal's; asked for every motion (1003), it gets the pointer's moves, once per cell.
+            let (shift, alt, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt, i.modifiers.ctrl));
+            let mouse = mode.intersects(TermMode::MOUSE_MODE) && !shift;
+            let report_cell = |p: Pos2| (((p.x - screen.left()) / (cell.x * zoom)).floor().clamp(0.0, cols as f32 - 1.0) as usize + 1,
+                ((p.y - screen.top()) / (cell.y * zoom)).floor().clamp(0.0, rows as f32 - 1.0) as usize + 1);
+            let held = if alt { 8 } else { 0 } + if ctrl { 16 } else { 0 };
+            let clicks: Vec<u8> = [(PointerButton::Primary, 0), (PointerButton::Middle, 1)].into_iter().filter(|(b, _)| mouse && response.clicked_by(*b)).map(|(_, n)| n + held).collect();
+            if let Some(pos) = response.interact_pointer_pos().filter(|_| !clicks.is_empty()) {
+                let (col, row) = report_cell(pos);
+                for button in clicks {
+                    for release in [false, true] {
+                        send.push_str(&mouse_report(mode.contains(TermMode::SGR_MOUSE), button, release, col, row).unwrap_or_default());
+                    }
+                }
+            } else if mode.contains(TermMode::MOUSE_MOTION) && !shift && response.hovered() && !ui.input(|i| i.pointer.any_down())
+                && let Some(pos) = ui.input(|i| i.pointer.hover_pos())
+            {
+                let at = report_cell(pos);
+                if self.mouse_cell != Some(at) {
+                    self.mouse_cell = Some(at);
+                    send.push_str(&mouse_report(mode.contains(TermMode::SGR_MOUSE), 35 + held, false, at.0, at.1).unwrap_or_default());
+                }
+            }
             // The pointer: a press and drag selects, two presses a word, three a line; a press alone clears it.
-            if let Some(pos) = response.interact_pointer_pos() {
+            if let Some(pos) = response.interact_pointer_pos().filter(|_| !(mouse && response.clicked())) {
                 if response.triple_clicked() {
                     let p = cell_at(at(pos));
                     self.selection = Some((term.line_search_left(p), Point::new(term.line_search_right(p).line, Column(cols))));
@@ -477,7 +505,6 @@ impl View {
                     self.wheel += px / cell.y;
                     let whole = self.wheel.trunc();
                     self.wheel -= whole;
-                    let (shift, alt, ctrl) = ui.input(|i| (i.modifiers.shift, i.modifiers.alt, i.modifiers.ctrl));
                     if mode.intersects(TermMode::MOUSE_MODE) && !shift {
                         // Own (owner report 2026-11-23, BUGS #149): a program that asked for the mouse (Codex owns its transcript and
                         // scrolls it itself, vim, htop) gets the wheel as the report xterm sends, where the pointer is; with Shift
@@ -485,7 +512,7 @@ impl View {
                         let pointer = ui.input(|i| i.pointer.hover_pos()).unwrap_or(screen.min);
                         let col = ((pointer.x - screen.left()) / (cell.x * zoom)).floor().clamp(0.0, cols as f32 - 1.0) as usize + 1;
                         let row = ((pointer.y - screen.top()) / (cell.y * zoom)).floor().clamp(0.0, rows as f32 - 1.0) as usize + 1;
-                        if let Some(report) = wheel_report(mode.contains(TermMode::SGR_MOUSE), whole > 0.0, col, row, alt, ctrl) {
+                        if let Some(report) = mouse_report(mode.contains(TermMode::SGR_MOUSE), if whole > 0.0 { 64 } else { 65 } + held, false, col, row) {
                             send.push_str(&report.repeat(whole.abs() as usize));
                         }
                     } else if mode.contains(TermMode::ALT_SCREEN) && !mode.intersects(TermMode::MOUSE_MODE) {
@@ -794,16 +821,17 @@ impl View {
     }
 }
 
-/// Own (BUGS #149): one notch of the wheel as xterm reports it to a program that asked for the mouse: button 64 (up) or 65
-/// (down), 8 more with Alt, 16 with Ctrl, at column `col` and row `row` (1 on). SGR (`\x1b[?1006h`, what Codex and every
-/// modern program asks for) writes them as numbers; the old way writes each as one byte after 32, so only what stays
-/// ASCII (95 at most) is sent in it.
-fn wheel_report(sgr: bool, up: bool, col: usize, row: usize, alt: bool, ctrl: bool) -> Option<String> {
-    let button = if up { 64 } else { 65 } + if alt { 8 } else { 0 } + if ctrl { 16 } else { 0 };
+/// Own (BUGS #149, #426): a mouse event as xterm reports it to a program that asked for the mouse: `button` 0 (left), 1
+/// (middle), 35 (a move with none held), 64 and 65 (a notch of the wheel up and down), 8 more with Alt, 16 with Ctrl, at
+/// column `col` and row `row` (1 on), pressed or `release`d. SGR (`\x1b[?1006h`, what Codex and every modern program asks
+/// for) writes them as numbers, a release ending in `m`; the old way writes each as one byte after 32, a release as button
+/// 3, so only what stays ASCII (95 at most) is sent in it.
+fn mouse_report(sgr: bool, button: u8, release: bool, col: usize, row: usize) -> Option<String> {
     if sgr {
-        return Some(format!("\x1b[<{button};{col};{row}M"));
+        return Some(format!("\x1b[<{button};{col};{row}{}", if release { 'm' } else { 'M' }));
     }
-    (col <= 95 && row <= 95).then(|| format!("\x1b[M{}{}{}", (32 + button) as u8 as char, (32 + col) as u8 as char, (32 + row) as u8 as char))
+    let button = if release { (button & !3) | 3 } else { button };
+    (col <= 95 && row <= 95).then(|| format!("\x1b[M{}{}{}", (32 + button) as char, (32 + col as u8) as char, (32 + row as u8) as char))
 }
 
 #[cfg(test)]
@@ -857,14 +885,62 @@ mod tests {
         assert_eq!(menu_on_screen(&input), None);
     }
 
+    // BUGS #426 (owner, 2026-11-30): "TUIs q tem selecao via mouse no orkestri nao funcionam, se eu clico n funciona".
+    // A program that asked for the mouse gets a click (left or middle) as xterm reports it, where it was; a drag stays the
+    // Orkestri selection (owner's choice: the agents' text is copied by dragging); Shift keeps the click the terminal's; a
+    // program that asked for every motion gets the pointer's moves; a shell that asked for nothing gets nothing.
+    #[test]
+    fn a_program_that_asked_for_the_mouse_gets_its_clicks() {
+        use egui::{PointerButton, RawInput};
+        // `modes`: what the program prints to ask; each frame: (column, row, the button pressed or released there, Shift).
+        let run = |modes: &str, frames: &[Vec<(f32, f32, Option<(PointerButton, bool)>, bool)>]| -> String {
+            let (manager, typed, sink) = stub();
+            let look = Look { font_size: 13.0, background: Color32::BLACK, foreground: Color32::WHITE, ..Look::default() };
+            let (ctx, mut view, rect) = (egui::Context::default(), View::default(), Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(400.0, 120.0)));
+            let mut cell = Vec2::ZERO;
+            let all = std::iter::once(vec![]).chain(frames.iter().cloned()).chain(std::iter::once(vec![]));
+            for (i, frame) in all.enumerate() {
+                let events: Vec<Event> = frame.iter().flat_map(|(c, r, button, shift)| {
+                    let at = rect.min + Vec2::new((c + 0.5) * cell.x, (r + 0.5) * cell.y);
+                    let modifiers = if *shift { Modifiers::SHIFT } else { Modifiers::NONE };
+                    [Some(Event::PointerMoved(at)), button.map(|(button, pressed)| Event::PointerButton { pos: at, button, pressed, modifiers })].into_iter().flatten()
+                }).collect();
+                let shift = if frame.iter().any(|f| f.3) { Modifiers::SHIFT } else { Modifiers::NONE };
+                let events = std::iter::once(Event::ModifiersChanged(shift)).chain(events).collect();
+                let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))), time: Some(i as f64 * 0.05), events, ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| { cell = cell_size(ui, 13.0); view.show(ui, rect, 1.0, "t", &manager, &look); });
+                out.textures_delta.clear();
+                if i == 0 {
+                    sink.data(modes);
+                    typed.lock().unwrap().clear();
+                }
+            }
+            let typed = typed.lock().unwrap().clone();
+            typed
+        };
+        let click = |c, r, b: PointerButton, shift| vec![vec![(c, r, None, shift)], vec![(c, r, Some((b, true)), shift)], vec![(c, r, Some((b, false)), shift)]];
+        let left = |shift| click(3.0, 1.0, PointerButton::Primary, shift);
+        let sgr = "\x1b[?1000h\x1b[?1006h";
+        assert_eq!(run(sgr, &left(false)), "\x1b[<0;4;2M\x1b[<0;4;2m", "a click, at column 4, row 2");
+        assert_eq!(run("\x1b[?1000h", &left(false)), "\x1b[M $\"\x1b[M#$\"", "the old encoding: one byte each, the release as button 3");
+        assert_eq!(run(sgr, &click(3.0, 1.0, PointerButton::Middle, false)), "\x1b[<1;4;2M\x1b[<1;4;2m", "the middle button");
+        assert_eq!(run(sgr, &left(true)), "", "with Shift the click stays the terminal's");
+        assert_eq!(run("", &left(false)), "", "a shell that asked for nothing gets nothing");
+        let drag = vec![vec![(0.0, 0.0, None, false)], vec![(0.0, 0.0, Some((PointerButton::Primary, true)), false)], vec![(5.0, 0.0, None, false)], vec![(5.0, 0.0, Some((PointerButton::Primary, false)), false)]];
+        assert_eq!(run(sgr, &drag), "", "a drag is the Orkestri selection");
+        let moves = vec![vec![(1.0, 0.0, None, false)], vec![(2.0, 0.0, None, false)], vec![(2.0, 0.0, None, false)]];
+        assert_eq!(run("\x1b[?1003h\x1b[?1006h", &moves), "\x1b[<35;2;1M\x1b[<35;3;1M", "every motion, once per cell");
+        assert_eq!(run(sgr, &moves), "", "a program that asked for clicks only gets no motion");
+    }
+
     // BUGS #149: Codex asks for the mouse and scrolls its own transcript; the wheel reached it as nothing.
     #[test]
     fn the_wheel_is_reported_to_a_program_that_asked_for_the_mouse() {
-        assert_eq!(wheel_report(true, true, 12, 3, false, false).unwrap(), "\x1b[<64;12;3M");
-        assert_eq!(wheel_report(true, false, 1, 1, false, false).unwrap(), "\x1b[<65;1;1M");
-        assert_eq!(wheel_report(true, true, 5, 5, true, true).unwrap(), "\x1b[<88;5;5M", "Alt 8 and Ctrl 16 on the button");
-        assert_eq!(wheel_report(false, true, 12, 3, false, false).unwrap(), "\x1b[M`,#", "the old way: 32 + 64, 32 + 12, 32 + 3");
-        assert!(wheel_report(false, true, 200, 3, false, false).is_none() && wheel_report(true, true, 200, 3, false, false).is_some());
+        assert_eq!(mouse_report(true, 64, false, 12, 3).unwrap(), "\x1b[<64;12;3M");
+        assert_eq!(mouse_report(true, 65, false, 1, 1).unwrap(), "\x1b[<65;1;1M");
+        assert_eq!(mouse_report(true, 64 + 8 + 16, false, 5, 5).unwrap(), "\x1b[<88;5;5M", "Alt 8 and Ctrl 16 on the button");
+        assert_eq!(mouse_report(false, 64, false, 12, 3).unwrap(), "\x1b[M`,#", "the old way: 32 + 64, 32 + 12, 32 + 3");
+        assert!(mouse_report(false, 64, false, 200, 3).is_none() && mouse_report(true, 64, false, 200, 3).is_some());
     }
 
     #[test]

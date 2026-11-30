@@ -8,17 +8,19 @@ const LINES: [&str; 2] = ["line", "arrow"];
 const MAX_POINTS: usize = 5000;
 const MAX_COORD: f64 = 1e7;
 const REQUIRED: [&str; 12] = ["tool", "color", "lineWidth", "opacity", "origin", "size", "originalSize", "points", "rotation", "strokePattern", "textFontSize", "isLocked"];
-const CREATABLE: [&str; 17] = ["tool", "color", "lineWidth", "opacity", "origin", "size", "originalSize", "points", "rotation", "strokePattern", "textFontSize", "isLocked",
+// Own (BUGS #428): `roughness`, Excalidraw's hand-drawn look of a shape or a line (0 smooth, up to 3).
+const CREATABLE: [&str; 18] = ["roughness", "tool", "color", "lineWidth", "opacity", "origin", "size", "originalSize", "points", "rotation", "strokePattern", "textFontSize", "isLocked",
     "fillStyle", "cornerRadius", "sourceConnection", "targetConnection", "textContent"];
 // What a change may touch. The tool and the original size are fixed when it is made (a line may become an arrow).
-const PATCHABLE: [&str; 17] = ["tool", "sourceConnection", "targetConnection", "color", "lineWidth", "opacity", "origin", "size", "points", "rotation", "strokePattern", "isLocked",
+const PATCHABLE: [&str; 18] = ["roughness", "tool", "sourceConnection", "targetConnection", "color", "lineWidth", "opacity", "origin", "size", "points", "rotation", "strokePattern", "isLocked",
     "fillStyle", "cornerRadius", "zIndex", "textContent", "textFontSize"];
 
 fn tool(v: &Value) -> bool {
-    v.as_str().is_some_and(|s| ["pen", "brush", "arrow", "highlighter", "line"].contains(&s) || SHAPES.contains(&s))
+    // Own (BUGS #428): "text", a box of text with no line of its own.
+    v.as_str().is_some_and(|s| ["pen", "brush", "arrow", "highlighter", "line", "text"].contains(&s) || SHAPES.contains(&s))
 }
 fn two_point(t: &str) -> bool {
-    LINES.contains(&t) || SHAPES.contains(&t)
+    LINES.contains(&t) || SHAPES.contains(&t) || t == "text"
 }
 fn finite(v: &Value, min: f64, max: f64) -> bool {
     v.as_f64().is_some_and(|x| x >= min && x <= max)
@@ -53,6 +55,7 @@ fn field_ok(key: &str, v: &Value) -> bool {
         "isLocked" => v.is_boolean(),
         "fillStyle" => one_of(&["noFill", "hachure", "crossHatch", "tint", "solidOpaque"]),
         "cornerRadius" => finite(v, 0.0, 1000.0),
+        "roughness" => finite(v, 0.0, 3.0),
         "zIndex" => v.as_f64().is_some_and(|x| x.fract() == 0.0 && x.abs() <= 1e9),
         "sourceConnection" | "targetConnection" => connection(v),
         _ => false,
@@ -76,7 +79,7 @@ fn check_shape(item: &Value, at: &str) -> R<()> {
         return Err(store("invalid-drawing-field", format!("{at}.points")));
     }
     for key in ["fillStyle", "cornerRadius", "textContent"] {
-        if item.get(key).is_some() && !SHAPES.contains(&t) {
+        if item.get(key).is_some() && !SHAPES.contains(&t) && !(t == "text" && key == "textContent") {
             return Err(store("invalid-drawing-field", format!("{at}.{key}")));
         }
     }
@@ -273,6 +276,17 @@ mod tests {
         assert_eq!([drawings(&i, &w)[0]["tool"].clone(), drawings(&i, &w)[0]["fillStyle"].clone()], [json!("blockArrowUp"), json!("crossHatch")]);
         assert!(err(call(&mut i, "drawing.create", json!([w, with(rectangle(), json!({ "tool": "star", "points": [[0, 0], [1, 1], [2, 2]] }))]))).contains("invalid-drawing-field"));
         assert!(err(call(&mut i, "drawing.create", json!([w, with(rectangle(), json!({ "tool": "spiral" }))]))).contains("invalid-drawing-field"));
+    }
+
+    // BUGS #428: Excalidraw's hand-drawn look and its text box.
+    #[test]
+    fn a_rough_shape_and_a_text_box_are_stored() {
+        let (_t, mut i, w) = world(json!([]));
+        ok(&mut i, "drawing.create", json!([w, with(rectangle(), json!({ "tool": "diamond", "roughness": 1 }))]));
+        ok(&mut i, "drawing.create", json!([w, with(pen(), json!({ "tool": "text", "points": [[0, 0], [180, 40]], "size": [180, 40], "originalSize": [180, 40], "textContent": "Olá" }))]));
+        assert_eq!([drawings(&i, &w)[0]["roughness"].clone(), drawings(&i, &w)[1]["textContent"].clone()], [json!(1), json!("Olá")]);
+        assert!(err(call(&mut i, "drawing.create", json!([w, with(rectangle(), json!({ "roughness": 9 }))]))).contains("invalid-drawing-field"));
+        assert!(err(call(&mut i, "drawing.create", json!([w, with(rectangle(), json!({ "tool": "text", "fillStyle": "tint" }))]))).contains("invalid-drawing-field"));
     }
 
     #[test]

@@ -524,9 +524,14 @@ impl Host for Wiring {
         };
         // Own (a friend's report 2026-11-29): Claude Code in a WSL terminal keeps its sessions in the distro's home.
         if program == "claude" && <Self as Host>::preferences(self)["wslEnabled"] != false
-            && let Some((distro, user)) = site().and_then(|(w, t)| ork_pty::wsl::place(&w, &t)) {
-            return ork_pty::wsl::claude_session(&distro, user.as_deref(), terminal_id).map(|id| format!("claude --resume {id}"));
+            && let Some((distro, user)) = site().and_then(|(w, t)| ork_pty::wsl::place(&w, &t))
+            && let Some(id) = ork_pty::wsl::claude_session(&distro, user.as_deref(), terminal_id) {
+            return Some(format!("claude --resume {id}"));
         }
+        // Own (owner report 2026-11-30, BUGS #430: "wsl ainda n retomou a conversa, no ubuntu 24.04"): the distro's
+        // `claude` may be Windows' own (npm's `claude` on the Windows Path WSL appends): it keeps its sessions in the
+        // Windows home and runs as a child of the terminal's wsl.exe (checked: a Windows program started in the distro is
+        // under that wsl.exe), so it is found as a local terminal's is.
         let cwd = || {
             let (_, t) = site()?;
             t["workingDirectory"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).or_else(|| self.cwd_of(workspace_id, &t))
