@@ -1564,7 +1564,10 @@ opened. Disabled or uninstalled, its rows are gone.
   (below). A zip from a file is unsigned: always asked. The package is kept by its sha256
   (`<profile>\extensions\.downloads\<sha256>.zip`): installing it again does not fetch it.
 - **Update**: an index version newer than the installed one shows Atualizar; the old version's contributions are taken
-  out, its programs ended, the folder replaced, the new ones put in, then prepared as an install.
+  out, its programs ended, the folder replaced, the new ones put in, then prepared as an install. A signed update that
+  asks for no permission the installed version lacked goes in without asking (BUGS #419). "Atualizar todas (N)", over
+  both tabs while any update waits, installs each in turn (`extensions::update_all`, the `queue`).
+- **Uninstall** asks first ("Desinstalar <name>?"); the switch beside each extension disables it with no question.
 - **Disable / uninstall**: contributions out, its programs ended, its themes leave the theme center (`themes::refresh`);
   uninstall also clears `appTheme` when it named one of its themes, and removes the folder. Enabling it again prepares it
   as an install (at once when nothing is missing).

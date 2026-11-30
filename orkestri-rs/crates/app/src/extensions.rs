@@ -48,6 +48,10 @@ pub struct Extensions {
     /// that waits for the port.
     starting: Vec<(String, String, Option<(f64, f64)>, Receiver<Result<ork_ext::Running, String>>)>,
     asking: Option<(ork_ext::Staged, bool)>,
+    /// Own (owner request 2026-11-30, BUGS #419): the index entries "Atualizar todas" still has to install, one at a
+    /// time, and the extension whose Desinstalar waits for the person's yes.
+    queue: Vec<Value>,
+    removing: Option<String>,
     /// Own (owner request 2026-11-29, BUGS #401): Design is FigCraft: fetched from the registry the first time Design is
     /// asked for (where to put its card), installed without asking, then opened.
     design: Option<(Option<(f64, f64)>, Receiver<Result<ork_ext::Staged, String>>)>,
@@ -693,6 +697,11 @@ pub fn frame(app: &mut App, ui: &mut egui::Ui) {
         Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => app.extensions.installing = None,
         _ => {}
     }
+    // "Atualizar todas": the next one once the one before is in (or waits for the person's yes).
+    if app.extensions.installing.is_none() && app.extensions.asking.is_none() && !app.extensions.queue.is_empty() {
+        let entry = app.extensions.queue.remove(0);
+        install_entry(app, &entry);
+    }
     let starting = std::mem::take(&mut app.extensions.starting);
     for (key, workspace, at, answer) in starting {
         match answer.try_recv() {
@@ -727,7 +736,7 @@ pub fn frame(app: &mut App, ui: &mut egui::Ui) {
     follow_services(app);
     let waiting = app.extensions.windows.values().any(|w| w.starting() || w.running.as_ref().is_some_and(|(_, h)| !h.found()))
         || app.extensions.preparing.values().any(|p| p.answer.is_some())
-        || app.extensions.loading.is_some() || app.extensions.installing.is_some();
+        || app.extensions.loading.is_some() || app.extensions.installing.is_some() || !app.extensions.queue.is_empty();
     if !app.extensions.starting.is_empty() || waiting {
         ui.ctx().request_repaint_after(std::time::Duration::from_millis(200));
     }
@@ -951,10 +960,14 @@ fn commit(app: &mut App, staged: ork_ext::Staged) {
     app.extensions.reload();
 }
 
-/// A staged package is installed at once when it is signed and asks for nothing; otherwise the person is asked.
+/// A staged package is installed at once when it is signed and asks for nothing new (an update of one asking only what
+/// the installed version had: owner request 2026-11-30, BUGS #419, "não precisa de confirmação pra atualizar");
+/// otherwise the person is asked.
 fn offer(app: &mut App, staged: Result<ork_ext::Staged, String>, signed: bool) {
+    let had: Vec<Value> = staged.as_ref().ok().and_then(|s| app.extensions.manifest(s.manifest["id"].as_str().unwrap_or_default()))
+        .and_then(|m| m["permissions"].as_array().cloned()).unwrap_or_default();
     match staged {
-        Ok(s) if signed && s.manifest["permissions"].as_array().is_none_or(Vec::is_empty) => commit(app, s),
+        Ok(s) if signed && s.manifest["permissions"].as_array().is_none_or(|p| p.iter().all(|x| had.contains(x))) => commit(app, s),
         Ok(s) => app.extensions.asking = Some((s, signed)),
         Err(e) => app.extensions.message = Some((true, e)),
     }
@@ -1548,6 +1561,7 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
             let ink = if failure { t.destructive } else { t.fg_muted };
             y += crate::ui::lines(ui, x + 8.0, y, w - 16.0, 15.4, &text, crate::ui::type_::SMALL.0, ink) + 8.0;
         }
+        update_all(app, ui, x, w, &mut y);
         let shown = if app.extensions.available { available(app, ui, x, w, &mut y) } else { installed(app, ui, x, w, &mut y) };
         if !shown {
             y += crate::ui::lines(ui, x + 8.0, y + 4.0, w - 16.0, 18.2, tx.get("store.noMatch"), crate::ui::type_::BODY.0, t.fg_muted) + 8.0;
@@ -1556,8 +1570,54 @@ pub fn sidebar(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     });
 }
 
+/// The index entries newer than what is installed (extensions and themes).
+fn updates(app: &App) -> Vec<Value> {
+    let Some(Ok(index)) = &app.extensions.index else { return vec![] };
+    index["extensions"].as_array().into_iter().flatten().filter(|e| {
+        let have = app.extensions.manifest(e["id"].as_str().unwrap_or_default()).and_then(|m| m["version"].as_str());
+        have.is_some_and(|v| ork_ext::newer(e["version"].as_str().unwrap_or_default(), v))
+    }).cloned().collect()
+}
+
+/// Own (owner request 2026-11-30, BUGS #419: "botão de atualizar todas as extensões pra não fazer manualmente"): over
+/// both tabs while any update waits, each installed in turn without asking (`offer`).
+fn update_all(app: &mut App, ui: &mut egui::Ui, x: f32, w: f32, y: &mut f32) {
+    let busy = app.extensions.installing.is_some() || !app.extensions.queue.is_empty();
+    let waiting: Vec<Value> = updates(app).into_iter().filter(|e| !app.extensions.pending.iter().any(|p| e["id"] == p.as_str())).collect();
+    if waiting.is_empty() && !busy {
+        return;
+    }
+    let label = if busy {
+        format!("{} ({})", pick(app, "Atualizando…", "Updating…"), app.extensions.queue.len() + 1)
+    } else {
+        format!("{} ({})", pick(app, "Atualizar todas", "Update all"), waiting.len())
+    };
+    let r = Rect::from_min_size(Pos2::new(x + 8.0, *y), Vec2::new(w - 16.0, 26.0));
+    if controls::button(app, ui, r, &label, busy, Id::unique("ork-ext-update-all")) && !busy {
+        app.extensions.message = None;
+        app.extensions.queue = waiting;
+    }
+    *y += 26.0 + 10.0;
+}
+
 /// A package that asks for permissions, or is unsigned, waits for the person's yes.
 fn ask(app: &mut App, ui: &mut egui::Ui) {
+    // Own (BUGS #419): Desinstalar asks first.
+    if let Some(id) = app.extensions.removing.clone() {
+        let name = app.extensions.manifest(&id).and_then(|m| m["name"].as_str().map(str::to_owned)).unwrap_or_else(|| id.clone());
+        let title = format!("{} {name}?", pick(app, "Desinstalar", "Uninstall"));
+        let body = pick(app, "O que ela adicionou sai do Orkestri.", "What it added leaves Orkestri.");
+        let (go, cancel) = (pick(app, "Desinstalar", "Uninstall"), pick(app, "Cancelar", "Cancel"));
+        match crate::ui::confirm(app, ui, Id::unique("ork-extensions-remove"), &title, body, go, cancel) {
+            Some(true) => {
+                app.extensions.removing = None;
+                uninstall(app, &id);
+            }
+            Some(false) => app.extensions.removing = None,
+            None => {}
+        }
+        return;
+    }
     let Some((staged, signed)) = &app.extensions.asking else { return };
     let m = &staged.manifest;
     let asks: Vec<&str> = m["permissions"].as_array().into_iter().flatten().filter_map(Value::as_str).map(|p| permission_text(app, p)).collect();
@@ -1724,7 +1784,7 @@ fn installed(app: &mut App, ui: &mut egui::Ui, x: f32, w: f32, y: &mut f32) -> b
             }
         }
         if (open || broken.is_some()) && button(app, ui, &mut line, pick(app, "Desinstalar", "Uninstall"), false, Id::unique(("ork-ext-remove", &name))) {
-            uninstall(app, &name);
+            app.extensions.removing = Some(name.clone());
             return true;
         }
         *y = line.bottom() + 8.0;
