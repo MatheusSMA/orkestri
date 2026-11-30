@@ -355,51 +355,20 @@ async function print(name) {
   return `imprimindo ${name}`;
 }
 
-// ---- the agent, in the card (owner request 2026-11-29, BUGS #415): what the person writes goes to the terminal linked to
-// the card (Orkestri types it there); the agent answers in .orkestri/cards/<card>.md, read here like the model ----
-const chat = (() => { try { return JSON.parse(store('chat') || '[]'); } catch (e) { return []; } })();
+// ---- the agent is the terminal linked to the card (owner 2026-11-30, BUGS #433: no agent column in the card): the person
+// talks to it there; Fatiar types its request into it; what the card has to say is a short line in its bar ----
 function say(who, text) {
-  chat.push({ who, text: String(text) });
-  if (chat.length > 60) chat.shift();
-  store('chat', JSON.stringify(chat));
-  drawChat();
+  if (who !== 'me') $('note').textContent = String(text);
 }
-function drawChat() {
-  const box = $('msgs');
-  box.innerHTML = '';
-  if (!chat.length) say_hint(box);
-  for (const m of chat) { const d = document.createElement('div'); d.className = `msg ${m.who}`; d.textContent = m.text; box.appendChild(d); }
-  box.scrollTop = box.scrollHeight;
-}
-function say_hint(box) { const d = document.createElement('div'); d.className = 'msg info'; d.textContent = 'Converse com o agente do terminal ligado a este card: ele modela, escolhe as configurações e fatia.'; box.appendChild(d); }
 function send(text, shown) {
   text = String(text || '').trim();
   if (!text) return false;
-  say('me', shown || text);
   const post = window.chrome && window.chrome.webview ? (m) => window.chrome.webview.postMessage(m) : window.ipc ? (m) => window.ipc.postMessage(m) : null;
-  if (!post) { say('info', 'Este card só conversa dentro do Orkestri.'); return false; }
-  if (store('reply') === null) store('reply', '');
+  if (!post) { say('info', 'Este card só fala com um terminal dentro do Orkestri.'); return false; }
   post(`orkestri:say:${text}`);
+  say('info', `${shown || 'Pedido'} — enviado ao terminal ligado`);
   return true;
 }
-$('askGo').onclick = () => { if (send($('askText').value)) $('askText').value = ''; };
-$('askText').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('askGo').onclick(); } });
-const replyFile = `.orkestri/cards/${card}.md`;
-setInterval(async () => {
-  if (!files) return;
-  try {
-    const bytes = await read(replyFile);
-    const stamp = String(stampOf(bytes));
-    const old = store('reply');
-    if (old === stamp) return;
-    store('reply', stamp);
-    // An answer there before this card ever asked (null) is an old one: kept, not shown.
-    if (old !== null) say('agent', new TextDecoder().decode(bytes).trim());
-  } catch (e) { /* no answer yet */ }
-}, 1200);
-document.body.classList.toggle('closed', store('side') === 'closed');
-$('toggle').onclick = () => { const closed = document.body.classList.toggle('closed'); store('side', closed ? 'closed' : 'open'); };
-drawChat();
 
 // ---- slicing without OrcaSlicer's window: the agent runs its engine from the command line on the settings chosen ----
 const PROCESS = { '0.12': '0.12mm Fine', '0.16': '0.16mm Optimal', '0.20': '0.20mm Standard', '0.24': '0.24mm Draft' };
@@ -443,7 +412,7 @@ window.ork = {
   steps: () => steps.map((s, i) => `${i + 1} ${s.time} ${s.note}`).join(String.fromCharCode(10)) || 'nenhum passo ainda',
   step: (n) => goTo(n - 1),
   replay,
-  // The chat: an answer written here instead of the reply file, and what Orkestri says when it could not deliver.
+  // A short line in the card's bar, and what Orkestri says when it could not deliver.
   reply: (text) => { say('agent', text); return 'ok'; },
   heard: (text) => { say('info', text); return 'ok'; },
 };

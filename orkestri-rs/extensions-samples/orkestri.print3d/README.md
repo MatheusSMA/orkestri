@@ -11,9 +11,10 @@ the person watches.
   re-read every 1.2 s: each new export shows at once.
 - **Steps**: each version of the model the agent saves is a numbered step at the bottom of the card, named by the agent
   (`ork.note`); a click shows that version again, ▶ replays them all. The latest is live.
-- **Agent** (owner request 2026-11-29): a chat column in the card. What the person writes is typed into the terminal
-  linked to the card (the page posts `orkestri:say:`, which Orkestri takes only from an installed extension's page); the
-  agent answers in `.orkestri/cards/<card>.md`, which the page shows.
+- **Agent** (1.4.0, owner 2026-11-30: no agent column in the card): the agent is the terminal linked to the card; the
+  person talks to it there. Fatiar types its request into that terminal (the page posts `orkestri:say:`, which Orkestri
+  takes only from an installed extension's page); a short line in the card's bar says what was sent. Every OrcaSlicer
+  setting (first layer, speeds, shells, seam, ironing, brim, temperatures, fan) is the agent's to set (AGENTS.md).
 - **Fatiar**: layer height, infill, walls, supports and filament, then Fatiar: the agent slices with OrcaSlicer's engine
   from the command line (no window), on the K1C's own profiles plus a small override, and opens the G-code here.
 - **G-code**: the extruding moves layer by layer (OrcaSlicer's `;TYPE:` comments colour walls, infill, support),

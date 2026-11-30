@@ -27,26 +27,14 @@
   #printer button { background: var(--accent); color: #fff; border: 0; border-radius: 7px; padding: 7px 12px; font: inherit; font-weight: 600; cursor: pointer; }
   #cam { width: 100%; max-height: 60%; object-fit: contain; background: #000; border-radius: 10px; display: none; }
   #pstatus { color: var(--muted); white-space: pre-wrap; margin: 10px 0; }
-  #side { position: absolute; top: 41px; right: 0; bottom: 0; width: 300px; display: flex; flex-direction: column; background: var(--panel); border-left: 1px solid var(--line); z-index: 3; }
-  body.closed #side { display: none; }
-  body:not(.closed) #view, body:not(.closed) #printer, body:not(.closed) #empty { right: 301px; }
-  body:not(.closed) #steps, body:not(.closed) #layers, body:not(.closed) #slice { right: 313px; }
-  #side .head { padding: 10px 12px; font-weight: 600; border-bottom: 1px solid var(--line); }
-  #msgs { flex: 1; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 8px; }
-  .msg { padding: 7px 10px; border-radius: 10px; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 92%; line-height: 1.4; }
-  .msg.me { align-self: flex-end; background: var(--accent); color: #fff; }
-  .msg.agent { align-self: flex-start; background: var(--bg); }
-  .msg.info { align-self: center; color: var(--muted); font-size: 12px; text-align: center; }
-  #ask { display: flex; gap: 6px; padding: 10px; border-top: 1px solid var(--line); }
-  #ask textarea { flex: 1; resize: none; height: 38px; background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px; font: inherit; }
-  #ask button, #slice button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 0 12px; font: inherit; font-weight: 600; cursor: pointer; }
+  #note { color: var(--accent); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 35%; }
+  #slice button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 0 12px; font: inherit; font-weight: 600; cursor: pointer; }
   #slice { position: absolute; left: 12px; right: 12px; top: 52px; display: none; flex-wrap: wrap; align-items: center; gap: 8px; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 8px 10px; z-index: 2; }
   #slice label { color: var(--muted); display: flex; align-items: center; gap: 5px; }
   #slice select { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; font: inherit; }
   #slice button { height: 30px; }
   #slice button.ghost { background: transparent; color: var(--text); border: 1px solid var(--line); }
   #slice button:disabled { opacity: 0.4; cursor: default; }
-  #toggle { margin-left: 8px; }
   .legend { position: absolute; right: 12px; top: 104px; background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; color: var(--muted); font-size: 12px; z-index: 2; display: none; }
   .dot { display: inline-block; width: 9px; height: 9px; border-radius: 3px; margin-right: 5px; vertical-align: -1px; }
 </style>
@@ -61,7 +49,7 @@
   <button id="tab-printer">Impressora</button>
   <span id="name"></span>
   <span id="facts"></span>
-  <button id="toggle">Agente</button>
+  <span id="note"></span>
 </div>
 <div id="view"></div>
 <div id="empty">Peça a um terminal ligado a este card: "modela X" — ele escreve o STL na pasta do espaço e a peça aparece aqui, atualizando a cada versão.</div>
@@ -76,11 +64,6 @@
   <label>Filamento <select id="s-filament"><option>PLA</option><option>PLA Matte</option><option>PLA Silk</option><option>PETG</option><option>ABS</option><option>ASA</option><option>TPU</option><option>PLA-CF</option></select></label>
   <button id="sliceGo">Fatiar</button>
   <button id="printGo" class="ghost" disabled>Imprimir</button>
-</div>
-<div id="side">
-  <div class="head">Agente</div>
-  <div id="msgs"></div>
-  <div id="ask"><textarea id="askText" placeholder="Pergunte ao agente…"></textarea><button id="askGo">Enviar</button></div>
 </div>
 <div id="printer">
   <div class="row"><input id="moon" placeholder="Moonraker da impressora: http://192.168.0.50:7125"><button id="saveMoon">Salvar</button></div>
