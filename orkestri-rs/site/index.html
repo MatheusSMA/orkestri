@@ -144,12 +144,6 @@ scenes.html recorded by record.js, in the style of the app's introduction. -->
   .ext b { display: block; font-size: 16px; } .ext span { font-size: 13.5px; line-height: 1.45; color: var(--soft); }
   @media (max-width: 900px) { .exts { grid-template-columns: 1fr 1fr; } }
   @media (max-width: 560px) { .exts { grid-template-columns: 1fr; } }
-  /* Phones: every video in its 2:3 version (videos/<name>-v.mp4, a camera following the action), standing. */
-  @media (max-width: 700px) {
-    .demo video, .tile video, .vid video { aspect-ratio: 2 / 3; object-fit: cover; }
-    .demo, .vid { border-radius: 22px; }
-    .stage3d { margin-top: 44px; }
-  }
   /* ---- big feature rows ---- */
   .feature { display: grid; grid-template-columns: 1fr 1.25fr; gap: 56px; align-items: center; }
   .feature.flip { grid-template-columns: 1.25fr 1fr; } .feature.flip .copy { order: 2; }
@@ -160,6 +154,13 @@ scenes.html recorded by record.js, in the style of the app's introduction. -->
   .vid { border-radius: 26px; overflow: hidden; border: 1px solid rgba(248, 58, 189, .25); box-shadow: 0 40px 90px -40px rgba(129, 9, 202, .7); }
   .vid video { width: 100%; aspect-ratio: 16 / 10; }
   @media (max-width: 900px) { .feature, .feature.flip { grid-template-columns: 1fr; } .feature.flip .copy { order: 0; } }
+  /* After .vid's 16:10 (owner 2026-11-30, BUGS #440: before it, the feature rows' standing videos were squeezed into 16:10). */
+  /* Phones: every video in its 2:3 version (videos/<name>-v.mp4, a camera following the action), standing. */
+  @media (max-width: 700px) {
+    .demo video, .tile video, .vid video { aspect-ratio: 2 / 3; object-fit: cover; }
+    .demo, .vid { border-radius: 22px; }
+    .stage3d { margin-top: 44px; }
+  }
 
   /* ---- numbers / promises ---- */
   .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin-top: 56px; }
