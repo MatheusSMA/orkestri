@@ -96,6 +96,8 @@ frames one by one and the loop has no seam. scenes.html?s=<name> shows one playi
   /* the phone layout of the extensions (scenes.html&v=1): smaller n8n nodes so four fit across, larger labels */
   .vext .flow { padding: 28px 16px 0; } .vext .node { width: 62px; height: 62px; border-radius: 14px; } .vext .node b { font-size: 20px; }
   .vext .node span { font-size: 14px; } .vext .exec { margin-top: 42px; font-size: 15px; } .vext .paper { height: 236px; }
+  /* every phone layout (owner 2026-11-30, BUGS #445): a terminal's long line wraps instead of running out of its card */
+  .vport .term .body { white-space: pre-wrap; overflow-wrap: anywhere; }
 </style>
 </head>
 <body>
@@ -160,10 +162,11 @@ function checklist(x, y, w, h, title) {
 }
 function note(x, y, w, h) { const d = add("", "note", x, y, w, h); d.set = (html) => { if (d._h !== html) { d.innerHTML = html; d._h = html; } }; return d; }
 // A rope between two points (frame px), hanging a little; `pulse(u, alpha)` lights a head with a fading tail at u in 0..1.
-function rope(a, b, sag = 60) {
+// `ctrl` [x, y] bends it through there instead (a cable down the side of a phone layout).
+function rope(a, b, sag = 60, ctrl = null) {
   const ns = "http://www.w3.org/2000/svg";
   const path = document.createElementNS(ns, "path");
-  const mx = (a[0] + b[0]) / 2, my = Math.max(a[1], b[1]) + sag;
+  const [mx, my] = ctrl || [(a[0] + b[0]) / 2, Math.max(a[1], b[1]) + sag];
   path.setAttribute("d", `M${a[0]},${a[1]} Q${mx},${my} ${b[0]},${b[1]}`);
   Object.assign(path.style, { fill: "none", stroke: "var(--rope)", strokeWidth: 3, strokeDasharray: "9 8", strokeLinecap: "round", opacity: .9 });
   const glow = path.cloneNode(); Object.assign(glow.style, { strokeDasharray: "", strokeWidth: 9, opacity: 0, filter: "blur(4px)" });
@@ -196,13 +199,18 @@ const fadeLoop = (t, P) => clamp(Math.min(t / .35, (P - t) / .45)); // contents 
 const SCENES = {};
 
 // The canvas: three agents, a note, the ropes between them (the hero video).
-SCENES.canvas = { P: 10, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson, build() {
-  add(`<span>🚀</span> Meu projeto`, "", 34, 26, 400, 30, { position: "absolute" }).id = "ftitle";
-  this.a = term(50, 92, 470, 300, "Claude Code", "claude", C.crimson);
-  this.b = term(612, 78, 450, 250, "Codex", "codex", C.violet);
-  this.c = term(70, 450, 400, 200, "testes", "shell", C.rim);
-  this.n = checklist(640, 420, 330, 215, "Tarefas");
-  this.ab = rope([520, 200], [612, 180], 40); this.bn = rope([830, 328], [800, 420], 20); this.ac = rope([270, 392], [270, 450], 10);
+SCENES.canvas = { P: 10, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson,
+  // Phones (BUGS #445): one column, the tests, Claude, Codex, the checklist, each rope to the next.
+  V: { w: 376, h: 960, zoom: 1.5, cam: [[0, 300], [3.0, 300], [3.8, 600], [6.0, 600], [6.6, 680], [8.6, 680]] },
+  build() {
+  const v = PORTRAIT;
+  if (!v) add(`<span>🚀</span> Meu projeto`, "", 34, 26, 400, 30, { position: "absolute" }).id = "ftitle";
+  this.a = term(...(v ? [14, 200, 348, 260] : [50, 92, 470, 300]), "Claude Code", "claude", C.crimson);
+  this.b = term(...(v ? [14, 500, 348, 200] : [612, 78, 450, 250]), "Codex", "codex", C.violet);
+  this.c = term(...(v ? [14, 20, 348, 140] : [70, 450, 400, 200]), "testes", "shell", C.rim);
+  this.n = checklist(...(v ? [14, 740, 348, 200] : [640, 420, 330, 215]), "Tarefas");
+  if (v) { this.ac = rope([188, 160], [188, 200], 4); this.ab = rope([188, 460], [188, 500], 4); this.bn = rope([188, 700], [188, 740], 4); }
+  else { this.ab = rope([520, 200], [612, 180], 40); this.bn = rope([830, 328], [800, 420], 20); this.ac = rope([270, 392], [270, 450], 10); }
 }, render(t) {
   const A = "refatora o login e pede revisão ao Codex";
   let a = `<span class="acc">›</span> ${esc(typed(A, t, .3, 26))}${t < 2 ? '<span class="cur"></span>' : ""}`;
@@ -225,11 +233,17 @@ SCENES.canvas = { P: 10, palette: [C.crimson, C.violet, C.magenta], rim: C.crims
 } };
 
 // Agents that talk: a Maestro sends to every agent and each one answers.
-SCENES.talk = { P: 9, palette: [C.violet, C.crimson, C.magenta], rim: C.violet, build() {
-  this.m = term(390, 46, 340, 210, "Maestro", "claude", C.crimson);
+SCENES.talk = { P: 9, palette: [C.violet, C.crimson, C.magenta], rim: C.violet,
+  // Phones (BUGS #445): the Maestro above its three agents; the ropes to the lower two run down the sides.
+  V: { w: 376, h: 960, zoom: 1.5, cam: [[0, 300], [2.0, 300], [2.6, 650], [5.0, 650], [5.6, 300]] },
+  build() {
+  const v = PORTRAIT;
+  this.m = term(...(v ? [30, 20, 316, 230] : [390, 46, 340, 210]), "Maestro", "claude", C.crimson);
   this.m.querySelector(".name").insertAdjacentHTML("afterbegin", `<span style="color:#ffb458">♛</span>`);
-  this.w = [term(40, 410, 320, 230, "Codex", "codex", C.violet), term(400, 430, 320, 210, "Antigravity", "antigravity", C.rim), term(760, 410, 320, 230, "Claude #2", "claude", C.crimson)];
-  this.r = [rope([470, 256], [200, 410], 30), rope([560, 256], [560, 430], 0), rope([650, 256], [920, 410], 30)];
+  const at = v ? [[30, 320, 316, 195], [30, 535, 316, 195], [30, 750, 316, 195]] : [[40, 410, 320, 230], [400, 430, 320, 210], [760, 410, 320, 230]];
+  this.w = [term(...at[0], "Codex", "codex", C.violet), term(...at[1], "Antigravity", "antigravity", C.rim), term(...at[2], "Claude #2", "claude", C.crimson)];
+  this.r = v ? [rope([188, 250], [188, 320], 0), rope([30, 200], [30, 630], 0, [-20, 415]), rope([346, 200], [346, 845], 0, [400, 520])]
+    : [rope([470, 256], [200, 410], 30), rope([560, 256], [560, 430], 0), rope([650, 256], [920, 410], 30)];
 }, render(t) {
   let m = `<span class="acc">›</span> ${esc(typed("@todos: cada um pega uma parte", t, .3, 24))}`;
   if (t > 1.8) m += `\n<span class="tool">●</span> 3 terminais avisados`;
@@ -249,10 +263,14 @@ SCENES.talk = { P: 9, palette: [C.violet, C.crimson, C.magenta], rim: C.violet, 
 } };
 
 // Notes written by agents.
-SCENES.notes = { P: 8, palette: [C.magenta, C.violet, C.crimson], rim: C.magenta, build() {
-  this.a = term(60, 120, 500, 460, "Claude Code", "claude", C.crimson);
-  this.n = note(680, 140, 380, 420);
-  this.r = rope([560, 330], [680, 330], 50);
+SCENES.notes = { P: 8, palette: [C.magenta, C.violet, C.crimson], rim: C.magenta,
+  // Phones (BUGS #445): the agent above its note.
+  V: { w: 376, h: 660, zoom: 1.5, cam: [[0, 330]] },
+  build() {
+  const v = PORTRAIT;
+  this.a = term(...(v ? [14, 20, 348, 250] : [60, 120, 500, 460]), "Claude Code", "claude", C.crimson);
+  this.n = note(...(v ? [14, 320, 348, 320] : [680, 140, 380, 420]));
+  this.r = v ? rope([188, 270], [188, 320], 4) : rope([560, 330], [680, 330], 50);
 } , render(t) {
   const steps = [[1.0, "Edit(checkout.tsx)", "☑ carrinho salva no reload"], [2.6, "Bash(npm test)", "☑ 42 testes passando"], [4.2, "Edit(api/pay.ts)", "☑ Pix e cartão"], [5.8, "orkestri note write", "☐ falta: e-mail de recibo"]];
   let a = `<span class="acc">›</span> ${esc(typed("anota o progresso na nota Sprint", t, .1, 30))}`;
@@ -268,25 +286,33 @@ SCENES.notes = { P: 8, palette: [C.magenta, C.violet, C.crimson], rim: C.magenta
 } };
 
 // A portal: the agent opens the page, types, clicks and looks.
-SCENES.portal = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet, build() {
-  this.a = term(40, 150, 430, 400, "Claude Code", "claude", C.crimson);
+SCENES.portal = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet,
+  // Phones (BUGS #445): the agent above the page, the cursor going down to it.
+  V: { w: 376, h: 740, zoom: 1.5, cam: [[0, 300], [1.0, 300], [1.6, 450], [6.8, 450], [7.4, 300]] },
+  build() {
+  const v = PORTRAIT;
+  this.fw = v ? 280 : 300;
+  this.a = term(...(v ? [14, 20, 348, 240] : [40, 150, 430, 400]), "Claude Code", "claude", C.crimson);
   this.p = add(`<div style="height:44px;background:#1d1430;display:flex;align-items:center;gap:10px;padding:0 14px">
       <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="#c4bdea" stroke-width="1.5"><circle cx="8" cy="8" r="6.5"/><ellipse cx="8" cy="8" rx="2.8" ry="6.5"/><path d="M1.5 8h13"/></svg>
       <span style="flex-grow:1;height:26px;border-radius:13px;background:#120313;color:#c4bdea;font:500 13px 'Geist Mono';display:flex;align-items:center;padding:0 12px">🔒 localhost:3000/entrar</span><span class="x" style="margin-left:2px">✕</span></div>
-    <div id="page" style="position:absolute;inset:44px 0 0;background:#f8f4fb;color:#1d1430;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:Geist"></div>`, "card", 560, 110, 500, 480);
+    <div id="page" style="position:absolute;inset:44px 0 0;background:#f8f4fb;color:#1d1430;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;font-family:Geist"></div>`, "card", ...(v ? [14, 300, 348, 420] : [560, 110, 500, 480]));
   this.page = this.p.querySelector("#page");
   this.cursor = add(`<svg width="26" height="26" viewBox="0 0 24 24"><path d="M3 2l7 19 2.5-7.5L20 11z" fill="#fff" stroke="#130013" stroke-width="1.5"/></svg><span class="chip" style="background:${C.crimson};color:#fff;position:absolute;left:22px;top:20px;white-space:nowrap">Claude Code</span>`, "", 0, 0, 30, 30, { position: "absolute" });
-  this.r = rope([470, 340], [560, 330], 40);
+  this.r = v ? rope([188, 260], [188, 300], 4) : rope([470, 340], [560, 330], 40);
+  // the cursor: from the terminal to the field, then to the button
+  this.path = v ? [[0, 250, 200], [1.2, 250, 200], [1.9, 200, 493], [3.6, 200, 493], [4.1, 200, 610], [6, 200, 610], [7, 250, 200]]
+    : [[0, 470, 300], [1.2, 470, 300], [1.9, 700, 345], [3.6, 700, 345], [4.1, 760, 465], [6, 760, 465], [7, 470, 300]];
 }, render(t) {
+  const fw = this.fw;
   const email = typed("ana@loja.com", t, 2.2, 14);
   const ok = t > 4.6;
   const html = ok ? `<div style="width:64px;height:64px;border-radius:50%;background:#4fd08a;color:#fff;font-size:34px;display:flex;align-items:center;justify-content:center">✓</div><div style="font-size:26px;font-weight:700">Bem-vinda, Ana!</div><div style="color:#7a6a88">Pedido #1042 pronto</div>`
-    : `<div style="font-size:26px;font-weight:700">Entrar</div><div style="width:300px;height:44px;border-radius:10px;border:2px solid ${t > 1.9 ? C.violet : "#d8cfe3"};background:#fff;display:flex;align-items:center;padding:0 12px;font-size:16px">${esc(email) || '<span style="color:#a99bb8">e-mail</span>'}</div>
-       <div style="width:300px;height:44px;border-radius:10px;border:2px solid #d8cfe3;background:#fff;display:flex;align-items:center;padding:0 12px;letter-spacing:3px">${t > 3.3 ? "••••••••" : ""}</div>
-       <div style="width:300px;height:46px;border-radius:12px;background:linear-gradient(90deg,${C.crimson},#c8249e);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;${t > 4.1 && t < 4.6 ? "transform:scale(.95)" : ""}">Entrar</div>`;
+    : `<div style="font-size:26px;font-weight:700">Entrar</div><div style="width:${fw}px;height:44px;border-radius:10px;border:2px solid ${t > 1.9 ? C.violet : "#d8cfe3"};background:#fff;display:flex;align-items:center;padding:0 12px;font-size:16px">${esc(email) || '<span style="color:#a99bb8">e-mail</span>'}</div>
+       <div style="width:${fw}px;height:44px;border-radius:10px;border:2px solid #d8cfe3;background:#fff;display:flex;align-items:center;padding:0 12px;letter-spacing:3px">${t > 3.3 ? "••••••••" : ""}</div>
+       <div style="width:${fw}px;height:46px;border-radius:12px;background:linear-gradient(90deg,${C.crimson},#c8249e);color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600;${t > 4.1 && t < 4.6 ? "transform:scale(.95)" : ""}">Entrar</div>`;
   if (this.page._h !== html) { this.page.innerHTML = html; this.page._h = html; }
-  // the cursor: from the terminal to the field, then to the button
-  const path = [[0, 470, 300], [1.2, 470, 300], [1.9, 700, 345], [3.6, 700, 345], [4.1, 760, 465], [6, 760, 465], [7, 470, 300]];
+  const path = this.path;
   let k = 0; while (k < path.length - 2 && t > path[k + 1][0]) k++;
   const [t0, x0, y0] = path[k], [t1, x1, y1] = path[k + 1], u = span(t, t0, t1);
   Object.assign(this.cursor.style, { left: x0 + (x1 - x0) * u + "px", top: y0 + (y1 - y0) * u + "px", opacity: t > .9 && t < 7.2 ? 1 : 0 });
@@ -300,10 +326,15 @@ SCENES.portal = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet
 } };
 
 // The Lead: "@" opens the tree, a terminal is chosen, the message goes.
-SCENES.lead = { P: 9, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson, build() {
-  this.t1 = term(60, 60, 330, 190, "Codex", "codex", C.violet); this.t2 = term(420, 40, 330, 210, "Claude Code", "claude", C.crimson); this.t3 = term(780, 60, 290, 190, "Shell", "shell", C.rim);
-  this.panel = add("", "", 200, 300, 720, 370, { position: "absolute", borderRadius: "20px", border: `2px solid ${C.violet}`, background: "rgba(18,3,19,.94)", boxShadow: `0 0 30px -8px ${C.violet}`, overflow: "hidden" });
-  this.r = rope([560, 300], [225, 250], 10);
+SCENES.lead = { P: 9, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson,
+  // Phones (BUGS #445): Codex above the Lead's panel; the other two terminals stay on the canvas.
+  V: { w: 376, h: 780, zoom: 1.5, cam: [[0, 480], [4.6, 480], [5.0, 300], [6.0, 300], [6.4, 480]] },
+  build() {
+  const v = PORTRAIT;
+  this.t1 = term(...(v ? [14, 20, 348, 170] : [60, 60, 330, 190]), "Codex", "codex", C.violet); this.t2 = term(420, 40, 330, 210, "Claude Code", "claude", C.crimson); this.t3 = term(780, 60, 290, 190, "Shell", "shell", C.rim);
+  if (v) { this.t2.style.display = "none"; this.t3.style.display = "none"; }
+  this.panel = add("", "", ...(v ? [14, 240, 348, 520] : [200, 300, 720, 370]), { position: "absolute", borderRadius: "20px", border: `2px solid ${C.violet}`, background: "rgba(18,3,19,.94)", boxShadow: `0 0 30px -8px ${C.violet}`, overflow: "hidden" });
+  this.r = v ? rope([188, 240], [188, 190], 4) : rope([560, 300], [225, 250], 10);
 }, render(t) {
   const typedMsg = t < 2.4 ? typed("@", t, .4, 4) : "@Codex " + typed("roda os testes e me avisa", t, 2.9, 26);
   const showTree = t > .7 && t < 2.4;
@@ -366,10 +397,14 @@ SCENES.wire = { P: 9, palette: [C.magenta, C.crimson, C.violet], rim: C.magenta,
 } };
 
 // The Música card: an agent skips the track, the person searches.
-SCENES.music = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet, build() {
-  this.a = term(40, 160, 440, 300, "Claude Code", "claude", C.crimson);
-  this.m = add("", "card", 590, 40, 460, 620);
-  this.r = rope([480, 300], [590, 300], 40);
+SCENES.music = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet,
+  // Phones (BUGS #445): the agent above the Música card.
+  V: { w: 376, h: 880, zoom: 1.5, cam: [[0, 300], [2.0, 300], [2.6, 570], [8.4, 570]] },
+  build() {
+  const v = PORTRAIT;
+  this.a = term(...(v ? [14, 20, 348, 200] : [40, 160, 440, 300]), "Claude Code", "claude", C.crimson);
+  this.m = add("", "card", ...(v ? [14, 260, 348, 600] : [590, 40, 460, 620]));
+  this.r = v ? rope([188, 220], [188, 260], 4) : rope([480, 300], [590, 300], 40);
 }, render(t) {
   const tracks = [["Neon Nights", "Kavinsky", "linear-gradient(135deg,#ff9b55,#c9349b 55%,#3b146b)"], ["Midnight City", "M83", "linear-gradient(135deg,#7aa7ff,#8109ca)"]];
   const k = t > 2.2 ? 1 : 0, [title, artist, art] = tracks[k];
@@ -395,12 +430,16 @@ SCENES.music = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet,
 } };
 
 // Themes: the same canvas through Orkestri, Neon Sunset and Claro.
-SCENES.themes = { P: 9, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson, build() {
-  this.sun = add("", "", 0, 0, 1120, 700, { position: "absolute", opacity: 0, background: "url(sunset.jpg) center/cover" });
-  this.a = term(60, 110, 470, 300, "Claude Code", "claude", C.crimson);
-  this.n = note(620, 140, 400, 250);
-  this.r = rope([530, 260], [620, 260], 40);
-  this.pill = add("", "stamp", 820, 36, 240, 36, { textAlign: "center" });
+SCENES.themes = { P: 9, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson,
+  // Phones (BUGS #445): the theme's name, the agent and the note in one column.
+  V: { w: 376, h: 620, zoom: 1.5, cam: [[0, 310]] },
+  build() {
+  const v = PORTRAIT;
+  this.sun = add("", "", ...(v ? [0, 0, 376, 620] : [0, 0, 1120, 700]), { position: "absolute", opacity: 0, background: "url(sunset.jpg) center/cover" });
+  this.a = term(...(v ? [14, 80, 348, 230] : [60, 110, 470, 300]), "Claude Code", "claude", C.crimson);
+  this.n = note(...(v ? [14, 360, 348, 220] : [620, 140, 400, 250]));
+  this.r = v ? rope([188, 310], [188, 360], 4) : rope([530, 260], [620, 260], 40);
+  this.pill = add("", "stamp", ...(v ? [70, 22, 236, 36] : [820, 36, 240, 36]), { textAlign: "center" });
 }, render(t) {
   const themes = [
     { name: "Orkestri", paper: "#120313", bar: "#1d1430", frame: "rgba(32,24,52,.72)", ink: "#f6eefc", note: "#340121", rim: "#c9024f", rope: "#f83abd", sun: 0 },
@@ -424,12 +463,17 @@ SCENES.themes = { P: 9, palette: [C.crimson, C.violet, C.magenta], rim: C.crimso
 } };
 
 // An Android emulator card (kind device): the agent taps through the app it just built.
-SCENES.device = { P: 9, palette: [C.violet, C.crimson, C.magenta], rim: C.violet, build() {
-  this.a = term(40, 130, 470, 420, "Claude Code", "claude", C.crimson);
-  this.d = add(`<div class="ctitle"><span>📱</span> Pixel 9 · emulador</div><div class="phone"><div class="scr" id="dscr"></div></div><div class="keys"><span>◀</span><span>●</span><span>■</span></div>`, "card dev", 640, 30, 380, 640);
+SCENES.device = { P: 9, palette: [C.violet, C.crimson, C.magenta], rim: C.violet,
+  // Phones (BUGS #445): the agent above the emulator.
+  V: { w: 376, h: 950, zoom: 1.5, cam: [[0, 300], [1.2, 300], [1.8, 640], [4.6, 640], [5.2, 300]] },
+  build() {
+  const v = PORTRAIT;
+  this.a = term(...(v ? [14, 20, 348, 230] : [40, 130, 470, 420]), "Claude Code", "claude", C.crimson);
+  this.d = add(`<div class="ctitle"><span>📱</span> Pixel 9 · emulador</div><div class="phone"><div class="scr" id="dscr"></div></div><div class="keys"><span>◀</span><span>●</span><span>■</span></div>`, "card dev", ...(v ? [14, 290, 348, 640] : [640, 30, 380, 640]));
   this.scr = this.d.querySelector("#dscr");
   this.tap = add("", "", 0, 0, 34, 34, { position: "absolute", borderRadius: "50%", border: "3px solid #fff", background: "rgba(248,58,189,.45)", opacity: 0 });
-  this.r = rope([510, 330], [640, 330], 40);
+  this.r = v ? rope([188, 250], [188, 290], 4) : rope([510, 330], [640, 330], 40);
+  this.taps = v ? [[1.9, 186, 680], [3.9, 186, 780]] : [[1.9, 828, 420], [3.9, 828, 520]];
 }, render(t) {
   const step = t < 2.4 ? 0 : t < 4.4 ? 1 : 2;
   const screens = [
@@ -437,7 +481,7 @@ SCENES.device = { P: 9, palette: [C.violet, C.crimson, C.magenta], rim: C.violet
     `<div style="padding:30px 18px;display:flex;flex-direction:column;gap:12px;color:#1d1430"><b style="font-size:22px">Carrinho</b><div style="display:flex;gap:10px;align-items:center"><div style="width:54px;height:54px;border-radius:10px;background:linear-gradient(135deg,#ffb458,#c9024f)"></div><div><b>Tênis Neon</b><br><span style="color:#7a6a88">R$ 249</span></div></div><div style="margin-top:auto;height:48px;border-radius:24px;background:#1d1430;color:#fff;display:flex;align-items:center;justify-content:center;font-weight:600">Pagar com Pix</div></div>`,
     `<div style="height:100%;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:#1d1430"><div style="width:70px;height:70px;border-radius:50%;background:#4fd08a;color:#fff;font-size:36px;display:flex;align-items:center;justify-content:center">✓</div><b style="font-size:20px">Pedido feito!</b></div>`];
   if (this.scr._h !== screens[step]) { this.scr.innerHTML = screens[step]; this.scr._h = screens[step]; }
-  const taps = [[1.9, 828, 420], [3.9, 828, 520]];
+  const taps = this.taps;
   const on = taps.find(([at]) => t > at && t < at + .5);
   Object.assign(this.tap.style, on ? { left: on[1] - 17 + "px", top: on[2] - 17 + "px", opacity: 1 - (t - on[0]) / .5, transform: `scale(${1 + (t - on[0])})` } : { opacity: 0 });
   let a = `<span class="acc">›</span> ${esc(typed("testa a compra no emulador", t, .1, 30))}`;
@@ -450,20 +494,27 @@ SCENES.device = { P: 9, palette: [C.violet, C.crimson, C.magenta], rim: C.violet
 } };
 
 // The kanban (kind tasks): the agent moves its cards along as it works.
-SCENES.kanban = { P: 9, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson, build() {
-  this.a = term(30, 420, 420, 240, "Codex", "codex", C.violet);
-  this.k = add(`<div class="ctitle"><span>▦</span> Sprint 12<span style="margin-left:auto;color:#c4bdea;font-size:14px">+ Coluna</span></div>`, "card kan", 120, 30, 940, 360);
-  this.cols = [["A fazer", "#7aa7ff"], ["Fazendo", "#ffb458"], ["Feito", "#5fe0a0"]].map(([n, c], i) => add(`<div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px"><i style="width:10px;height:10px;border-radius:50%;background:${c}"></i>${n}</div>`, "kcol", 140 + i * 306, 94, 290, 280));
-  this.cards = ["Login com Google", "Página de preços", "Testes de checkout"].map((n, i) => add(`<b>${n}</b><span>${["auth", "site", "qa"][i]}</span>`, "kcard", 0, 0, 266, 64));
-  this.r = rope([240, 420], [300, 390], 10);
+SCENES.kanban = { P: 9, palette: [C.crimson, C.violet, C.magenta], rim: C.crimson,
+  // Phones (BUGS #445): the board's columns one under another (the first holds three cards at the start), the agent below.
+  V: { w: 376, h: 890, zoom: 1.5, cam: [[0, 300], [2.6, 300], [3.2, 590], [5.0, 590], [5.4, 330], [7.4, 330]] },
+  build() {
+  const v = PORTRAIT;
+  this.a = term(...(v ? [14, 650, 348, 220] : [30, 420, 420, 240]), "Codex", "codex", C.violet);
+  this.k = add(`<div class="ctitle"><span>▦</span> Sprint 12<span style="margin-left:auto;color:#c4bdea;font-size:14px">+ Coluna</span></div>`, "card kan", ...(v ? [14, 20, 348, 580] : [120, 30, 940, 360]));
+  this.colTop = [74, 344, 466];
+  const col = v ? (i) => [26, this.colTop[i], 324, i ? 110 : 258] : (i) => [140 + i * 306, 94, 290, 280];
+  this.cols = [["A fazer", "#7aa7ff"], ["Fazendo", "#ffb458"], ["Feito", "#5fe0a0"]].map(([n, c], i) => add(`<div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:15px"><i style="width:10px;height:10px;border-radius:50%;background:${c}"></i>${n}</div>`, "kcol", ...col(i)));
+  this.cards = ["Login com Google", "Página de preços", "Testes de checkout"].map((n, i) => add(`<b>${n}</b><span>${["auth", "site", "qa"][i]}</span>`, "kcard", 0, 0, v ? 300 : 266, 64));
+  this.r = v ? rope([188, 650], [188, 600], 4) : rope([240, 420], [300, 390], 10);
 } , render(t) {
   // where each card is (column, row) from each time on; it glides there in 0.7 s, tilting on the way
   const plan = [[[0, 0, 0], [2.0, 1, 0], [4.6, 2, 0]], [[0, 0, 1], [2.0, 0, 0], [5.6, 1, 0]], [[0, 0, 2], [2.0, 0, 1], [5.6, 0, 0]]];
-  const X = (cc) => 152 + cc * 306, Y = (rr) => 132 + rr * 76;
+  const v = PORTRAIT;
+  const X = (cc) => v ? 38 : 152 + cc * 306, Y = (rr, cc) => v ? this.colTop[cc] + 40 + rr * 72 : 132 + rr * 76;
   this.cards.forEach((c, i) => {
     let k = 0; while (k + 1 < plan[i].length && t >= plan[i][k + 1][0]) k++;
     const [at, col, row] = plan[i][k], prev = plan[i][Math.max(0, k - 1)], u = k ? span(t, at, at + .7) : 1;
-    const x = X(prev[1]) + (X(col) - X(prev[1])) * u, y = Y(prev[2]) + (Y(row) - Y(prev[2])) * u;
+    const x = X(prev[1]) + (X(col) - X(prev[1])) * u, y = Y(prev[2], prev[1]) + (Y(row, col) - Y(prev[2], prev[1])) * u;
     c.style.left = x + "px"; c.style.top = y + "px";
     c.style.transform = u < 1 ? `rotate(${Math.sin(u * Math.PI) * 4}deg) scale(${1 + Math.sin(u * Math.PI) * .05})` : "";
     c.style.zIndex = u < 1 ? 3 : 1;
@@ -478,19 +529,24 @@ SCENES.kanban = { P: 9, palette: [C.crimson, C.violet, C.magenta], rim: C.crimso
 } };
 
 // The API client (kind apiClient): a request sent, its answer read by the agent.
-SCENES.api = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet, build() {
-  this.a = term(40, 150, 420, 400, "Claude Code", "claude", C.crimson);
-  this.c = add("", "card api", 560, 40, 500, 620);
-  this.r = rope([460, 340], [560, 340], 40);
+SCENES.api = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet,
+  // Phones (BUGS #445): the agent above the client; the address without its scheme, Enviar under it.
+  V: { w: 376, h: 900, zoom: 1.5, cam: [[0, 300], [2.0, 300], [2.6, 580], [6.8, 580], [7.4, 300]] },
+  build() {
+  const v = PORTRAIT;
+  this.a = term(...(v ? [14, 20, 348, 200] : [40, 150, 420, 400]), "Claude Code", "claude", C.crimson);
+  this.c = add("", "card api", ...(v ? [14, 260, 348, 620] : [560, 40, 500, 620]));
+  this.r = v ? rope([188, 220], [188, 260], 4) : rope([460, 340], [560, 340], 40);
 }, render(t) {
+  const v = PORTRAIT;
   const url = typed("api.loja.com/v1/pedidos", t, .9, 22);
   const sent = t > 2.6, back = t > 3.3;
   const json = `{\n  <span class="warm">"id"</span>: <span class="ok">1042</span>,\n  <span class="warm">"status"</span>: <span class="acc">"pago"</span>,\n  <span class="warm">"total"</span>: <span class="ok">249.9</span>,\n  <span class="warm">"itens"</span>: [\n    { <span class="warm">"nome"</span>: <span class="acc">"Tênis Neon"</span> }\n  ]\n}`;
   const html = `<div class="ctitle"><span>⇄</span> Cliente de API</div>
     <div style="display:flex;gap:6px;padding:10px 16px;font-size:14px;color:#c4bdea"><span class="chip" style="background:rgba(248,58,189,.18);color:#ffc2ec">Criar pedido</span><span class="chip">Listar</span><span class="chip">Estornar</span></div>
-    <div style="margin:6px 16px;display:flex;gap:8px"><span style="padding:10px 12px;border-radius:10px;background:rgba(95,224,160,.15);color:#5fe0a0;font-weight:700;font:700 14px 'Geist Mono'">POST</span>
-      <span style="flex-grow:1;padding:10px 12px;border-radius:10px;background:#1d1430;font:500 14px 'Geist Mono';color:#fff">https://${esc(url)}</span>
-      <span style="padding:10px 16px;border-radius:10px;background:linear-gradient(90deg,${C.crimson},#c8249e);font-weight:600;${t > 2.4 && t < 2.7 ? "transform:scale(.94)" : ""}">Enviar</span></div>
+    <div style="margin:6px 16px;display:flex;gap:8px;flex-wrap:${v ? "wrap" : "nowrap"}"><span style="padding:10px 12px;border-radius:10px;background:rgba(95,224,160,.15);color:#5fe0a0;font-weight:700;font:700 14px 'Geist Mono'">POST</span>
+      <span style="flex-grow:1;padding:10px 12px;border-radius:10px;background:#1d1430;font:500 14px 'Geist Mono';color:#fff;min-width:0;overflow:hidden">${v ? "" : "https://"}${esc(url)}</span>
+      <span style="padding:10px 16px;border-radius:10px;background:linear-gradient(90deg,${C.crimson},#c8249e);font-weight:600;text-align:center;${v ? "flex-basis:100%;" : ""}${t > 2.4 && t < 2.7 ? "transform:scale(.94)" : ""}">Enviar</span></div>
     <div style="margin:14px 16px 0;display:flex;gap:12px;align-items:center;font-size:14px;color:#c4bdea">${back ? `<span class="chip" style="background:rgba(95,224,160,.16);color:#5fe0a0">201 Created</span><span>184 ms</span><span>0,4 KB</span>` : sent ? "Enviando…" : "Resposta"}</div>
     <div style="margin:10px 16px;padding:14px;border-radius:12px;background:#120313;font:500 15px/1.6 'Geist Mono';white-space:pre;min-height:250px">${back ? json : ""}</div>`;
   if (this.c._h !== html) { this.c.innerHTML = html; this.c._h = html; }
@@ -504,17 +560,22 @@ SCENES.api = { P: 9, palette: [C.violet, C.magenta, C.crimson], rim: C.violet, b
 } };
 
 // The Git card: changed files, a commit, the push.
-SCENES.git = { P: 9, palette: [C.crimson, C.magenta, C.violet], rim: C.crimson, build() {
-  this.a = term(40, 160, 430, 380, "Codex", "codex", C.violet);
-  this.g = add("", "card gitc", 570, 40, 490, 620);
-  this.r = rope([470, 340], [570, 340], 40);
+SCENES.git = { P: 9, palette: [C.crimson, C.magenta, C.violet], rim: C.crimson,
+  // Phones (BUGS #445): the agent above the Git card, its file rows a size smaller.
+  V: { w: 376, h: 900, zoom: 1.5, cam: [[0, 300], [1.8, 300], [2.4, 580], [6.6, 580], [7.3, 300]] },
+  build() {
+  const v = PORTRAIT;
+  this.a = term(...(v ? [14, 20, 348, 220] : [40, 160, 430, 380]), "Codex", "codex", C.violet);
+  this.g = add("", "card gitc", ...(v ? [14, 280, 348, 600] : [570, 40, 490, 620]));
+  this.r = v ? rope([188, 240], [188, 280], 4) : rope([470, 340], [570, 340], 40);
 }, render(t) {
+  const fs = PORTRAIT ? 12.5 : 14;
   const files = [["M", "src/auth/session.ts", 42, 18], ["M", "src/pages/Login.tsx", 12, 4], ["A", "src/auth/google.ts", 88, 0], ["D", "src/old/cookies.ts", 0, 61]];
   const committed = t > 4.4, pushed = t > 6.0;
   const msg = typed("login com Google e sessão num lugar só", t, 2.2, 26);
   const html = `<div class="ctitle"><span>⑂</span> Git<span style="margin-left:auto" class="chip" ${committed ? 'style="background:rgba(95,224,160,.16);color:#5fe0a0"' : 'style="background:rgba(255,180,88,.16);color:#ffb458"'}>${pushed ? "↑ enviado" : committed ? "1 para enviar" : files.length + " alterações"}</span></div>
     <div style="padding:12px 18px;display:flex;gap:10px;align-items:center;font:500 15px 'Geist Mono';color:#d6a8ff">⑂ feat/login-google <span style="color:#c4bdea;font-family:Geist;font-size:13px">a partir de main</span></div>
-    ${committed ? "" : files.map(([k, f, p, m]) => `<div style="display:flex;gap:10px;align-items:center;padding:7px 18px;font:500 14px 'Geist Mono'"><b style="width:16px;color:${k === "A" ? "#5fe0a0" : k === "D" ? "#ff6b8a" : "#ffb458"}">${k}</b><span style="flex-grow:1">${f}</span><span class="ok">+${p}</span><span style="color:#ff6b8a">-${m}</span></div>`).join("")}
+    ${committed ? "" : files.map(([k, f, p, m]) => `<div style="display:flex;gap:10px;align-items:center;padding:7px 18px;font:500 ${fs}px 'Geist Mono'"><b style="width:16px;color:${k === "A" ? "#5fe0a0" : k === "D" ? "#ff6b8a" : "#ffb458"}">${k}</b><span style="flex-grow:1">${f}</span><span class="ok">+${p}</span><span style="color:#ff6b8a">-${m}</span></div>`).join("")}
     ${committed ? `<div style="margin:6px 18px;display:flex;flex-direction:column;gap:0">${[["login com Google e sessão num lugar só", "agora", true], ["preços na página inicial", "2 h", false], ["checkout com Pix", "ontem", false]].map(([m, w, n], i) => `<div style="display:flex;gap:12px;align-items:center;padding:8px 0"><i style="width:12px;height:12px;border-radius:50%;background:${n ? C.magenta : "#766cc4"};box-shadow:${n ? "0 0 10px " + C.magenta : "none"}"></i><span style="flex-grow:1;font-size:15px">${m}</span><span style="color:#c4bdea;font-size:13px">${w}</span></div>`).join("")}</div>` : ""}
     <div style="position:absolute;left:18px;right:18px;bottom:76px;min-height:46px;border-radius:12px;border:1px solid ${msg && !committed ? C.violet : "rgba(196,189,234,.25)"};background:#1d1430;padding:12px 14px;font-size:15px;color:${msg && !committed ? "#fff" : "#8f7a9c"}">${committed ? "Mensagem do commit" : msg ? esc(msg) : "Mensagem do commit"}</div>
     <div style="position:absolute;left:18px;right:18px;bottom:18px;display:flex;gap:10px"><span style="flex-grow:1;height:44px;border-radius:12px;background:linear-gradient(90deg,${C.crimson},#c8249e);display:flex;align-items:center;justify-content:center;font-weight:600;${t > 4.1 && t < 4.4 ? "transform:scale(.95)" : ""}">Commit</span><span style="width:110px;height:44px;border-radius:12px;border:1px solid rgba(196,189,234,.3);display:flex;align-items:center;justify-content:center;font-weight:600;${t > 5.6 && t < 6 ? "transform:scale(.95)" : ""}">↑ Push</span></div>`;
@@ -572,16 +633,23 @@ SCENES.connect = { P: 10, palette: [C.magenta, C.violet, C.crimson], rim: C.mage
 } };
 
 // The simple view (modo UI): the same cards leave the canvas for tabs and panes, the agents listed at the left.
-SCENES.simple = { P: 10, palette: [C.violet, C.crimson, C.magenta], rim: C.violet, build() {
-  this.side = add("", "", 0, 0, 250, 700, { position: "absolute", background: "rgba(10,2,14,.55)", borderRight: "1px solid rgba(196,189,234,.14)", opacity: 0 });
-  this.strip = add("", "", 250, 0, 870, 52, { position: "absolute", display: "flex", alignItems: "center", gap: "6px", padding: "0 14px", borderBottom: "1px solid rgba(196,189,234,.14)", opacity: 0 });
-  this.toggle = add(`<span>Canvas</span><span>UI</span><i></i>`, "toggle", 56, 640, 140, 40, { zIndex: 5 });
+// Own (owner request 2026-11-30, BUGS #442, #445): no tab row any more (the app's simple view lost it); on phones the list
+// is a band above the panes.
+SCENES.simple = { P: 10, palette: [C.violet, C.crimson, C.magenta], rim: C.violet,
+  V: { w: 376, h: 880, zoom: 1.5, cam: [[0, 300], [2.0, 300], [2.8, 300], [6.0, 300], [6.6, 580], [8.4, 580], [9.6, 300]] },
+  build() {
+  const v = this.v = PORTRAIT;
+  this.side = add("", "", ...(v ? [0, 0, 376, 256] : [0, 0, 250, 700]), { position: "absolute", background: "rgba(10,2,14,.55)", [v ? "borderBottom" : "borderRight"]: "1px solid rgba(196,189,234,.14)", opacity: 0 });
+  this.toggle = add(`<span>Canvas</span><span>UI</span><i></i>`, "toggle", ...(v ? [222, 12, 140, 40] : [56, 640, 140, 40]), { zIndex: 5 });
   this.a = term(0, 0, 10, 10, "Claude Code", "claude", C.crimson);
   this.b = term(0, 0, 10, 10, "Codex", "codex", C.violet);
   this.n = checklist(0, 0, 10, 10, "Lançamento");
-  this.layouts = {
+  this.layouts = v ? {
+    canvas: [[14, 70, 348, 250], [14, 360, 348, 200], [14, 600, 348, 220]],
+    simple: [[14, 268, 348, 330], [14, 610, 170, 250], [192, 610, 170, 250]],
+  } : {
     canvas: [[70, 90, 460, 300], [620, 70, 430, 260], [640, 390, 340, 220]],
-    simple: [[262, 64, 470, 624], [744, 64, 364, 330], [744, 406, 364, 282]],
+    simple: [[262, 14, 470, 674], [744, 14, 364, 380], [744, 406, 364, 282]],
   };
 }, render(t) {
   const u = span(t, 2.2, 3.1) * (1 - span(t, 8.6, 9.5)); // canvas to UI and back at the end of the loop
@@ -590,16 +658,13 @@ SCENES.simple = { P: 10, palette: [C.violet, C.crimson, C.magenta], rim: C.viole
     const v = A.map((x, k) => x + (B[k] - x) * u);
     Object.assign(el.style, { left: v[0] + "px", top: v[1] + "px", width: v[2] + "px", height: v[3] + "px", borderRadius: 14 - 4 * u + "px" });
   });
-  this.side.style.opacity = u; this.side.style.transform = `translateX(${(1 - u) * -40}px)`;
-  this.strip.style.opacity = u;
+  this.side.style.opacity = u; this.side.style.transform = this.v ? `translateY(${(1 - u) * -40}px)` : `translateX(${(1 - u) * -40}px)`;
   this.toggle.classList.toggle("ui", u > .5);
   const mark = (s) => s === "working" ? `<i class="arc" style="transform:rotate(${t * 360}deg)"></i>` : s === "ready" ? `<i class="dot" style="background:#4fd08a"></i>` : `<i class="dot ring"></i>`;
   const aState = t > 3.6 && t < 6.6 ? "working" : "ready", bState = t > 6.6 ? "ready" : "idle";
   const rows = [["claude", "Claude Code", aState, aState === "working" ? "trabalhando" : "aguardando você"], ["codex", "Codex", bState, bState === "ready" ? "aguardando você" : "parado"], ["shell", "Shell", "idle", "parado"], ["antigravity", "Antigravity", "idle", "sem interação ainda"]];
   const side = `<div style="padding:18px 16px 8px;font:700 12px Geist;letter-spacing:.08em;color:#c4bdea">AGENTES</div>` + rows.map(([ag, n, s, l], i) => `<div class="arow ${i === 0 ? "on" : ""}"><span class="ai">${icon(ag, INK[ag])}</span><span class="an"><b>${n}</b><small>${l}</small></span>${mark(s)}</div>`).join("");
   if (this.side._h !== side) { this.side.innerHTML = side; this.side._h = side; }
-  const strip = ["Claude Code", "Codex", "Lançamento"].map((n, i) => `<span class="tab ${i === 0 ? "on" : ""}">${n}</span>`).join("") + `<span class="tab" style="padding:6px 12px">+</span>`;
-  if (this.strip._h !== strip) { this.strip.innerHTML = strip; this.strip._h = strip; }
   // Claude's pane as the chat reads it: asked, said, tools folded.
   let a = `<span class="acc">›</span> prepara o lançamento da 2.0`;
   if (t > 3.6) a += `\n\n<span class="tool">▸ Bash ×3</span> <span class="dim">npm run build, test, lint</span>`;
@@ -708,7 +773,7 @@ function camera(t, P) {
 const name = new URLSearchParams(location.search).get("s") || "canvas";
 const S = SCENES[name];
 frame.style.borderColor = S.rim; frame.style.boxShadow = `0 0 46px -8px ${S.rim}`;
-if (PORTRAIT && S.V) { GW = S.V.w + 160; GH = S.V.h + 100; Object.assign(frame.style, { width: S.V.w + "px", height: S.V.h + "px" }); } else S.V = null;
+if (PORTRAIT && S.V) { GW = S.V.w + 160; GH = S.V.h + 100; Object.assign(frame.style, { width: S.V.w + "px", height: S.V.h + "px" }); frame.classList.add("vport"); } else S.V = null;
 S.build();
 if (PORTRAIT) { Object.assign(document.documentElement.style, { width: VW + "px", height: VH + "px" }); Object.assign(document.body.style, { width: VW + "px", height: VH + "px" });
   Object.assign(stage.style, { width: GW + "px", height: GH + "px", inset: "auto", left: 0, top: 0, transformOrigin: "0 0" }); }
