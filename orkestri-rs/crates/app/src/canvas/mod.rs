@@ -29,6 +29,7 @@ pub const ZOOM_MAX: f64 = 3.0;
 const WHEEL_ZOOM: f64 = 1.12; // one notch of the wheel with Control
 const ZOOM_STEP: f64 = 10.0; // percent points of one step while no custom step is set
 pub const GRID: f64 = 20.0;
+const HOLD_MS: f64 = 500.0; // a note held this long over a loose note offers a Fichário (BUGS #437)
 const REST_STEPS: u32 = 30; // a connection is at rest after this many quiet steps in a row
 const GLIDE_MS: f64 = 240.0;
 const CAMERA_STORE_MS: f64 = 300.0;
@@ -263,6 +264,7 @@ pub enum MenuOf {
 
 /// A card held over what would take it in (a terminal over a band, a note over a stack): `at` is where it was taken,
 /// as fractions of its size.
+#[derive(Clone)]
 struct DropOn {
     id: String,
     target: String,
@@ -281,6 +283,9 @@ pub struct Canvas {
     selected: Vec<String>,
     live: HashMap<String, Frame>,
     drop_on: Option<DropOn>,
+    /// Own (owner request 2026-11-30, BUGS #437): a note (or stack) held over a loose note, since when (ms): after
+    /// `HOLD_MS` it becomes `drop_on`, and the release puts both in a Fichário.
+    hold: Option<(DropOn, f64)>,
     connecting: Option<String>,
     aim: Option<(f64, f64)>,
     tool: Option<&'static str>,
@@ -742,6 +747,18 @@ impl Canvas {
         let grabbing = matches!(self.gesture, Some(Gesture::Pan { end: PanEnd::Space, .. }));
         let open = ctx.input(|i| i.key_down(Key::Space)) && ctx.memory(|m| m.focused().is_none()) && ctx.pointer_latest_pos().is_some_and(|p| scene.rect.contains(p));
         self.hand = (grabbing || open).then_some(grabbing);
+        // BUGS #437: the hold over a note ripens even while the pointer stays still.
+        if !matches!(self.gesture, Some(Gesture::Drag { .. })) {
+            self.hold = None;
+        } else if let Some((d, since)) = &self.hold
+            && self.drop_on.is_none()
+        {
+            if now - since >= HOLD_MS {
+                self.drop_on = Some(d.clone());
+            } else {
+                ctx.request_repaint_after(std::time::Duration::from_millis((HOLD_MS - (now - since)) as u64 + 1));
+            }
+        }
     }
 
     fn pointer_moved(&mut self, scene: &mut Scene, p: Pos2, preferences: &Value, now: f64, foreign: bool) {
@@ -829,7 +846,7 @@ impl Canvas {
                 self.live.insert(link.clone(), f);
             }
             Some(Gesture::Minimap) => self.minimap_go(scene, p),
-            Some(Gesture::Drag { .. }) => self.drag_moved(scene, p),
+            Some(Gesture::Drag { .. }) => self.drag_moved(scene, p, now),
             _ => {}
         }
     }
@@ -1269,7 +1286,7 @@ impl Canvas {
         self.gesture = Some(Gesture::Drag { node: id.to_owned(), resize, starts, start: p, zoom: self.zoom, grab, moved: false });
     }
 
-    fn drag_moved(&mut self, scene: &Scene, p: Pos2) {
+    fn drag_moved(&mut self, scene: &Scene, p: Pos2, now: f64) {
         let Some(Gesture::Drag { node, resize, starts, start, zoom, grab, moved }) = &mut self.gesture else { return };
         let (dx, dy) = ((p.x - start.x) as f64 / *zoom, (p.y - start.y) as f64 / *zoom);
         if !*moved && dx.abs() + dy.abs() < 2.0 {
@@ -1295,12 +1312,21 @@ impl Canvas {
             "noteStack" if resize.is_none() && starts.len() == 1 => Some("noteStack"),
             _ => None,
         };
-        let over = takes.and_then(|takes| {
+        let under = takes.and_then(|_| {
             let mine = frames.iter().find(|(id, _)| id == node)?.1;
             let (cx, cy) = (mine.x + mine.width / 2.0, mine.y + mine.height / 2.0);
-            let under = scene.cards.iter().rev().filter(|(n, _)| n["id"] != node.as_str()).find(|(_, f)| f.contains(cx, cy))?;
-            (kind_of(&under.0) == takes).then(|| DropOn { id: node.clone(), target: id_of(&under.0), at: *grab })
+            scene.cards.iter().rev().filter(|(n, _)| n["id"] != node.as_str()).find(|(_, f)| f.contains(cx, cy))
         });
+        let over = under.filter(|u| Some(kind_of(&u.0)) == takes).map(|u| DropOn { id: node.clone(), target: id_of(&u.0), at: *grab });
+        // BUGS #437: over a loose note, a hold of HOLD_MS (see `input`) offers to put them in a Fichário.
+        let note = under.filter(|u| takes == Some("noteStack") && kind_of(&u.0) == "stickyNote").map(|u| id_of(&u.0));
+        match note {
+            Some(t) if self.hold.as_ref().is_some_and(|h| h.0.target == t) => {}
+            Some(t) => self.hold = Some((DropOn { id: node.clone(), target: t, at: *grab }, now)),
+            None => self.hold = None,
+        }
+        let held = self.drop_on.take().filter(|d| self.hold.as_ref().is_some_and(|h| h.0.target == d.target));
+        let over = over.or(held);
         if over.as_ref().map(|o| &o.target) != self.drop_on.as_ref().map(|o| &o.target) && kind == "terminal" {
             // The band shows the terminal as a row that is arriving: its card is told which one, and when it is gone.
             self.asks.push(("ork-band-arriving", json!({ "bandId": over.as_ref().map(|o| o.target.clone()), "terminalId": over.as_ref().map(|_| node.clone()) })));
@@ -1310,6 +1336,7 @@ impl Canvas {
     }
 
     fn drag_released(&mut self, app: &mut App, scene: &Scene, node: &str, resize: Option<usize>, starts: &[(String, Frame)], moved: bool) {
+        self.hold = None;
         if let Some(into) = self.drop_on.take() {
             // Dropped there: the terminal joins the band, the note joins the stack; its place on the canvas is not stored.
             self.live.clear();
@@ -1317,6 +1344,15 @@ impl Canvas {
             let terminal = scene.node(node).map(kind_of) == Some("terminal");
             if terminal {
                 self.asks.push(("ork-band-arriving", json!({ "bandId": null, "terminalId": null })));
+            }
+            // BUGS #437: on a loose note both go in a new Fichário where that note is, the one held in front.
+            if let Some(target) = scene.node(&into.target).filter(|n| kind_of(n) == "stickyNote").map(|n| self.frame_of(scene.nodes(), &scene.members, n))
+                && let Some(mine) = starts.first().map(|s| s.1)
+            {
+                let _ = app.store.change("node.setFrame", &scene.id, vec![json!(node), Frame { x: target.x, y: target.y, ..mine }.json()]);
+                self.selected.clear();
+                let _ = app.store.change("noteStack.create", &scene.id, vec![json!([node, into.target])]);
+                return;
             }
             let _ = if terminal {
                 app.store.change("band.addMembers", &scene.id, vec![json!(into.target), json!([node]), json!(true)])

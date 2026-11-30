@@ -86,6 +86,18 @@ fn paint_tab(ui: &Ui, min: Pos2, z: f32, height: f32, paper: Color32, line: Colo
     ui.painter().add(egui::Shape::closed_line(outline, Stroke::new(z, line)));
 }
 
+/// Own (owner request 2026-11-30, BUGS #436): the page's name written down the tab, cut with "…" to the straight part.
+fn tab_label(ui: &Ui, rect: Rect, z: f32, height: f32, text: &str, ink: Color32) {
+    let room = (height - 2.0 * TAB_BEND.min(height / 3.0)) * z;
+    if room < 14.0 * z {
+        return;
+    }
+    let g = draw::galley(ui, text, draw::Font { size: 10.0 * z, weight: 500.0, spacing: 0.0, mono: false }, ink, Some(room));
+    let size = g.size();
+    let pos = rect.center() + Vec2::new(size.y / 2.0, -size.x / 2.0);
+    ui.painter().add(egui::epaint::TextShape::new(pos, g, ink).with_angle(std::f32::consts::FRAC_PI_2));
+}
+
 /// `filter: brightness(.9)`.
 fn dim(c: Color32) -> Color32 {
     let m = |v: u8| (v as f32 * 0.9).round() as u8;
@@ -150,11 +162,11 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     let mut released = None;
     for (i, page) in all.iter().take(count).enumerate() {
         let note = &page["content"]["stickyNote"];
-        let (paper, _, _) = sticky_note::colors(note);
+        let (paper, ink, _) = sticky_note::colors(note);
         let rect = tab_rect(i, tall);
         let response = ui.interact(rect, Id::NULL.with(("stack-tab", node_id.as_str(), i)), Sense::click_and_drag());
         let label = { let n = sticky_note::title(page); if n.is_empty() { if english { format!("Page {}", i + 1) } else { format!("Página {}", i + 1) } } else { n } };
-        let response = response.on_hover_text(label);
+        let response = response.on_hover_text(&label);
         if response.clicked() { pressed = Some(i) }
         if response.secondary_clicked() { menu_at = Some((i, response.interact_pointer_pos().unwrap_or(rect.center()))) }
         if response.dragged() && response.drag_delta() != Vec2::ZERO || drag.is_some_and(|d| d.0 == i) {
@@ -166,9 +178,10 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         if moved.is_some_and(|d| d.x.abs() > SPILL) { continue }
         let rect = rect.translate(Vec2::new(0.0, moved.map_or(0.0, |d| d.y) * z));
         if Some(&page["id"]) == shown_front.as_ref().map(|f| &f["id"]) {
-            front_tab = Some((rect, paper));
+            front_tab = Some((rect, paper, label, ink));
         } else {
             paint_tab(ui, rect.min, z, tall, dim(paper), dim(Color32::from_black_alpha(0x2e)));
+            tab_label(ui, rect, z, tall, &label, ink.gamma_multiply(0.6));
         }
     }
     let more_rect = rest.then(|| tab_rect(count, tall.min(MORE_MAX)));
@@ -213,8 +226,9 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
             tools::text(ui, c.x, c.y - 8.125 * z, 16.25 * z, pick(app, "Solte notas aqui", "Drop notes here"), sans(11.375 * z, 400.0), t.note_ink, Align2::CENTER_TOP, None);
         }
     }
-    if let Some((rect, paper)) = front_tab {
+    if let Some((rect, paper, label, ink)) = front_tab {
         paint_tab(ui, rect.min, z, tall, paper, Color32::from_black_alpha(0x2e));
+        tab_label(ui, rect, z, tall, &label, ink.gamma_multiply(0.85));
     }
 
     // While a tab is dragged out: the ghost of 140 by 90 in its paper, where the tab's centre moved with the pointer.

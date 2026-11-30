@@ -20,6 +20,13 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.119 (2026-11-30)
+
+### New
+
+- The tabs of a binder of notes show each note's name.
+- Hold a note over another for a moment to put both in a binder.
+
 ## 0.1.118 (2026-11-30)
 
 ### New
