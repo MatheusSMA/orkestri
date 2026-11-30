@@ -1035,6 +1035,16 @@ pub fn fetch(root: &Path, app: &Value, progress: Option<&Progress>) -> R<PathBuf
         kept.push(file);
     }
     install(&list.iter().copied().zip(kept.iter().map(PathBuf::as_path)).collect::<Vec<_>>(), &dir)?;
+    // Own (owner report 2026-11-30, BUGS #421: "algo do Orkestri está fazendo lixo no meu pc"): once unpacked, the
+    // downloads and the app's other versions go (each update had kept them all: 2.7 GB on the owner's PC). One still
+    // running stays until the next update.
+    // ponytail: two extensions pinning one app id at different versions would take turns fetching it.
+    for e in fs::read_dir(&base).into_iter().flatten().flatten().filter(|e| e.path() != dir) {
+        let _ = if e.path().is_dir() { fs::remove_dir_all(e.path()) } else { fs::remove_file(e.path()) };
+    }
+    for file in &kept {
+        let _ = fs::remove_file(file);
+    }
     Ok(dir)
 }
 
@@ -1888,12 +1898,14 @@ mod tests {
         assert!(fetch(&t.0.join("apps"), &app, None).unwrap_err().starts_with(UNPREPARED));
         // Kept by its sha256: unpacked from there, the address never reached.
         fs::copy(&zip, cache.join(&sha)).unwrap();
+        fs::create_dir_all(t.0.join("apps/editor/0.9.0")).unwrap();
         assert_eq!(fetch(&t.0.join("apps"), &app, Some(&p)).unwrap(), dir);
         assert!(dir.join("Program.exe").is_file() && dir.join("bin").is_dir());
         assert_eq!(p.got.load(Relaxed), size);
-        assert_eq!(fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1, "no staging folder left");
+        // BUGS #421: no staging folder, no older version, no kept download left.
+        assert_eq!(fs::read_dir(dir.parent().unwrap()).unwrap().count(), 1, "only the version unpacked is left");
+        assert!(!cache.join(&sha).exists(), "the download goes once unpacked");
         // Unpacked and marked: nothing fetched nor read again (the kept file is not even needed).
-        fs::remove_file(cache.join(&sha)).unwrap();
         assert_eq!(fetch(&t.0.join("apps"), &app, None).unwrap(), dir);
         // A folder of the same id and version with another marker is not used.
         fs::write(dir.join(MARKER), sha256_hex(b"other")).unwrap();

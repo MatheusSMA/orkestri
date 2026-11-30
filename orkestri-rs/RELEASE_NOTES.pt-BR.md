@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.115 (2026-11-30)
+
+### Fixes
+
+- Os apps das extensões não acumulam mais no disco: depois de atualizar um app, o download e as versões antigas dele são apagados (antes ficava tudo guardado, gigas depois de algumas atualizações).
+
 ## 0.1.114 (2026-11-30)
 
 ### New

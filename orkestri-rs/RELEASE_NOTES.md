@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.115 (2026-11-30)
+
+### Fixes
+
+- Extension apps no longer pile up on disk: once an app is updated, its download and its older versions are deleted (they kept everything, gigabytes after a few updates).
+
 ## 0.1.114 (2026-11-30)
 
 ### New

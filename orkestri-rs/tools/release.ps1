@@ -120,3 +120,5 @@ foreach ($try in 1..12) {
 }
 if (-not $answered) { throw "The feed $feed does not answer this release yet" }
 "published: $feed answers $Version"
+# BUGS #421: the older releases' folders go once this one is published (they are on GitHub; ~100 MB each).
+Get-ChildItem (Split-Path $out) -Directory -Filter 'release-*' | Where-Object { $_.FullName -ne $out } | Remove-Item -Recurse -Force
