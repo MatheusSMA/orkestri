@@ -18,6 +18,8 @@
 // browser's (strip_ui, keys); linked cards are tab groups; every card kind shows in a pane through its own painter, a
 // window app's program window too (native_window.rs follows the cards painted each frame: a card not shown hides it).
 // Own (owner request 2026-11-20, BUGS #111): the sidebar lists the agents of every workspace (agents.rs).
+// Own (owner request 2026-11-30, BUGS #442): the strip of tabs is gone (a big workspace made it hundreds of cut tabs):
+// the sidebar lists the open workspace's cards by the canvas's groups (agents.rs); "+" ends the pages' row.
 pub mod agents;
 pub mod layout;
 
@@ -68,18 +70,8 @@ enum Act {
     // Own (owner request 2026-11-19, BUGS #81): a tab closed (its card goes, as Apagar), a tab group folded, a card
     // dragged onto a page's tab, an extension's app made.
     CloseTab(String),
-    Fold(String),
     ToPage(String, usize),
     App(String),
-}
-
-/// A tab group of the row: linked cards of the page (`members`, in the row's order), its label named after its first
-/// terminal (else its first card) in that terminal's colour (else the accent); `key` (its least id) names it folded.
-struct Group {
-    key: String,
-    members: Vec<String>,
-    name: String,
-    colour: Color32,
 }
 
 /// What the simple view keeps between frames (App field `simple`).
@@ -176,49 +168,6 @@ fn subject<'a>(ws: &'a Value, node: &'a Value) -> &'a Value {
 fn links(ws: &Value, id: &str) -> Vec<(String, Value)> {
     crate::canvas::links_of(ws).into_iter().filter(|(_, a, b)| a == id || b == id)
         .filter_map(|(link, a, b)| node_of(ws, if a == id { &b } else { &a }).map(|n| (link, n.clone()))).collect()
-}
-
-/// The tab groups of `tabs` (BUGS #81): the cards linked to each other among them (`linked`).
-fn groups_of(app: &App, ws: &Value, tabs: &[String]) -> Vec<Group> {
-    layout::groups(tabs, &linked(ws)).into_iter().map(|members| {
-        let (name, colour) = look(app, ws, &members);
-        Group { key: members.iter().min().cloned().unwrap_or_default(), name, colour, members }
-    }).collect()
-}
-
-/// The pairs of linked cards, by the links the canvas and the agents use: every stored link, and (own, BUGS #111) a
-/// terminal's link to a group of the canvas joins it to each card of the group, to an area to each card the area
-/// overlaps, as the core's `see` reaches them. A member of a band or a stack counts for its holder.
-fn linked(ws: &Value) -> Vec<(String, String)> {
-    let held = holders(ws);
-    let holder = |id: &str| held.get(id).cloned().unwrap_or_else(|| id.to_owned());
-    let nodes = ws["nodes"].as_array().map(Vec::as_slice).unwrap_or_default();
-    let id = |n: &Value| holder(n["id"].as_str().unwrap_or_default());
-    let mut out = vec![];
-    for (_, a, b) in crate::canvas::links_of(ws) {
-        out.push((holder(&a), holder(&b)));
-        out.extend(nodes.iter().filter(|n| n["groupId"] == b.as_str()).map(|n| (holder(&a), id(n))));
-    }
-    for link in crate::canvas::ends::regions(ws) {
-        let area = crate::canvas::ends::region_of(link);
-        let terminal = holder(link["terminalId"].as_str().unwrap_or_default());
-        out.extend(nodes.iter().filter(|n| crate::canvas::Frame::of(&n["frame"]).touches(&area)).map(|n| (terminal.clone(), id(n))));
-    }
-    out
-}
-
-/// A group's label and colour (BUGS #81): named after its first terminal in the workspace's order (else its first
-/// card), in that terminal's colour (else the accent); by the workspace's order, so the sidebar's Agents list (BUGS
-/// #111) draws the same group alike, whatever the order of the tabs.
-fn look(app: &App, ws: &Value, members: &[String]) -> (String, Color32) {
-    let lead = leader(ws, members);
-    let colour = lead.filter(|n| kind_of(n) == "terminal").and_then(|n| cards::terminal::tint(&n["content"]["terminal"]));
-    (lead.map(|n| name_of(app, n)).unwrap_or_default(), colour.unwrap_or(app.theme.accent))
-}
-
-fn leader<'a>(ws: &'a Value, members: &[String]) -> Option<&'a Value> {
-    let nodes = || ws["nodes"].as_array().into_iter().flatten().filter(|n| members.iter().any(|m| n["id"] == m.as_str()));
-    nodes().find(|n| kind_of(n) == "terminal").or_else(|| nodes().next())
 }
 
 /// The cards `node` can be linked to and is not yet: what "Conectar a…" lists.
@@ -426,17 +375,15 @@ fn frame(s: &mut State, app: &mut App, ui: &mut egui::Ui, main: Rect, ws: &Value
     }
 
     draw::fill(ui, main, 0.0, t.background);
-    // The pages beside the sidebar's toggle, the strip of cards under them, the panes under the strip.
+    // The pages beside the sidebar's toggle, the panes under them. Own (owner request 2026-11-30, BUGS #442): no strip of
+    // tabs any more; the sidebar lists the cards (agents.rs), and "+" at the end of the pages' row makes one.
     let toggle = if app.shell.open { 32.5 } else { 32.5 + 26.0 + 1.0 };
     let pages = Rect::from_min_max(Pos2::new(main.left() + EDGE + toggle + space::L, main.top() + EDGE),
         Pos2::new(main.right() - crate::shell::CAPTION_WIDTH - EDGE - 2.0 * 32.5 - space::S - space::L, main.top() + EDGE + STRIP));
-    let strip = Rect::from_min_size(Pos2::new(main.left() + EDGE, pages.bottom() + space::L), Vec2::new(main.width() - 2.0 * EDGE, STRIP));
-    let work = Rect::from_min_max(Pos2::new(main.left() + EDGE, strip.bottom() + space::L), Pos2::new(main.right() - EDGE, main.bottom() - EDGE));
+    let work = Rect::from_min_max(Pos2::new(main.left() + EDGE, pages.bottom() + space::L), Pos2::new(main.right() - EDGE, main.bottom() - EDGE));
     let (panes, dividers) = l.pages[l.page].tree.place(work);
     let ids = l.panes();
-    // Own (BUGS #81): the linked cards of the page are tab groups, gathered in the row.
-    let groups = groups_of(app, ws, l.tabs());
-    let order = layout::gather(l.tabs(), &groups.iter().map(|g| g.members.clone()).collect::<Vec<_>>());
+    let order = l.tabs().to_vec();
     let quiet = s.drag.is_none() && s.menu.is_none() && s.form.is_none() && s.deleting.is_none() && s.renaming.is_none();
     if quiet && app.settings.is_none() && ui.ctx().memory(|m| m.top_modal_layer().is_none()) {
         keys(s, app, ui, &l, &panes, &order);
@@ -453,7 +400,10 @@ fn frame(s: &mut State, app: &mut App, ui: &mut egui::Ui, main: Rect, ws: &Value
     }
 
     let page_tabs = pages_ui(s, app, ui, &mut l, pages);
-    let tabs = strip_ui(s, app, ui, ws, &l, strip, &panes, &groups, &order);
+    let plus = Rect::from_min_size(Pos2::new(pages.right() - TAB, pages.center().y - TAB / 2.0), Vec2::splat(TAB));
+    if kit::tool(app, ui, plus, Some("plus"), app.texts.get("simple.newTab"), false, false).clicked() && s.menu.is_none() {
+        s.menu = Some((Menu::new(Pos2::new(plus.left(), plus.bottom() + space::XS)), new_menu(app)));
+    }
     // Before the panes: a card's tool bar standing over a divider takes the press.
     let held = dividers_ui(s, app, ui, &mut l, &dividers);
     // The pinned composer stands under its card: the focused terminal leaves it room (its height of the last frame).
@@ -476,7 +426,7 @@ fn frame(s: &mut State, app: &mut App, ui: &mut egui::Ui, main: Rect, ws: &Value
         }
     }
 
-    drag_ui(s, app, ui, ws, &mut l, &tabs, &order, strip, &panes, &page_tabs);
+    drag_ui(s, app, ui, ws, &mut l, &[], &order, Rect::NOTHING, &panes, &page_tabs);
     boxes(s, app, ui, ws, &mut l, main);
     crate::webview::hold(s.drag.is_some() || s.menu.is_some() || s.form.is_some() || s.deleting.is_some());
     // A divider is stored once let go, not at every step of the drag.
@@ -641,154 +591,6 @@ fn pages_ui(s: &mut State, app: &mut App, ui: &mut egui::Ui, l: &mut Layout, roo
     let plus = Rect::from_min_size(Pos2::new(left, pill.top() + pad), Vec2::splat(TAB));
     if kit::tool(app, ui, plus, Some("plus"), x.get("simple.newPage"), false, false).clicked() {
         s.asked = Some(Act::NewPage);
-    }
-    out
-}
-
-/// The row of the page's tabs (own, BUGS #81: as a browser's): a tab per card of the page, in the row's order, the one
-/// the focused pane shows lifted, the ones other panes show tinted. Its cross (under the pointer, or on the lifted one)
-/// and a middle press close it; it is dragged along the row, onto a pane, or onto a page's tab. Linked cards are a tab
-/// group: a label in the group's colour leads its tabs, a line of that colour runs under them, and a press on the label
-/// folds them away or back. "+" after the last tab makes a card; at the right, the chip of what only the canvas shows.
-/// Answers where each tab was drawn.
-#[allow(clippy::too_many_arguments)]
-fn strip_ui(s: &mut State, app: &mut App, ui: &mut egui::Ui, ws: &Value, l: &Layout, strip: Rect, panes: &[Rect], groups: &[Group], order: &[String]) -> Vec<(String, Rect)> {
-    enum Entry {
-        Label(usize),
-        Tab(String, Value, String, Option<usize>),
-    }
-    let t = app.theme;
-    let x = app.texts;
-    draw::glass(ui, strip, &t);
-    let pad = (STRIP - TAB) / 2.0;
-    let mut left = strip.left() + pad;
-    let mut right = strip.right() - pad;
-
-    // Drawings, groups and floors live on the canvas only: a chip says so and opens it.
-    let count = |k: &str| ws[k].as_array().map_or(0, Vec::len);
-    if count("drawings") + count("groups") + count("floors") > 0 {
-        let (font, line) = type_::SMALL;
-        let label = x.get("simple.moreOnCanvas");
-        let chip = Rect::from_min_max(Pos2::new(right - (draw::width(ui, label, font) + icon::SMALL + space::XS + 2.0 * space::M), strip.top() + 3.25), Pos2::new(right, strip.bottom() - 3.25));
-        let r = ui.interact(chip, Id::NULL.with("simple-canvas-only"), Sense::click()).on_hover_text(x.get("simple.moreOnCanvasHint"));
-        if r.hovered() {
-            draw::fill(ui, chip, chip.height() / 2.0, t.bg_hover);
-        }
-        kit::glyph(app, ui, "map", Pos2::new(chip.left() + space::M, chip.center().y - icon::SMALL / 2.0), icon::SMALL, t.fg_muted);
-        draw::text(ui, chip.left() + space::M + icon::SMALL + space::XS, chip.center().y - line / 2.0, line, label, font, t.fg_muted, Align2::LEFT_TOP, None);
-        if r.clicked() {
-            s.asked = Some(Act::Canvas(String::new()));
-        }
-        right = chip.left() - space::XS;
-    }
-
-    let (font, line) = type_::UI_MEDIUM;
-    let shown = l.panes();
-    let folded = &l.pages[l.page].folded;
-    let label_of = |g: &Group| if folded.contains(&g.key) { format!("{} · {}", g.name, g.members.len()) } else { g.name.clone() };
-    let mut entries = vec![];
-    for id in order {
-        let g = groups.iter().position(|g| g.members.contains(id));
-        if let Some(g) = g && groups[g].members.first() == Some(id) {
-            entries.push(Entry::Label(g));
-        }
-        if g.is_some_and(|g| folded.contains(&groups[g].key)) {
-            continue;
-        }
-        if let Some(node) = node_of(ws, id) {
-            entries.push(Entry::Tab(id.clone(), node.clone(), name_of(app, node), g));
-        }
-    }
-    // Each tab as wide as its glyph, name and cross, at most 200; all narrower when they do not fit (labels keep theirs).
-    let cross = space::XS + icon::SMALL;
-    let width = |e: &Entry| match e {
-        Entry::Label(g) => (space::M + draw::width(ui, &label_of(&groups[*g]), font).ceil() + 1.0 + space::M).min(160.0),
-        Entry::Tab(_, _, name, _) => (space::M + icon::MENU + space::XS + draw::width(ui, name, font).ceil() + 1.0 + cross + space::M).min(200.0),
-    };
-    let labels: f32 = entries.iter().filter(|e| matches!(e, Entry::Label(_))).map(|e| width(e) + space::HAIR).sum();
-    let natural: f32 = entries.iter().filter(|e| matches!(e, Entry::Tab(..))).map(|e| width(e) + space::HAIR).sum();
-    let room = right - left - TAB - space::HAIR - labels;
-    let k = if natural > room { (room / natural).max(0.0) } else { 1.0 };
-    let mut out = vec![];
-    // The line under each unfolded group: (group, from, to).
-    let mut spans: Vec<(usize, f32, f32)> = vec![];
-    for entry in entries {
-        let w = match &entry {
-            Entry::Label(_) => width(&entry),
-            Entry::Tab(..) => (width(&entry) * k).max(48.0),
-        };
-        if left + w > right - TAB - space::HAIR + 0.5 {
-            break; // ponytail: tabs past the row are not drawn (Ctrl+Tab still reaches them); a scroll when pages get that many
-        }
-        match entry {
-            Entry::Label(g) => {
-                let group = &groups[g];
-                let rect = Rect::from_min_size(Pos2::new(left, strip.center().y - 10.0), Vec2::new(w, 20.0));
-                let r = ui.interact(rect, Id::NULL.with(("simple-group", &group.key)), Sense::click()).on_hover_text(x.call("simple.groupHint", &[&group.name]));
-                draw::fill(ui, rect, 10.0, if r.hovered() { group.colour.gamma_multiply(0.85) } else { group.colour });
-                draw::text(ui, rect.center().x, rect.center().y - line / 2.0, line, &label_of(group), font, Color32::WHITE, Align2::CENTER_TOP, Some(w - 2.0 * space::M));
-                if r.clicked() {
-                    s.asked = Some(Act::Fold(group.key.clone()));
-                }
-                if !folded.contains(&group.key) {
-                    spans.push((g, rect.left(), rect.right()));
-                }
-            }
-            Entry::Tab(id, node, name, g) => {
-                let tab = Rect::from_min_size(Pos2::new(left, strip.top() + pad), Vec2::new(w, TAB));
-                let response = ui.interact(tab, Id::NULL.with(("simple-tab", &id)), Sense::click_and_drag()).on_hover_text(&name);
-                let pane = shown.iter().position(|p| *p == id);
-                let lifted = pane == Some(l.focus());
-                let under = ui.rect_contains_pointer(tab);
-                if lifted {
-                    kit::shadow(ui, tab, TAB / 2.0, &kit::elevation::SEGMENT);
-                    draw::fill(ui, tab, TAB / 2.0, t.bg);
-                } else if pane.is_some() {
-                    draw::fill(ui, tab, TAB / 2.0, t.bg_active);
-                } else if under {
-                    draw::fill(ui, tab, TAB / 2.0, t.bg_hover);
-                }
-                let gx = tab.left() + space::M;
-                let glyph = glyph_of(app, &node);
-                kit::glyph(app, ui, glyph, Pos2::new(gx, tab.center().y - icon::MENU / 2.0), icon::MENU, tint_of(&node, &t));
-                let tx = gx + icon::MENU + space::XS;
-                draw::text(ui, tx, tab.center().y - line / 2.0, line, &name, font, if pane.is_some() { t.fg } else { t.fg_muted }, Align2::LEFT_TOP,
-                    Some((tab.right() - space::M - cross - tx).max(0.0)));
-                // The cross: on the lifted tab and under the pointer, as a browser's.
-                let close = Rect::from_center_size(Pos2::new(tab.right() - space::M - icon::SMALL / 2.0, tab.center().y), Vec2::splat(icon::SMALL + 4.0));
-                let shut = (lifted || under).then(|| ui.interact(close, Id::NULL.with(("simple-tab-close", &id)), Sense::click()).on_hover_text(x.get("simple.closeTab")));
-                if let Some(c) = &shut {
-                    if c.hovered() {
-                        draw::fill(ui, close, close.height() / 2.0, t.bg_hover);
-                    }
-                    kit::glyph(app, ui, "x", close.center() - Vec2::splat(icon::SMALL / 2.0), icon::SMALL, if c.hovered() { t.fg } else { t.fg_muted });
-                }
-                if let Some(span) = spans.last_mut().filter(|span| Some(span.0) == g) {
-                    span.2 = tab.right();
-                }
-                if response.middle_clicked() || shut.is_some_and(|c| c.clicked()) {
-                    s.asked = Some(Act::CloseTab(id.clone()));
-                } else if response.drag_started() {
-                    s.drag = Some(id.clone());
-                } else if response.clicked() {
-                    s.asked = Some(Act::Show(id.clone()));
-                    keyboard_to(ui, &node);
-                } else if response.secondary_clicked() && s.menu.is_none() {
-                    let at = response.interact_pointer_pos().unwrap_or(tab.left_bottom());
-                    let pane = pane.and_then(|i| panes.get(i).map(|r| (i, r.size())));
-                    s.menu = Some((Menu::new(at), card_menu(app, ws, l, &node, pane)));
-                }
-                out.push((id, tab));
-            }
-        }
-        left += w + space::HAIR;
-    }
-    for (g, from, to) in spans {
-        ui.painter().rect_filled(Rect::from_min_max(Pos2::new(from + 4.0, strip.bottom() - 3.0), Pos2::new(to - 4.0, strip.bottom() - 1.5)), 0.75, groups[g].colour);
-    }
-    let plus = Rect::from_min_size(Pos2::new(left, strip.top() + pad), Vec2::splat(TAB));
-    if kit::tool(app, ui, plus, Some("plus"), x.get("simple.newTab"), false, false).clicked() && s.menu.is_none() {
-        s.menu = Some((Menu::new(Pos2::new(plus.left(), strip.bottom() + space::XS)), new_menu(app)));
     }
     out
 }
@@ -1311,7 +1113,6 @@ fn apply(s: &mut State, app: &mut App, ui: &egui::Ui, ws: &Value, l: &mut Layout
                 s.deleting = Some(id);
             }
         }
-        Act::Fold(key) => l.fold(&key),
         Act::ToPage(id, page) => l.to_page(&id, page),
         // An extension's app: its card lands in the middle of the canvas's view, as from the canvas's Adicionar.
         Act::App(key) => {

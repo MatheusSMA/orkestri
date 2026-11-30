@@ -1073,11 +1073,11 @@ fn paint_tool(opened: &mut HashSet<String>, ui: &mut egui::Ui, at: Pos2, w: f32,
     }
 }
 
-/// White or black, whichever reads on `fill`.
 /// A Maestro's crown, the gold the phone shows it in.
 pub const MAESTRO_GOLD: Color32 = Color32::from_rgb(0xf0, 0xb4, 0x4c);
 
-fn ink_on(fill: Color32) -> Color32 {
+/// White or black, whichever reads on `fill`.
+pub(crate) fn ink_on(fill: Color32) -> Color32 {
     let luminance = 0.2126 * fill.r() as f32 + 0.7152 * fill.g() as f32 + 0.0722 * fill.b() as f32;
     if luminance > 160.0 { Color32::from_rgb(0x1c, 0x1c, 0x1e) } else { Color32::WHITE }
 }

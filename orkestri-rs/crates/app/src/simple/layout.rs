@@ -476,48 +476,6 @@ impl Layout {
         self.cur().tabs = tabs;
     }
 
-    /// A tab group's label pressed: its tabs fold away, or come back.
-    pub fn fold(&mut self, key: &str) {
-        let folded = &mut self.cur().folded;
-        match folded.iter().position(|k| k == key) {
-            Some(i) => {
-                folded.remove(i);
-            }
-            None => folded.push(key.to_owned()),
-        }
-    }
-}
-
-/// The tab groups of a row: the cards of `tabs` linked to each other (`links`, pairs of ids, directly or through others),
-/// each group in the row's order, the groups by their first tab. A card alone is in none.
-pub fn groups(tabs: &[String], links: &[(String, String)]) -> Vec<Vec<String>> {
-    let mut of: Vec<usize> = (0..tabs.len()).collect();
-    fn root(of: &mut [usize], i: usize) -> usize {
-        if of[i] != i {
-            of[i] = root(of, of[i]);
-        }
-        of[i]
-    }
-    for (a, b) in links {
-        if let (Some(a), Some(b)) = (tabs.iter().position(|t| t == a), tabs.iter().position(|t| t == b)) {
-            let (ra, rb) = (root(&mut of, a), root(&mut of, b));
-            of[ra.max(rb)] = ra.min(rb);
-        }
-    }
-    let mut out: Vec<Vec<String>> = vec![];
-    let mut heads: Vec<usize> = vec![];
-    for i in 0..tabs.len() {
-        let r = root(&mut of, i);
-        match heads.iter().position(|h| *h == r) {
-            Some(g) => out[g].push(tabs[i].clone()),
-            None => {
-                heads.push(r);
-                out.push(vec![tabs[i].clone()]);
-            }
-        }
-    }
-    out.retain(|g| g.len() > 1);
-    out
 }
 
 /// The row as it shows: each group's tabs right after its first one, the others where they are.
@@ -706,24 +664,6 @@ mod tests {
     }
 
     #[test]
-    fn linked_tabs_gather_as_groups_and_fold() {
-        let tabs = ids(&["a", "b", "c", "d", "e"]);
-        let links = vec![("d".to_string(), "a".to_string()), ("e".to_string(), "b".to_string()), ("b".to_string(), "x".to_string())];
-        let g = groups(&tabs, &links);
-        assert_eq!(g, vec![ids(&["a", "d"]), ids(&["b", "e"])]);
-        assert_eq!(gather(&tabs, &g), ids(&["a", "d", "b", "e", "c"]));
-        // Through another tab: one group.
-        let chain = vec![("a".to_string(), "c".to_string()), ("c".to_string(), "e".to_string())];
-        assert_eq!(groups(&tabs, &chain), vec![ids(&["a", "c", "e"])]);
-        assert!(groups(&tabs, &[]).is_empty());
-        let mut l = one(&["a", "b"], "a");
-        l.fold("a");
-        assert_eq!(l.pages[0].folded, ids(&["a"]));
-        l.fold("a");
-        assert!(l.pages[0].folded.is_empty());
-    }
-
-    #[test]
     fn ctrl_tab_and_ctrl_numbers_walk_the_row() {
         let order = ids(&["a", "b", "c"]);
         assert_eq!(next_tab(&order, Some("c"), true).as_deref(), Some("a"));
@@ -808,15 +748,4 @@ mod tests {
         assert!(matches!(&three.pages[0].tree, Tree::Split { row: true, b, .. } if matches!(**b, Tree::Split { row: false, .. })));
     }
 
-    // BUGS #75 (owner, 2026-11-19): a pipeline of notebook cells is one tab group, with the terminal linked to a cell.
-    #[test]
-    fn a_pipeline_of_cells_and_its_terminal_make_one_group() {
-        let ws = json!({
-            "cellConnections": [{ "id": "c1", "cellNodeIdA": "load", "cellNodeIdB": "plot" }, { "id": "c2", "cellNodeIdA": "plot", "cellNodeIdB": "sum" }],
-            "terminalLinks": [{ "id": "t1", "terminalId": "term", "targetId": "load" }],
-        });
-        let links: Vec<(String, String)> = crate::canvas::links_of(&ws).into_iter().map(|(_, a, b)| (a, b)).collect();
-        let tabs = ids(&["note", "sum", "term", "load", "plot"]);
-        assert_eq!(groups(&tabs, &links), vec![ids(&["sum", "term", "load", "plot"])]);
-    }
 }

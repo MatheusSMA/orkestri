@@ -3,7 +3,11 @@
 // runs an AI: its agentType, else the program of its command (Claude Code, Codex, Antigravity, OpenCode, Gemini); a
 // plain shell is none. A section per workspace, in the sidebar's order; inside, the workspace's order, agents linked to
 // each other (`super::linked`: through another card, a canvas group or an area too) gathered under their group's label
-// in the colour the tab row gives that group (`super::look`). A row: the terminal card's glyph in its colour (the plain
+// in the colour the tab row gives that group (`super::look`). Own (owner request 2026-11-30, BUGS #442: "em vez de aba
+// pode virar uma outra coisa ali na lateral ... mas pra tudo e tirar isso das abas"): the tab row is gone; the workspace
+// open now lists every card the simple view shows, the others their agents; the groups are the canvas's own (the ones
+// the person makes, as the phone lists them), folded by a press on their label; a row dragged onto a pane shows it there.
+// A row: the terminal card's glyph in its colour (the plain
 // terminal glyph reads as "sparkles"), its name, the time since its last output, and its state:
 //   working  a turning arc: its screen's text changed within activity.rs QUIET_MS (10 s) (BUGS #140: a repaint of the
 //            same screen, or a message it has not answered, is not work)
@@ -42,6 +46,10 @@ pub struct State {
     english: bool,
     accent: Color32,
     sections: Vec<Section>,
+    /// The workspace open when the rows were built: its section lists every card.
+    active: Option<String>,
+    /// Own (BUGS #442): the groups folded, by workspace and group id (this session only).
+    folded: std::collections::HashSet<(String, String)>,
     scroll: f32,
     /// Own (BUGS #139): terminals whose card is a plain shell but run an agent (`claude` typed in a canvas terminal), as
     /// their process trees last said, and when they were read.
@@ -81,12 +89,14 @@ struct Section {
 }
 
 enum Row {
-    Label(String, Color32),
+    /// A canvas group: its id, name, colour and how many rows it holds.
+    Label(String, String, Color32, usize),
     Agent(Agent),
 }
 
 struct Agent {
     node: String,
+    /// "" for a card that is no terminal: no state, no time.
     terminal: String,
     name: String,
     glyph: &'static str,
@@ -101,7 +111,7 @@ impl State {
         let all = &app.store.state.workspaces;
         self.gens.len() != all.len() || self.gens.iter().zip(all).any(|((id, g), w)| w["id"] != *id || w["generation"] != *g)
             || self.layout != app.shell.layout || self.presets != app.store.state.preferences["agentPresets"]
-            || self.english != app.texts.english || self.accent != app.theme.accent
+            || self.english != app.texts.english || self.accent != app.theme.accent || self.active.as_deref() != app.active_id()
     }
 
     fn build(&mut self, app: &App) {
@@ -110,22 +120,30 @@ impl State {
         self.layout = app.shell.layout.clone();
         self.presets = app.store.state.preferences["agentPresets"].clone();
         (self.english, self.accent) = (app.texts.english, app.theme.accent);
+        self.active = app.active_id().map(str::to_owned);
         let ids: Vec<String> = all.iter().filter_map(|w| w["id"].as_str().map(str::to_owned)).collect();
         self.sections = order(&app.shell.layout, &ids).iter().filter_map(|id| all.iter().find(|w| w["id"] == id.as_str())).filter_map(|ws| {
-            let (lines, groups) = lines_of(ws, &self.running);
-            let looks: Vec<(String, Color32)> = groups.iter().map(|g| super::look(app, ws, g)).collect();
+            let open = self.active.as_deref() == ws["id"].as_str();
+            let (lines, groups) = lines_of(ws, &self.running, open);
+            let colour = |g: &(String, String, Option<String>)| g.2.as_deref().and_then(draw::css_color).unwrap_or(app.theme.accent);
             let rows: Vec<Row> = lines.iter().enumerate().filter_map(|(i, line)| match line {
-                Line::Label(g) => Some(Row::Label(looks[*g].0.clone(), looks[*g].1)),
+                Line::Label(g) => {
+                    let name = if groups[*g].1.is_empty() { crate::cards::tools::pick(app, "Grupo", "Group").to_owned() } else { groups[*g].1.clone() };
+                    let count = lines.iter().filter(|l| matches!(l, Line::Agent(_, Some(x)) if x == g)).count();
+                    Some(Row::Label(groups[*g].0.clone(), name, colour(&groups[*g]), count))
+                }
                 Line::Agent(id, g) => {
                     let node = node_of(ws, id)?;
                     let terminal = &node["content"]["terminal"];
                     let glyph = match crate::canvas::glyph_of(node, &app.store.state.preferences) {
                         "terminal-window" => "sparkles",
-                        glyph => glyph,
+                        glyph if kind_of(node) == "terminal" => glyph,
+                        _ => super::glyph_of(app, node),
                     };
+                    let tint = if kind_of(node) == "terminal" { crate::cards::terminal::tint(terminal) } else { Some(super::tint_of(node, &app.theme)) };
                     let last = !matches!(lines.get(i + 1), Some(Line::Agent(_, next)) if next == g);
-                    Some(Row::Agent(Agent { node: id.clone(), terminal: terminal["id"].as_str().unwrap_or_default().to_owned(), name: super::name_of(app, node), glyph,
-                        tint: crate::cards::terminal::tint(terminal), group: g.map(|g| looks[g].1), last }))
+                    Some(Row::Agent(Agent { node: id.clone(), terminal: if kind_of(node) == "terminal" { terminal["id"].as_str().unwrap_or_default().to_owned() } else { String::new() },
+                        name: super::name_of(app, node), glyph, tint, group: g.map(|g| colour(&groups[g])), last }))
                 }
             }).collect();
             let name = ws["name"].as_str().unwrap_or_default().to_owned();
@@ -148,29 +166,34 @@ enum Line {
     Agent(String, Option<usize>),
 }
 
-/// The lines of workspace `ws`: its agents in its order, those of a group (two or more agents among cards linked to
-/// each other, as the tab row groups them) gathered at the first one under the group's label; and each group's cards,
-/// for its look.
-fn lines_of(ws: &Value, running: &std::collections::HashSet<String>) -> (Vec<Line>, Vec<Vec<String>>) {
+/// The lines of workspace `ws`: its cards (`all`: every card the simple view shows, else its agents) in its order, those
+/// of a canvas group (BUGS #442: the groups the person makes on the canvas, as the phone lists them) gathered at the
+/// first one under the group's label; and those groups: (id, name, colour).
+fn lines_of(ws: &Value, running: &std::collections::HashSet<String>, all: bool) -> (Vec<Line>, Vec<(String, String, Option<String>)>) {
     let held = super::holders(ws);
-    let agents: Vec<String> = ws["nodes"].as_array().into_iter().flatten().filter(|n| is_agent(n, running)).filter_map(|n| n["id"].as_str().map(str::to_owned)).collect();
-    let (mut groups, mut cards) = (vec![], vec![]);
-    for group in layout::groups(&super::shown(ws), &super::linked(ws)) {
-        let mine: Vec<String> = agents.iter().filter(|a| group.contains(held.get(a.as_str()).unwrap_or(a))).cloned().collect();
-        if mine.len() > 1 {
+    let items: Vec<String> = if all { super::shown(ws) } else {
+        ws["nodes"].as_array().into_iter().flatten().filter(|n| is_agent(n, running)).filter_map(|n| n["id"].as_str().map(str::to_owned)).collect()
+    };
+    // A member of a band or a stack is in its holder's group when it has none of its own.
+    let group_of = |id: &str| node_of(ws, id).and_then(|n| n["groupId"].as_str()).or_else(|| node_of(ws, held.get(id)?)?["groupId"].as_str()).map(str::to_owned);
+    let (mut defs, mut groups) = (vec![], vec![]);
+    for g in ws["groups"].as_array().into_iter().flatten() {
+        let gid = g["id"].as_str().unwrap_or_default();
+        let mine: Vec<String> = items.iter().filter(|i| group_of(i).as_deref() == Some(gid)).cloned().collect();
+        if !mine.is_empty() {
+            defs.push((gid.to_owned(), g["name"].as_str().unwrap_or_default().trim().to_owned(), g["colorHex"].as_str().map(str::to_owned)));
             groups.push(mine);
-            cards.push(group);
         }
     }
     let mut lines = vec![];
-    for id in layout::gather(&agents, &groups) {
+    for id in layout::gather(&items, &groups) {
         let g = groups.iter().position(|g| g.contains(&id));
         if let Some(g) = g && groups[g][0] == id {
             lines.push(Line::Label(g));
         }
         lines.push(Line::Agent(id, g));
     }
-    (lines, cards)
+    (lines, defs)
 }
 
 /// The workspaces in the sidebar's order: its top (a folder's in it), then its groups'.
@@ -372,6 +395,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     let mut y = list.top() - s.scroll;
     let mut wake = f64::INFINITY;
     let mut pressed = None;
+    let (mut fold, mut dragged) = (None, None);
     for (n, section) in s.sections.iter().enumerate() {
         if n > 0 {
             y += space::S;
@@ -380,18 +404,28 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         draw::text(lui, list.left() + 6.5, y + HEADING - l - 3.0, l, &section.name, f, t.fg_muted, Align2::LEFT_TOP, Some(list.width() - 13.0));
         y += HEADING;
         let mut bar = y;
+        let mut shut = false;
         for row in &section.rows {
             let a = match row {
-                Row::Label(name, colour) => {
+                Row::Label(key, name, colour, count) => {
                     let (f, l) = type_::UI_MEDIUM;
-                    let w = (space::M + draw::width(lui, name, f).ceil() + 1.0 + space::M).min(list.width() - INSET);
+                    let key = (section.id.clone(), key.clone());
+                    shut = s.folded.contains(&key);
+                    let name = if shut { format!("{name} · {count}") } else { name.clone() };
+                    let w = (space::M + draw::width(lui, &name, f).ceil() + 1.0 + space::M).min(list.width() - INSET);
                     let pill = Rect::from_min_size(Pos2::new(list.left() + 6.5, y + 3.0), Vec2::new(w, LABEL));
-                    draw::fill(lui, pill, LABEL / 2.0, *colour);
-                    draw::text(lui, pill.center().x, pill.center().y - l / 2.0, l, name, f, Color32::WHITE, Align2::CENTER_TOP, Some(w - 2.0 * space::M));
+                    let r = lui.interact(pill, Id::NULL.with(("simple-group-label", &key)), Sense::click());
+                    draw::fill(lui, pill, LABEL / 2.0, if r.hovered() { colour.gamma_multiply(0.85) } else { *colour });
+                    // BUGS #441: on a light group colour (Codex's white) the name was white on white.
+                    draw::text(lui, pill.center().x, pill.center().y - l / 2.0, l, &name, f, crate::cards::terminal::ink_on(*colour), Align2::CENTER_TOP, Some(w - 2.0 * space::M));
+                    if r.clicked() {
+                        fold = Some(key);
+                    }
                     y = pill.bottom() + GAP;
                     bar = y;
                     continue;
                 }
+                Row::Agent(a) if shut && a.group.is_some() => continue,
                 Row::Agent(a) => a,
             };
             let row = Rect::from_min_max(Pos2::new(list.left() + if a.group.is_some() { INSET } else { 0.0 }, y), Pos2::new(list.right(), y + ROW));
@@ -402,25 +436,39 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
             if row.bottom() < list.top() || row.top() > list.bottom() {
                 continue;
             }
-            let r = lui.interact(row, Id::NULL.with(("simple-agent", &section.id, &a.node)), if section.read_only { Sense::hover() } else { Sense::click() });
+            let open = active.as_deref() == Some(section.id.as_str());
+            let r = lui.interact(row, Id::NULL.with(("simple-agent", &section.id, &a.node)), match () {
+                _ if section.read_only => Sense::hover(),
+                _ if open => Sense::click_and_drag(),
+                _ => Sense::click(),
+            });
+            if open && r.drag_started() {
+                dragged = Some(a.node.clone());
+            }
             let hover = lui.ctx().animate_bool_with_time_and_easing(r.id, r.hovered() && !section.read_only, 0.15, crate::shell::ease);
             let chosen = active.as_deref() == Some(section.id.as_str()) && lit.as_deref() == Some(a.node.as_str());
             if chosen {
                 draw::fill(lui, row, 6.125, t.sidebar_active);
-                app.notifications.seen(&a.terminal);
-                looked(&a.terminal);
+                if !a.terminal.is_empty() {
+                    app.notifications.seen(&a.terminal);
+                    looked(&a.terminal);
+                }
             } else if hover > 0.0 {
                 draw::fill(lui, row, 6.125, t.sidebar_hover.gamma_multiply(hover));
             }
-            let quiet = app.terminals.manager.as_ref().and_then(|m| m.still_ms(&a.terminal));
-            let state = status(app, lui, &a.terminal);
+            let terminal = !a.terminal.is_empty();
+            let quiet = app.terminals.manager.as_ref().and_then(|m| m.still_ms(&a.terminal)).filter(|_| terminal);
+            let state = if terminal { status(app, lui, &a.terminal) } else { Mark::Idle };
             let dim = if state == Mark::Stopped { 0.45 } else { 1.0 };
             let mid = row.center().y;
             crate::ui::glyph(app, lui, a.glyph, Pos2::new(row.left() + 6.5, mid - 8.0), 16.0, a.tint.unwrap_or(t.fg_muted).gamma_multiply(dim));
             let dot = Pos2::new(row.right() - 8.0 - 5.0, mid);
-            wake = wake.min(paint_mark(lui, dot, state, &t));
-            let _ = lui.interact(Rect::from_center_size(dot, Vec2::splat(12.0)), r.id.with("mark"), Sense::hover()).on_hover_text(label(app, state));
-            let mut end = dot.x - 5.0 - space::S;
+            let mut end = row.right() - space::S;
+            if terminal {
+                wake = wake.min(paint_mark(lui, dot, state, &t));
+                let _ = lui.interact(Rect::from_center_size(dot, Vec2::splat(12.0)), r.id.with("mark"), Sense::hover()).on_hover_text(label(app, state));
+                end = dot.x - 5.0 - space::S;
+            }
             if let Some(q) = quiet {
                 let (text, next) = ago(q);
                 wake = wake.min(next as f64 / 1000.0);
@@ -444,7 +492,13 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     if wake.is_finite() {
         ui.ctx().request_repaint_after(std::time::Duration::from_secs_f64(wake.max(0.01)));
     }
+    if let Some(key) = fold && !s.folded.remove(&key) {
+        s.folded.insert(key);
+    }
     app.simple.agents = s;
+    if dragged.is_some() {
+        app.simple.drag = dragged;
+    }
     if let Some((ws, node, terminal)) = pressed {
         if app.active_id() != Some(ws.as_str()) {
             app.switch_to(&ws);
@@ -489,10 +543,10 @@ mod tests {
         }
     }
 
-    // BUGS #111 (owner, 2026-11-20): agents linked to each other stand together under their group's label, at the place
-    // of the first one; a link through a note, a canvas group or an area counts; a group with one agent is no group.
+    // BUGS #442 (owner, 2026-11-30): the groups are the canvas's own, not links: the cards of a group stand together under
+    // its label at the place of the first one, a group of one too; the open workspace lists every card, others agents.
     #[test]
-    fn linked_agents_are_gathered_under_their_group_in_the_workspaces_order() {
+    fn cards_are_gathered_under_their_canvas_group_in_the_workspaces_order() {
         let mut far = terminal("F", "codex", "codex", "");
         far["frame"]["x"] = json!(900);
         let ws = json!({ "id": "W",
@@ -507,23 +561,16 @@ mod tests {
         let mut w = ws.clone();
         w["nodes"][8]["groupId"] = json!("G");
         w["nodes"][9]["groupId"] = json!("G");
-        let (lines, cards) = lines_of(&w, &Default::default());
+        w["nodes"][3]["groupId"] = json!("G");
+        w["nodes"][1]["groupId"] = json!("G");
+        let (lines, groups) = lines_of(&w, &Default::default(), false);
         let a = |id: &str, g: Option<usize>| Line::Agent(id.into(), g);
-        assert_eq!(lines, [Line::Label(0), a("A", Some(0)), a("D", Some(0)), a("B", None), Line::Label(1), a("C", Some(1)), a("F", Some(1)), a("E", None), a("H", None)],
-            "A and D through the note, C and F through the area; E's link is to a shell; H's group holds no other agent");
-        assert_eq!(cards[0], ["A", "N", "D"]);
-    }
-
-    // The same group has the same colour in the tab row and in the sidebar: its leader is its first terminal in the
-    // workspace's order, whatever order the members come in.
-    #[test]
-    fn a_groups_leader_follows_the_workspaces_order_not_the_tabs() {
-        let ws = json!({ "nodes": [card("N", "stickyNote", 0.0, None), terminal("A", "codex", "codex", "#34c759"), terminal("B", "claudeCode", "claude", "#ff9500")] });
-        let ids = |l: &[&str]| l.iter().map(|s| s.to_string()).collect::<Vec<_>>();
-        let lead = |l: &[&str]| super::super::leader(&ws, &ids(l)).unwrap()["id"].clone();
-        assert_eq!(lead(&["B", "N", "A"]), "A");
-        assert_eq!(lead(&["A", "B"]), "A");
-        assert_eq!(lead(&["N"]), "N", "no terminal: its first card");
+        assert_eq!(lines, [a("A", None), a("B", None), a("C", None), a("D", None), a("F", None), a("E", None), Line::Label(0), a("H", Some(0))],
+            "links make no group; H's canvas group holds only one agent (the shell and the note are no agents)");
+        assert_eq!(groups, [("G".to_owned(), String::new(), None)]);
+        let (lines, _) = lines_of(&w, &Default::default(), true);
+        assert_eq!(lines, [a("A", None), Line::Label(0), a("S", Some(0)), a("N", Some(0)), a("H", Some(0)), a("B", None), a("C", None), a("D", None), a("F", None), a("E", None)],
+            "every card the simple view shows (not the text), the group's at the first of them");
     }
 
     #[test]
