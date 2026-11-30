@@ -1,7 +1,7 @@
 {
   "id": "orkestri.vectorcraft",
   "name": "VectorCraft",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/vectorcraft",
@@ -63,6 +63,15 @@
             "run",
             "view.screenMode",
             "{\"mode\":0}"
+          ],
+          "scale": [
+            "run",
+            "prefs.set",
+            "{\"key\":\"uiScaling\",\"value\":${scale}}"
+          ],
+          "scaleRange": [
+            0.75,
+            2.0
           ]
         }
       }

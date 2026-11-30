@@ -1,7 +1,7 @@
 {
   "id": "orkestri.wordcraft",
   "name": "WordCraft",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/wordcraft",
@@ -69,6 +69,10 @@
             "call",
             "ui.interfaceSize",
             "{\"percent\":${percent}}"
+          ],
+          "scaleRange": [
+            50,
+            300
           ]
         }
       }

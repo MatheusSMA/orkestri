@@ -1,7 +1,7 @@
 {
   "id": "orkestri.figcraft",
   "name": "FigCraft",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/figcraft",
@@ -67,6 +67,15 @@
             "run",
             "view.toggleUi",
             "{\"on\":false}"
+          ],
+          "scale": [
+            "run",
+            "pref.uiScale",
+            "{\"scale\":${scale}}"
+          ],
+          "scaleRange": [
+            0.75,
+            3
           ]
         }
       }

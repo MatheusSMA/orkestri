@@ -10,6 +10,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### New
 
+- FigCraft, PhotoCraft, FilmCraft, VectorCraft e GridCraft acompanham o zoom do canvas como o WordCraft, então a janela sempre cabe no card (pacotes Craft 1.2.5).
 - Lápis: cor, espessura, traço, preenchimento, cantos e tamanho do texto ficam numa barra fina à esquerda do canvas, como no Excalidraw; o ⋮ no fim da barra tem pincel, desenho inteligente, marca-texto e as outras formas. Cantos em 0 deixam a forma com canto reto.
 
 ## 0.1.116 (2026-11-30)

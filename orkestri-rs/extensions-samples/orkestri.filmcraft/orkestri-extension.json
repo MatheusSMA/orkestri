@@ -1,7 +1,7 @@
 {
   "id": "orkestri.filmcraft",
   "name": "FilmCraft",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/filmcraft",
@@ -64,6 +64,21 @@
             "run",
             "view.fullScreenProgram",
             "{}"
+          ],
+          "scale": [
+            "run",
+            "prefs.set",
+            "{\"key\":\"appearance.uiScale\",\"value\":\"${percent}\"}"
+          ],
+          "scaleSteps": [
+            75,
+            100,
+            125,
+            150,
+            175,
+            200,
+            250,
+            300
           ]
         }
       }

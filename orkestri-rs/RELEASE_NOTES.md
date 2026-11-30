@@ -24,6 +24,7 @@ outside a bullet list, or an extension bullet without its id.
 
 ### New
 
+- FigCraft, PhotoCraft, FilmCraft, VectorCraft and GridCraft follow the canvas zoom like WordCraft, so their window always fits its card (Craft packages 1.2.5).
 - Pencil: its colour, width, line, fill, corners and text size sit in a thin column at the left of the canvas, as in Excalidraw; the ⋮ at the end of its bar has the brush, smart drawing, highlighter and the other shapes. Corners at 0 draw sharp edges.
 
 ## 0.1.116 (2026-11-30)

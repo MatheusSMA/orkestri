@@ -1224,7 +1224,9 @@ package as `controller.exe`).
   menus and the search). Focus puts the program in full screen; the card puts its window back in place every frame.
 - **Scale with the canvas** (BUGS #427, packages 1.2.4): `views.scale`, an op of the controller with `${percent}`, sent
   as the card zooms with 100 x Orkestri's scale x the zoom (50..300), the latest last (`app_window::scale_ui`).
-  WordCraft's: `call ui.interfaceSize {"percent":${percent}}`; the other Craft apps have no such method yet.
+  WordCraft's: `call ui.interfaceSize {"percent":${percent}}`. Own (BUGS #432, packages 1.2.5): `${scale}` / `${scalePercent}`
+  are a multiple of the monitor's scale (FigCraft, VectorCraft / GridCraft), `views.scaleRange` and `views.scaleSteps` hold
+  the value where the app takes it (PhotoCraft and FilmCraft take fixed steps). DeckCraft, SoundCraft and AniCraft have none.
 - **Design is FigCraft from the store** (BUGS #422, replacing #401): no built-in Design card and no fetch on its own;
   once `orkestri.figcraft` is installed and enabled, the tool bar's Design and Adicionar › Design open its card
   (`modules::UNLOCKED` "design", `extensions::open_design`), and it is not listed again among the extensions' apps.

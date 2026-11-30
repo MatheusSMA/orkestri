@@ -63,8 +63,17 @@ VIEWS = {
 }
 
 # BUGS #427: the op that draws the app's interface at the canvas's scale (`${percent}`, 50..300), sent as the card zooms.
+# BUGS #432: the five that have one (the others have no interface size to set from outside: DeckCraft, SoundCraft,
+# AniCraft). ${percent} is Orkestri's content scale in percent, ${scale} a multiple of the monitor's, ${scalePercent} that
+# multiple in percent; range and steps in that unit (from each app's source at its pinned tag).
 SCALE = {
-    "wordcraft": ["call", "ui.interfaceSize", '{"percent":${percent}}'],
+    "wordcraft": {"scale": ["call", "ui.interfaceSize", '{"percent":${percent}}'], "scaleRange": [50, 300]},
+    "figcraft": {"scale": ["run", "pref.uiScale", '{"scale":${scale}}'], "scaleRange": [0.75, 3]},
+    "photocraft": {"scale": ["run", "prefs.set", '{"values":{"interface.uiScale":"${percent}"}}'],
+                   "scaleSteps": [75, 80, 85, 90, 95, 100, 105, 110, 115, 120, 125, 150, 175, 200, 250, 300]},
+    "filmcraft": {"scale": ["run", "prefs.set", '{"key":"appearance.uiScale","value":"${percent}"}'], "scaleSteps": [75, 100, 125, 150, 175, 200, 250, 300]},
+    "vectorcraft": {"scale": ["run", "prefs.set", '{"key":"uiScaling","value":${scale}}'], "scaleRange": [0.75, 2.0]},
+    "gridcraft": {"scale": ["run", "view.interfaceScale", '{"percent":${scalePercent}}'], "scaleRange": [75, 200]},
 }
 
 for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open_, new_, save_, example) in APPS:
@@ -77,7 +86,7 @@ for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open
     # BUGS #397: the folder of the apps' themes, where Orkestri writes its own (they follow the canvas's colours).
     env = {**({token_env: "${token}"} if token_env else {}), "CRAFT_SUITE_DIR": "${dataPath}/themes", "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json", "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"}
     manifest = {
-        "id": ext, "name": name, "version": "1.2.4", "publisher": "orkestri",
+        "id": ext, "name": name, "version": "1.2.5", "publisher": "orkestri",
         "author": "ArtCraft (storytold)", "authorUrl": f"https://github.com/storytold/{app}",
         "description": f"{name}, {what}, open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. "
                        f"Installing it downloads {name} {ver} for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). "
@@ -92,7 +101,7 @@ for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open
             "command": exe, "args": ["--control", "${port}", *(["--automation-read-root", "${folder}", "--automation-write-root", "${folder}"] if app in ("photocraft", "figcraft") else []), "${file}"],
             **({"env": env} if env else {}),
             "controller": {"command": "${extensionPath}/controller.exe", "args": ["--auth", auth]},
-            **({"views": {"result": VIEWS[app][0], "tools": VIEWS[app][1], **({"scale": SCALE[app]} if app in SCALE else {})}} if app in VIEWS else {}),
+            **({"views": {"result": VIEWS[app][0], "tools": VIEWS[app][1], **SCALE.get(app, {})}} if app in VIEWS else {}),
         }]},
     }
     with open(os.path.join(dest, "orkestri-extension.json"), "w", encoding="utf-8", newline="\n") as f:

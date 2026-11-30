@@ -120,8 +120,10 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     // Own (owner request 2026-11-30, BUGS #427: "o conteudo precisa dar fit na janela sempre ... quando dou zoom in ou
     // zoom out ele n fica certinho na janela"): a program whose package names `views.scale` draws its interface at the
     // canvas's scale, so its window shows the same as the card at every zoom.
-    if matches!(state, Body::Window) && let Some(op) = crate::extensions::enabled_spec(app, &key).map(|s| s["views"]["scale"].clone()).filter(Value::is_array) {
-        scale_ui(&node, &op, ((ui.ctx().pixels_per_point() * z * 100.0).round() as u32).clamp(50, 300));
+    if matches!(state, Body::Window) && let Some(views) = crate::extensions::enabled_spec(app, &key).map(|s| s["views"].clone()).filter(|v| v["scale"].is_array()) {
+        let ppp = ui.ctx().pixels_per_point();
+        let native = ui.ctx().native_pixels_per_point().unwrap_or(ppp);
+        scale_ui(&node, &views["scale"], scale_value(&views, ppp * z, native));
     }
     let radius = draw::radius_of(8.125 * z);
     let corners = CornerRadius { nw: 0, ne: 0, sw: radius.sw, se: radius.se };
@@ -361,17 +363,35 @@ fn apply_once(node: &str, views: &Value) {
     });
 }
 
-/// Own (BUGS #427): card `node`'s program told to draw its interface at `percent` (`op`, its words with `${percent}`): on
-/// a thread, the latest percent last (a zoom gesture changes it every frame), again for a new window of the program; a
-/// program still starting is tried a few times.
-fn scale_ui(node: &str, op: &Value, percent: u32) {
-    // By card: the percent wanted, the window and percent last put, and whether a thread is at it.
-    static SCALES: std::sync::Mutex<Option<std::collections::HashMap<String, (u32, (isize, u32), bool)>>> = std::sync::Mutex::new(None);
+/// Own (BUGS #427, #432: "o zoom tem q ser em todos os craft"): the value of the program's interface size for the canvas
+/// drawing its content at `content` pixels a point (Orkestri's scale times the zoom) on a monitor of `native`, in the unit
+/// its op names: `${percent}` that scale in percent (WordCraft, PhotoCraft, FilmCraft), `${scale}` a multiple of the
+/// monitor's own (FigCraft, VectorCraft), `${scalePercent}` that multiple in percent (GridCraft). Kept within
+/// `views.scaleRange` (in that unit; else 50..300 percent or 0.5..3), on the nearest of `views.scaleSteps` when named.
+fn scale_value(views: &Value, content: f32, native: f32) -> String {
+    let text: String = views["scale"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+    let factor = text.contains("${scale}");
+    let relative = factor || text.contains("${scalePercent}");
+    let mut v = if relative { content / native.max(0.1) } else { content } as f64 * if factor { 1.0 } else { 100.0 };
+    let range = |i: usize, or: f64| views["scaleRange"][i].as_f64().unwrap_or(or);
+    v = v.clamp(range(0, if factor { 0.5 } else { 50.0 }), range(1, if factor { 3.0 } else { 300.0 }));
+    if let Some(steps) = views["scaleSteps"].as_array().filter(|s| !s.is_empty()) {
+        v = steps.iter().filter_map(Value::as_f64).min_by(|a, b| (a - v).abs().total_cmp(&(b - v).abs())).unwrap_or(v);
+    }
+    if factor { format!("{:.2}", v) } else { format!("{}", v.round() as i64) }
+}
+
+/// Own (BUGS #427): card `node`'s program told to draw its interface at `value` (`op`, its words with `${percent}`,
+/// `${scale}` or `${scalePercent}`): on a thread, the latest value last (a zoom gesture changes it every frame), again
+/// for a new window of the program; a program still starting is tried a few times.
+fn scale_ui(node: &str, op: &Value, value: String) {
+    // By card: the value wanted, the window and value last put, and whether a thread is at it.
+    static SCALES: std::sync::Mutex<Option<std::collections::HashMap<String, (String, (isize, String), bool)>>> = std::sync::Mutex::new(None);
     let window = crate::native_window::window_of(node);
     let mut all = SCALES.lock().unwrap();
-    let s = all.get_or_insert_with(Default::default).entry(node.to_owned()).or_insert((0, (0, 0), false));
-    s.0 = percent;
-    if s.2 || s.1 == (window, percent) {
+    let s = all.get_or_insert_with(Default::default).entry(node.to_owned()).or_insert((String::new(), (0, String::new()), false));
+    s.0 = value.clone();
+    if s.2 || s.1 == (window, value.clone()) {
         return;
     }
     s.2 = true;
@@ -379,14 +399,15 @@ fn scale_ui(node: &str, op: &Value, percent: u32) {
     std::thread::spawn(move || {
         let mut tries = 0;
         loop {
-            let want = SCALES.lock().unwrap().as_ref().and_then(|m| m.get(&id)).map_or(percent, |s| s.0);
-            let words: Vec<Value> = op.as_array().into_iter().flatten().map(|w| w.as_str().map_or(w.clone(), |t| json!(t.replace("${percent}", &want.to_string())))).collect();
+            let want = SCALES.lock().unwrap().as_ref().and_then(|m| m.get(&id)).map_or(value.clone(), |s| s.0.clone());
+            let put = |t: &str| ["${percent}", "${scalePercent}", "${scale}"].iter().fold(t.to_owned(), |t, k| t.replace(k, &want));
+            let words: Vec<Value> = op.as_array().into_iter().flatten().map(|w| w.as_str().map_or(w.clone(), |t| json!(put(t)))).collect();
             let done = words.split_first().is_some_and(|(o, args)| crate::app_bridge::call(&id, &id, o.as_str().unwrap_or_default(), args, "", std::time::Duration::from_secs(10)).is_ok());
             tries += 1;
             let mut all = SCALES.lock().unwrap();
             let Some(s) = all.as_mut().and_then(|m| m.get_mut(&id)) else { return };
             if done {
-                s.1 = (window, want);
+                s.1 = (window, want.clone());
             }
             if s.0 == s.1.1 || (!done && tries >= 10) {
                 s.2 = false;
@@ -443,5 +464,24 @@ fn wake_before_release(app: &mut App, workspace: &str, node: &str, f: &Value) {
             crate::native_window::mute(&program, false);
         }
         patch(app, workspace, node, json!({ "muted": false, "resting": false }));
+    }
+}
+
+#[cfg(test)]
+mod scale_tests {
+    use super::scale_value;
+    use serde_json::json;
+
+    // BUGS #432: each Craft app's interface size in its own unit, within its range and on its steps.
+    #[test]
+    fn each_app_gets_its_interface_size_in_its_own_unit() {
+        let views = |op: &str, extra: serde_json::Value| { let mut v = json!({ "scale": ["run", "x", op] }); v.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone()); v };
+        // Orkestri at 1.5 on a monitor of 1.5, the canvas at 50%: the content at 0.75 a point.
+        assert_eq!(scale_value(&views("{\"percent\":${percent}}", json!({})), 0.75, 1.5), "75");
+        assert_eq!(scale_value(&views("{\"scale\":${scale}}", json!({ "scaleRange": [0.75, 3] })), 0.75, 1.5), "0.75", "half the monitor's, held at the least");
+        assert_eq!(scale_value(&views("{\"scale\":${scale}}", json!({ "scaleRange": [0.75, 3] })), 1.8, 1.5), "1.20");
+        assert_eq!(scale_value(&views("{\"percent\":${scalePercent}}", json!({ "scaleRange": [75, 200] })), 3.6, 1.5), "200");
+        assert_eq!(scale_value(&views("\"${percent}\"", json!({ "scaleSteps": [75, 100, 125, 150] })), 1.32, 1.0), "125");
+        assert_eq!(scale_value(&views("{\"percent\":${percent}}", json!({})), 9.0, 1.0), "300", "a sane most when none is named");
     }
 }

@@ -1,7 +1,7 @@
 {
   "id": "orkestri.gridcraft",
   "name": "GridCraft",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/gridcraft",
@@ -64,6 +64,15 @@
             "call",
             "ui.set",
             "{\"ribbonCollapsed\":false,\"formulaBar\":true}"
+          ],
+          "scale": [
+            "run",
+            "view.interfaceScale",
+            "{\"percent\":${scalePercent}}"
+          ],
+          "scaleRange": [
+            75,
+            200
           ]
         }
       }

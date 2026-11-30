@@ -1,7 +1,7 @@
 {
   "id": "orkestri.photocraft",
   "name": "PhotoCraft",
-  "version": "1.2.4",
+  "version": "1.2.5",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/photocraft",
@@ -67,6 +67,29 @@
             "run",
             "view.screenMode.standard",
             "{}"
+          ],
+          "scale": [
+            "run",
+            "prefs.set",
+            "{\"values\":{\"interface.uiScale\":\"${percent}\"}}"
+          ],
+          "scaleSteps": [
+            75,
+            80,
+            85,
+            90,
+            95,
+            100,
+            105,
+            110,
+            115,
+            120,
+            125,
+            150,
+            175,
+            200,
+            250,
+            300
           ]
         }
       }
