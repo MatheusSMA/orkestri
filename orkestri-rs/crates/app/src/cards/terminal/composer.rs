@@ -274,6 +274,12 @@ pub(super) enum Act {
     Computer,
     /// Own (owner request 2026-11-24, BUGS #235): makes a card of this kind beside the terminal, linked, and mentions it.
     Create(&'static str),
+    /// Own (owner request 2026-11-30, BUGS #425): app `n` of the extensions' window apps (`extensions::usable`) in a card
+    /// beside the terminal, linked, and its mention.
+    App(usize),
+    /// Own (BUGS #425: "de maneira resumida pra não ficar gigante"): a long section folded into one row while no word is
+    /// typed; taking it types the word that shows the section (0: Criar, 1: Usar).
+    More(u8),
     /// A feature this version does not have: drawn as the others, faded, "(Indisponível)".
     Unavailable,
 }
@@ -303,17 +309,17 @@ pub(super) const COMPUTER: &str = "(você pode usar este computador: `orkestri c
 /// The rows for the word typed after `@`: the connections, CONTEXTO and AÇÕES, each heading kept only over a row shown
 /// (`portals`: the portals module is on). Also the picker of a terminal's own input (mention.rs, BUGS #129).
 /// Own (BUGS #235): the cards "Criar …" of the `@` menu makes, with their glyph.
-pub(super) const CREATABLE: [(&str, &str); 11] = [("tasks", "square-kanban"), ("checklist", "list-checks"), ("calendar", "calendar"), ("device", "smartphone"),
-    ("git", "git-branch"), ("apiClient", "send"), ("imageFlow", "image"), ("bot", "messages-square"), ("design", "pencil-ruler"),
+pub(super) const CREATABLE: [(&str, &str); 10] = [("tasks", "square-kanban"), ("checklist", "list-checks"), ("calendar", "calendar"), ("device", "smartphone"),
+    ("git", "git-branch"), ("apiClient", "send"), ("imageFlow", "image"), ("bot", "messages-square"),
     ("board", "pencil"), ("sketch", "shapes")]; // Own (BUGS #248): a drawing board of Orkestri's own; Diff is inside Git (BUGS #245)
 
 #[cfg(test)] // only the tests reach it (the `@` menu of a window card checks it gives the composer's rows)
 pub(super) fn rows(x: crate::texts::Texts, portals: bool, targets: &[Target], word: &str) -> Vec<Row> {
-    rows_with(x, portals, targets, word, &[])
+    rows_with(x, portals, targets, word, &[], &[])
 }
 
-/// The rows, with "Criar …" for each kind of `creatable` (the modules on).
-pub(super) fn rows_with(x: crate::texts::Texts, portals: bool, targets: &[Target], word: &str, creatable: &[&'static str]) -> Vec<Row> {
+/// The rows, with "Criar …" for each kind of `creatable` (the modules on) and "Usar …" for each of `apps` (name, glyph).
+pub(super) fn rows_with(x: crate::texts::Texts, portals: bool, targets: &[Target], word: &str, creatable: &[&'static str], apps: &[(String, &'static str)]) -> Vec<Row> {
     let row = |label: &str, glyph, color, act| Row { label: label.to_owned(), glyph, color, act: Some(act) };
     // TERMINAIS: each linked terminal by its own name, its glyph in its colour (as its card's header draws them); CONEXÕES:
     // everything else linked to it, each with its kind's glyph (owner report 58, 2026-11-19).
@@ -331,7 +337,16 @@ pub(super) fn rows_with(x: crate::texts::Texts, portals: bool, targets: &[Target
         ("mention.create", CREATABLE.iter().filter(|(k, _)| creatable.contains(k)).map(|(k, glyph)| {
             row(&format!("{} {}", x.get("mention.createOne"), x.get(&format!("modules.{k}"))), glyph, None, Act::Create(k))
         }).collect()),
+        ("mention.apps", apps.iter().enumerate().map(|(i, (name, glyph))| row(&format!("{} {name}", x.get("mention.useOne")), glyph, None, Act::App(i))).collect()),
     ];
+    // BUGS #425: past three rows, Criar and Usar are one row each until a word is typed.
+    let sections: Vec<(&str, Vec<Row>)> = sections.into_iter().map(|(heading, items)| match heading {
+        "mention.create" | "mention.apps" if word.is_empty() && items.len() > 3 => {
+            let (key, n, glyph) = if heading == "mention.create" { ("mention.createOne", 0, "plus") } else { ("mention.useOne", 1, "box") };
+            (heading, vec![row(&format!("{}…", x.get(key)), glyph, None, Act::More(n))])
+        }
+        _ => (heading, items),
+    }).collect();
     let word = word.to_lowercase();
     let mut out = vec![];
     for (heading, items) in sections {
@@ -369,7 +384,8 @@ pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targ
         return None;
     };
     let creatable: Vec<&'static str> = CREATABLE.iter().map(|(k, _)| *k).filter(|k| app.modules.kind_on(k)).collect();
-    let list = rows_with(app.texts, app.modules.on("portal"), targets, &word, &creatable);
+    let apps = app_rows(app);
+    let list = rows_with(app.texts, app.modules.on("portal"), targets, &word, &creatable, &apps);
     let acting: Vec<usize> = (0..list.len()).filter(|i| list[*i].act.is_some()).collect();
     if acting.is_empty() {
         app.terminals.composer.mention = None;
@@ -413,6 +429,8 @@ pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targ
         Act::Portal => format!("@{} ", app.texts.get("mention.portal")), Act::Computer => COMPUTER.to_owned(),
         // BUGS #235: the card is made and linked now; its name goes in the message as a mention (sent once it is listed).
         Act::Create(kind) => crate::cards::create_linked(app, workspace, node_id, kind).map(|name| format!("@{name} ")).unwrap_or_default(),
+        Act::App(i) => app_linked(app, workspace, node_id, i).map(|name| format!("@{name} ")).unwrap_or_default(),
+        Act::More(n) => format!("@{}", more_word(app, n)),
         _ => String::new() };
     match act {
         Act::Prompts => crate::settings::open_at(app, "agents", "prompts"),
@@ -428,6 +446,22 @@ pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targ
         egui::TextEdit::store_state(ui.ctx(), field_id, s);
     }
     Some(chars[..at].iter().copied().chain(put.chars()).chain(chars[end..].iter().copied()).collect())
+}
+
+/// Own (BUGS #425): the window apps of the installed extensions as the `@` menu lists them (name, glyph).
+pub(super) fn app_rows(app: &App) -> Vec<(String, &'static str)> {
+    crate::extensions::usable(app, false).into_iter().map(|(_, name, glyph)| (name, glyph)).collect()
+}
+
+/// Own (BUGS #425): app `i` of `app_rows` in its card beside terminal `terminal`, linked; the card's name.
+pub(super) fn app_linked(app: &mut App, workspace: &str, terminal: &str, i: usize) -> Option<String> {
+    let (key, name, _) = crate::extensions::usable(app, false).into_iter().nth(i)?;
+    crate::cards::app_linked(app, workspace, terminal, &key, &name)
+}
+
+/// Own (BUGS #425): the word that unfolds section `n` (0 Criar, 1 Usar).
+pub(super) fn more_word(app: &App, n: u8) -> String {
+    app.texts.get(if n == 0 { "mention.createOne" } else { "mention.useOne" }).to_lowercase()
 }
 
 /// The height of the `@` menu of `list`.

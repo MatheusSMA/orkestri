@@ -1216,7 +1216,17 @@ package as `controller.exe`).
   `call <method> [json]`, `commands [search]`, `shot [file]` (`ui.screenshot`), over the apps' JSON-lines protocol;
   `line` sends the `auth` line first (GridCraft, WordCraft, PhotoCraft), `field` puts `token` in the request
   (FilmCraft), `tools` wraps everything in `tools.call` with the agent's folder as its file roots (AniCraft). It waits
-  up to 20 s for a program still starting.
+  up to 20 s for a program still starting. Own (BUGS #424, packages 1.2.3): WordCraft 0.19.1 ignores the token it is
+  given and writes a key of its own to `%APPDATA%\WordCraft\control-key.local-<port>`, read as a top-level `key`; the
+  `auth` line carries that key (the newest `control-key.local-<port>` under `%APPDATA%`, else the token) and the token
+  in `params.token`, so both protocols pass.
+- **Só o resultado** (`views`): WordCraft's is Focus (`view.focus {"value":true}`, only the page; Read Mode kept the
+  menus and the search). Focus puts the program in full screen; the card puts its window back in place every frame.
+- **Design is FigCraft from the store** (BUGS #422, replacing #401): no built-in Design card and no fetch on its own;
+  once `orkestri.figcraft` is installed and enabled, the tool bar's Design and Adicionar › Design open its card
+  (`modules::UNLOCKED` "design", `extensions::open_design`), and it is not listed again among the extensions' apps.
+- **The `@` menu** (BUGS #425): "Usar <App>" for each installed window app opens its card beside the terminal, linked,
+  and mentions it; with more than three, Criar and Usar are one row each ("Criar…", "Usar…") until a word is typed.
 - **The skill:** the "Extensions you can use" part of the `orkestri` skill opens with the rule: when an installed
   extension fits the work, open its card beside you first and work there step by step, then save the file too.
 - Checked end to end in a test profile: a shell terminal ran `orkestri app GridCraft` (card beside it, linked, GridCraft

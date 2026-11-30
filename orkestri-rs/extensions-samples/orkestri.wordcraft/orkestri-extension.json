@@ -1,7 +1,7 @@
 {
   "id": "orkestri.wordcraft",
   "name": "WordCraft",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/wordcraft",
@@ -57,13 +57,13 @@
         "views": {
           "result": [
             "run",
-            "view.readMode",
-            "{}"
+            "view.focus",
+            "{\"value\":true}"
           ],
           "tools": [
             "run",
-            "view.printLayout",
-            "{}"
+            "view.focus",
+            "{\"value\":false}"
           ]
         }
       }

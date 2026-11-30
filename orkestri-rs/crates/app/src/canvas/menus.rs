@@ -32,6 +32,8 @@ pub enum Act {
     Unselect(Box<Act>),
     /// Own (owner request 2026-11-19, BUGS #64): an extension's app (`<extension>/<app>`), its card made at the point.
     App(String, (f64, f64)),
+    /// Own (owner request 2026-11-30, BUGS #423): the chosen cards go to a new workspace, shown at once.
+    MoveToWorkspace(Vec<String>),
 }
 
 /// The kinds of card that have a menu (the others have no observed menu and get none).
@@ -274,6 +276,7 @@ fn selection_items(c: &Canvas, app: &App, scene: &Scene, node: &Value) -> Vec<It
     if bandable {
         v.push(Item::row(x.get("bandCreate"), Act::Unselect(Box::new(Act::Change("band.create", vec![json!(ids)])))).icon("users"));
     }
+    v.push(Item::row(x.get("menuMoveToWorkspace"), Act::Unselect(Box::new(Act::MoveToWorkspace(ids.clone())))).icon("square-arrow-out-up-right"));
     v.push(Item::separator());
     for item in card_items(c, app, scene, node).unwrap_or_default() {
         v.push(if item.label == x.get("menuErase") {
@@ -696,6 +699,12 @@ pub(super) fn run(c: &mut Canvas, app: &mut App, ui: &egui::Ui, scene: &Scene, a
             run(c, app, ui, scene, *then);
         }
         Act::App(key, at) => crate::extensions::open_at(app, &key, at),
+        Act::MoveToWorkspace(ids) => {
+            if let Ok(made) = app.store.change("workspace.fromNodes", &ws, vec![json!(ids)])
+                && let Some(id) = made["id"].as_str() {
+                let _ = app.store.switch_workspace(id);
+            }
+        }
     }
 }
 

@@ -77,6 +77,16 @@ fn answer(auth: &str, args: &[String]) -> Result<String, String> {
     })
 }
 
+/// The key a Craft app wrote for control port `port`: `%APPDATA%\<App>\control-key.local-<port>` (the newest, should a
+/// crashed one have left its own).
+fn key_file(port: u16) -> Option<String> {
+    let name = format!("control-key.local-{port}");
+    std::fs::read_dir(std::env::var_os("APPDATA")?).ok()?.flatten()
+        .filter_map(|d| { let f = d.path().join(&name); Some((std::fs::metadata(&f).ok()?.modified().ok()?, f)) })
+        .max_by_key(|(t, _)| *t)
+        .and_then(|(_, f)| std::fs::read_to_string(f).ok()).map(|k| k.trim().to_owned()).filter(|k| !k.is_empty())
+}
+
 /// One request to the card's program; its reply. The program may still be starting: the connection is tried for 20 s.
 fn request(auth: &str, method: &str, params: Value) -> Result<Value, String> {
     let port: u16 = std::env::var("ORKESTRI_PORT").ok().and_then(|p| p.parse().ok()).filter(|p| *p > 0).ok_or("the app has no control port (open its card first: orkestri app \"Name\")")?;
@@ -107,7 +117,11 @@ fn request(auth: &str, method: &str, params: Value) -> Result<Value, String> {
         }
     };
     if auth == "line" {
-        send(&json!({ "id": 0, "method": "auth", "params": { "token": token } }))?;
+        // Own (owner report 2026-11-30, BUGS #424): the released builds (WordCraft 0.19.1 and the like) ignore the
+        // token given at start and write a key of their own to `<settings>/control-key.local-<port>`, read at top level
+        // `key`; the newer ones read `params.token`. Both are sent: the key file's when there is one.
+        let key = key_file(port).unwrap_or_else(|| token.clone());
+        send(&json!({ "id": 0, "method": "auth", "key": key, "params": { "token": token } }))?;
         let ok = read(0)?;
         if ok["ok"] != true {
             return Err(format!("the app refused the token: {}", ok["error"]));

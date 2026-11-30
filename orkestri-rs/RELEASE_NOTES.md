@@ -22,9 +22,19 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.115 (2026-11-30)
 
+### New
+
+- Several selected cards: "Move to a new workspace" in their menu takes them, with the links between them, to a new workspace and opens it.
+- The terminal's @ menu lists your installed apps ("Use WordCraft" opens it beside the terminal, linked). Long sections fold into one row until you type.
+- Design is FigCraft from the store: once installed it shows as Design in the tool bar and in Add. The old built-in Design card is gone.
+
 ### Fixes
 
 - Extension apps no longer pile up on disk: once an app is updated, its download and its older versions are deleted (they kept everything, gigabytes after a few updates).
+
+### Extensions
+
+- Craft apps 1.2.3: agents can drive WordCraft again (its commands were refused), and its "only the result" view shows just the page.
 
 ## 0.1.114 (2026-11-30)
 

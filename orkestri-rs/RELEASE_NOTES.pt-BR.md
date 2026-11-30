@@ -8,9 +8,19 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.115 (2026-11-30)
 
+### New
+
+- Vários cards selecionados: "Mover para novo espaço" no menu deles leva os cards, com as ligações entre eles, para um espaço novo e abre ele.
+- O menu @ do terminal lista os apps instalados ("Usar WordCraft" abre ele ao lado do terminal, ligado). Seções longas viram uma linha só até você digitar.
+- O Design é o FigCraft da Loja: instalado, ele aparece como Design na barra e em Adicionar. O card de Design antigo saiu.
+
 ### Fixes
 
 - Os apps das extensões não acumulam mais no disco: depois de atualizar um app, o download e as versões antigas dele são apagados (antes ficava tudo guardado, gigas depois de algumas atualizações).
+
+### Extensions
+
+- Apps Craft 1.2.3: os agentes voltam a usar o WordCraft (os comandos eram recusados), e a visão "só o resultado" dele mostra só a página.
 
 ## 0.1.114 (2026-11-30)
 

@@ -126,7 +126,7 @@ fn rows(x: crate::texts::Texts, portals: bool, targets: &[Target], word: &str) -
 }
 
 fn count(app: &App, targets: &[Target], word: &str) -> usize {
-    composer::rows_with(app.texts, app.modules.on("portal"), targets, word, &creatable(app)).iter().filter(|r| r.act.is_some()).count()
+    composer::rows_with(app.texts, app.modules.on("portal"), targets, word, &creatable(app), &composer::app_rows(app)).iter().filter(|r| r.act.is_some()).count()
 }
 
 /// Terminal `id` of `workspace`, before its screen reads the keys: while the screen has the keyboard, `@@` and the
@@ -232,7 +232,7 @@ fn shown(app: &mut App, ui: &egui::Ui, workspace: &str, id: &str, place: impl Fn
     let o = app.terminals.mention.open.as_ref().filter(|o| o.terminal == id)?;
     let (word, lit, chosen) = (o.word.clone(), o.lit, o.chosen);
     let targets = composer::targets(app, workspace, id);
-    let list = composer::rows_with(app.texts, app.modules.on("portal"), &targets, &word, &creatable(app));
+    let list = composer::rows_with(app.texts, app.modules.on("portal"), &targets, &word, &creatable(app), &composer::app_rows(app));
     let acting: Vec<usize> = (0..list.len()).filter(|i| list[*i].act.is_some()).collect();
     let Some(rect) = place(composer::menu_height(&list)).filter(|_| !acting.is_empty()) else {
         app.terminals.mention.open = None;
@@ -250,9 +250,14 @@ fn shown(app: &mut App, ui: &egui::Ui, workspace: &str, id: &str, place: impl Fn
         return None;
     };
     app.terminals.mention.open = None;
+    // BUGS #425: a folded section opens again with its word typed.
+    if let Act::More(n) = act {
+        app.terminals.mention.open = Some(Open { terminal: id.to_owned(), word: composer::more_word(app, n), lit: 0, chosen: None });
+        return None;
+    }
     // BUGS #235: "Criar …": the card is made beside the terminal and linked; the program gets its mention.
-    if let Act::Create(kind) = act {
-        let name = crate::cards::create_linked(app, workspace, id, kind)?;
+    if let Act::Create(_) | Act::App(_) = act {
+        let name = match act { Act::App(i) => composer::app_linked(app, workspace, id, i)?, Act::Create(kind) => crate::cards::create_linked(app, workspace, id, kind)?, _ => return None };
         let made = ork_core::serialize::serialize(&json!({ "workspaceId": workspace, "segments": [{ "kind": "item", "name": name }] })).ok()?;
         return Some(format!("{} ", made["prompt"].as_str()?));
     }
@@ -636,9 +641,17 @@ mod tests {
             (s("mention.notifications"), Some(Act::Notifications)), (s("mention.computer"), Some(Act::Computer))]);
         assert!(!shown(false, "").iter().any(|r| r.1 == Some(Act::Portal)), "no Novo Portal while the portals are off");
         // BUGS #235: "Criar …" for the kinds whose module is on, after the actions.
-        let made = of(composer::rows_with(x, true, &targets, "", &["tasks", "device"]));
+        let made = of(composer::rows_with(x, true, &targets, "", &["tasks", "device"], &[]));
         assert_eq!(made[made.len() - 3..], [(s("mention.create"), None), (format!("{} {}", s("mention.createOne"), s("modules.tasks")), Some(Act::Create("tasks"))),
             (format!("{} {}", s("mention.createOne"), s("modules.device")), Some(Act::Create("device")))]);
+        // BUGS #425: past three, the section is one row until a word is typed; the apps are "Usar …".
+        let many = ["tasks", "checklist", "calendar", "device"];
+        let apps = [("WordCraft".to_owned(), "file-text")];
+        let folded = of(composer::rows_with(x, true, &targets, "", &many, &apps));
+        assert_eq!(folded[folded.len() - 4..], [(s("mention.create"), None), (format!("{}…", s("mention.createOne")), Some(Act::More(0))),
+            (s("mention.apps"), None), (format!("{} WordCraft", s("mention.useOne")), Some(Act::App(0)))]);
+        let word = s("mention.createOne").to_lowercase();
+        assert_eq!(of(composer::rows_with(x, true, &targets, &word, &many, &apps)).iter().filter(|r| matches!(r.1, Some(Act::Create(_)))).count(), 4);
         assert_eq!(shown(true, "not"), vec![(s("mention.actions"), None), (s("mention.note"), Some(Act::Note)), (s("mention.notifications"), Some(Act::Notifications))]);
     }
 

@@ -16,7 +16,6 @@ pub mod board;
 pub mod bot; // Own (owner request 2026-11-24, BUGS #203): a chat bot (Telegram, Slack) answered by a linked agent // Own (owner request 2026-11-20, BUGS #116): an agent's drawing board
 pub mod file;
 pub mod code; // Own (owner request 2026-11-24, BUGS #197): Git, Diff, Cliente de API
-pub mod design; // Own (owner request 2026-11-24, BUGS #202): a small Figma on the canvas
 pub mod emulator; // Own (BUGS #277): the emulator's screen and touches by its gRPC
 pub mod device; // Own (owner request 2026-11-24, BUGS #198): an Android phone or emulator
 pub mod docker; // Own (owner request 2026-11-26): Docker's containers, drawn here (orkestri.docker 2.0.0 unlocks it)
@@ -125,7 +124,6 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
         "device" => device::paint(app, ui, card),
         "imageFlow" => image_flow::paint(app, ui, card),
         "bot" => bot::paint(app, ui, card),
-        "design" => design::paint(app, ui, card),
         "sketch" => sketch::paint(app, ui, card),
         "git" | "diff" | "apiClient" => code::paint(app, ui, card),
         "terminal" => terminal::paint(app, ui, card),
@@ -174,7 +172,7 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, card: &Card, bar: &mut Toolbar)
         "board" => board::toolbar(app, ui, card, bar),
         "tasks" | "checklist" | "calendar" | "uptime" => lists::toolbar(app, ui, card, bar),
         // Own (BUGS #294): the link tools and delete, nothing of their own.
-        "device" | "file" | "album" | "imageFlow" | "bot" | "design" | "sketch" | "git" | "diff" | "apiClient" => device::toolbar(app, ui, card, bar),
+        "device" | "file" | "album" | "imageFlow" | "bot" | "sketch" | "git" | "diff" | "apiClient" => device::toolbar(app, ui, card, bar),
         "docker" | "music" => device::toolbar(app, ui, card, bar),
         "terminal" => terminal::toolbar(app, ui, card, bar),
         "textBlock" => text_block::toolbar(app, ui, card, bar),
@@ -195,7 +193,6 @@ pub fn kind_word(kind: &str) -> &str {
         "apiClient" => "Cliente de API",
         "imageFlow" => "Fluxo de imagens",
         "bot" => "Bot",
-        "design" => "Design",
         "sketch" => "Esboço",
         "board" => "Desenho",
         "docker" => "Docker",
@@ -250,6 +247,20 @@ pub fn create_beside(app: &mut App, workspace: &str, host: &str, kind: &str, giv
     Some(name)
 }
 
+/// Own (owner request 2026-11-30, BUGS #425): app `key` (an extension's window app named `name`) beside terminal
+/// `terminal`, linked to it: its card already on the canvas, else a new one, started at once and showing its result (as
+/// `orkestri app` makes it). The card's name.
+pub fn app_linked(app: &mut App, workspace: &str, terminal: &str, key: &str, name: &str) -> Option<String> {
+    let ws = app.store.state.workspaces.iter().find(|w| w["id"] == workspace)?.clone();
+    let nodes = ws["nodes"].as_array()?;
+    if let Some(card) = nodes.iter().find(|n| n["content"]["appWindow"]["app"] == key) {
+        let host = nodes.iter().find(|n| n["id"] == terminal || n["content"]["terminal"]["id"] == terminal)?;
+        let _ = crate::canvas::ends::connect(app, &ws, host["id"].as_str()?, card["id"].as_str()?);
+        return Some(title_of(card));
+    }
+    create_beside(app, workspace, terminal, "appWindow", &serde_json::json!({ "app": key, "name": name, "autostart": true, "resultView": true }))
+}
+
 /// The size (width, height) and the fields of a new card of `kind` (`create` of its entry).
 pub fn create(app: &App, kind: &str, fields: &Value) -> Option<((f64, f64), Value)> {
     match kind {
@@ -267,10 +278,10 @@ pub fn create(app: &App, kind: &str, fields: &Value) -> Option<((f64, f64), Valu
         "tasks" | "checklist" | "calendar" | "uptime" => Some(lists::create(kind, app)),
         "device" => Some(device::create()),
         // Own (owner request 2026-11-26, BUGS #311): a window of any program already open, picked in the card.
-        "appWindow" => Some(((900.0, 628.0), serde_json::json!({ "app": "window", "name": "" }))),
+        // Own (BUGS #425): an extension's app taken in the `@` menu comes with its fields.
+        "appWindow" => Some(((900.0, 628.0), if fields["app"].is_string() { fields.clone() } else { serde_json::json!({ "app": "window", "name": "" }) })),
         "imageFlow" => Some(image_flow::create(app)),
         "bot" => Some(bot::create(app)),
-        "design" => Some(design::create(app)),
         "sketch" => Some(sketch::create(app)),
         "git" | "diff" | "apiClient" => Some(code::create(kind)),
         // Own (owner request 2026-11-25, BUGS #248): a blank board the linked agent draws on with `orkestri draw`.

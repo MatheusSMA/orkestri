@@ -77,13 +77,14 @@ fn drop_files(doc: &mut Value) {
 
 /// The document of a new workspace made from `doc`: its terminals fresh, each note a managed file of its own (with the
 /// text `texts` holds under its card's id), no worktree of the original, everything unloaded. Answers the notes to write.
-fn prepared(mut doc: Value, texts: &Value) -> (Value, Vec<(String, String)>) {
+/// `moved` (BUGS #423, cards moved to a new workspace): the terminals keep what they can resume.
+fn prepared(mut doc: Value, texts: &Value, moved: bool) -> (Value, Vec<(String, String)>) {
     let (mut notes, mut taken) = (Vec::new(), HashSet::new());
     each_floor(&mut doc, |floor| {
         for card in cards(floor) {
             let id = st(&card["id"]).to_string();
             if let Some(t) = card.pointer_mut("/content/terminal/_0").and_then(Value::as_object_mut) {
-                for k in NOT_COPIED {
+                for k in NOT_COPIED.into_iter().filter(|k| !moved || !k.contains("esume")) {
                     t.shift_remove(k);
                 }
                 t.insert("status".into(), json!("idle"));
@@ -109,7 +110,9 @@ fn prepared(mut doc: Value, texts: &Value) -> (Value, Vec<(String, String)>) {
             f.shift_remove("isolation");
         }
     }
-    mark_unloaded(&mut doc, true);
+    if !moved {
+        mark_unloaded(&mut doc, true);
+    }
     (doc, notes)
 }
 
@@ -264,8 +267,8 @@ impl Inner {
     }
 
     /// A new workspace from `doc` (see `prepared`), its notes written; nothing is left of it when it cannot be made.
-    fn adopt(&mut self, doc: Value, texts: &Value) -> R<Value> {
-        let (mut doc, notes) = prepared(doc, texts);
+    fn adopt(&mut self, doc: Value, texts: &Value, moved: bool) -> R<Value> {
+        let (mut doc, notes) = prepared(doc, texts, moved);
         let made = self.ws.create(&json!({ "name": doc["name"] }))?;
         let id = st(&made["workspace"]["id"]).to_string();
         let result = (|| -> R<Value> {
@@ -304,7 +307,7 @@ impl Inner {
         let number = (2..).find(|n| !names.contains(&format!("{base} #{n}"))).unwrap_or(2);
         doc["name"] = format!("{base} #{number}").into();
         doc["isPinned"] = false.into();
-        let made = self.adopt(doc, &texts)?;
+        let made = self.adopt(doc, &texts, false)?;
         let (from, to) = (self.media_dir(id)?, self.media_dir(st(&made["id"]))?);
         for entry in std::fs::read_dir(&from).into_iter().flatten().flatten() {
             if entry.file_type().is_ok_and(|t| t.is_file()) {
@@ -314,13 +317,53 @@ impl Inner {
         Ok(made)
     }
 
+    /// Own (owner request 2026-11-30, BUGS #423): "mandar seleção pra um novo workspace": cards `node_ids` of the floor
+    /// shown, with the links and groups among them, go to a new workspace named like a copy (`<name> #2`), in the same
+    /// folder, with the files its cards and its picture own; they leave this one (their programs end here, the terminals
+    /// resume there once it is loaded).
+    pub(crate) fn workspace_from_nodes(&mut self, g: &str, id: &str, node_ids: &[String]) -> R<Value> {
+        let shown_doc = self.ws.get(id)?["workspace"].clone();
+        let keep: HashSet<&str> = node_ids.iter().map(String::as_str).collect();
+        let mut doc = self.ws.raw(id)?["workspace"].clone();
+        let o = doc.as_object_mut().ok_or_else(|| fail("invalid-workspace", id))?;
+        for k in ["floors", "activeFloorId", "drawings", "simpleView"] {
+            o.shift_remove(k);
+        }
+        doc["nodes"] = json!(nodes(&shown_doc).iter().filter(|n| keep.contains(st(&n["id"]))).collect::<Vec<_>>());
+        if doc["nodes"].as_array().is_none_or(Vec::is_empty) {
+            return Err(fail("no-cards", id));
+        }
+        let ends = [("connections", "terminalIdA", "terminalIdB"), ("noteConnections", "terminalId", "noteNodeId"), ("noteToNoteConnections", "noteNodeIdA", "noteNodeIdB"),
+            ("portalConnections", "terminalId", "portalNodeId"), ("portalToPortalConnections", "portalNodeIdA", "portalNodeIdB"), ("cellConnections", "cellNodeIdA", "cellNodeIdB"), ("terminalLinks", "terminalId", "targetId")];
+        for (name, a, b) in ends {
+            doc[name] = json!(shown_doc[name].as_array().into_iter().flatten().filter(|l| keep.contains(st(&l[a])) && keep.contains(st(&l[b]))).collect::<Vec<_>>());
+        }
+        doc["groups"] = shown_doc["groups"].clone();
+        card_groups::prune(&mut doc);
+        let texts = self.note_texts(id, &doc);
+        let names: HashSet<String> = self.ws.list()?.iter().filter_map(|w| w["workspace"]["name"].as_str().or(w["name"].as_str()).map(str::to_string)).collect();
+        let base = strip_number(st(&doc["name"]), " #").to_string();
+        let number = (2..).find(|n| !names.contains(&format!("{base} #{n}"))).unwrap_or(2);
+        doc["name"] = format!("{base} #{number}").into();
+        doc["isPinned"] = false.into();
+        let made = self.adopt(doc, &texts, true)?;
+        let (from, to) = (self.media_dir(id)?, self.media_dir(st(&made["id"]))?);
+        for entry in std::fs::read_dir(&from).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_file()) {
+                std::fs::copy(entry.path(), to.join(entry.file_name()))?;
+            }
+        }
+        self.node_delete_many(g, id, node_ids)?;
+        Ok(made)
+    }
+
     /// Exportar Espaço de Trabalho…: the file where the person says. A closed dialog answers null.
     pub(crate) fn workspace_export(&mut self, id: &str) -> R<Value> {
         let mut doc = self.ws.raw(id)?["workspace"].clone();
         let texts = self.note_texts(id, &doc);
         let picture = doc["icon"].as_str().and_then(|i| i.strip_prefix("picture:")).filter(|p| plain(p)).and_then(|p| std::fs::read(self.media_dir(id).ok()?.join(p)).ok());
         drop_files(&mut doc);
-        let (mut doc, _) = prepared(doc, &texts);
+        let (mut doc, _) = prepared(doc, &texts, false);
         let root = self.root.root.to_string_lossy().to_lowercase().replace('/', "\\");
         scrub(&mut doc, &root);
         let mut texts = texts;
@@ -372,7 +415,7 @@ impl Inner {
                 }
             }
         });
-        let made = self.adopt(doc, &data["noteTexts"])?;
+        let made = self.adopt(doc, &data["noteTexts"], false)?;
         let picture = data["picture"].as_str().and_then(|p| base64::engine::general_purpose::STANDARD.decode(p).ok());
         if let (Some(bytes), Some(name)) = (picture, made["icon"].as_str().and_then(|i| i.strip_prefix("picture:")).filter(|p| plain(p))) {
             std::fs::write(self.media_dir(st(&made["id"]))?.join(name), bytes)?;
@@ -463,6 +506,23 @@ mod tests {
 
     fn doc_of(x: &World, id: &str) -> Value {
         file(&x.i, id)
+    }
+
+    #[test]
+    fn chosen_cards_move_to_a_new_workspace_with_the_links_among_them() {
+        let mut x = world();
+        let made = ok(&mut x.i, "workspace.fromNodes", json!([x.w, [T1, N1]]));
+        let d = doc_of(&x, st(&made["id"]));
+        assert_eq!([&made["name"], &json!(d["nodes"].as_array().unwrap().len()), &json!(d["floors"].is_null())], [&json!("w #2"), &json!(2), &json!(true)]);
+        let (tid, nid) = (st(&d["nodes"][0]["id"]), st(&d["nodes"][1]["id"]));
+        assert_eq!([&d["noteConnections"][0]["terminalId"], &d["noteConnections"][0]["noteNodeId"]], [&json!(tid), &json!(nid)]);
+        assert_eq!(d["terminalLinks"], json!([]), "a link to a card left behind does not go");
+        assert_eq!(d["nodes"][0]["content"]["terminal"]["_0"]["resumeCommand"], "codex resume abc", "a moved terminal resumes there");
+        assert_eq!(read(x.tmp.join(format!("data/workspaces/{}/notes/ideias.md", st(&made["id"])))), "# Ideias\nUma.");
+        let left = doc_of(&x, &x.w);
+        assert!(left["nodes"].as_array().unwrap().iter().all(|n| n["id"] != T1 && n["id"] != N1) && left["nodes"].as_array().unwrap().len() == 3);
+        assert_eq!(*x.killed.lock().unwrap(), [T1], "its program ends here");
+        assert_eq!(refused(call(&mut x.i, "workspace.fromNodes", json!([x.w, ["nope"]]))), "no-cards");
     }
 
     #[test]

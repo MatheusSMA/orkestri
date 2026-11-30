@@ -170,7 +170,7 @@
   "modules.code": "Código",
   "modules.design": "Design",
   "modules.board": "Desenho",
-  "modules.designHint": "Um pequeno Figma no canvas: frames, formas, texto, exportar SVG e PNG, importar link da Figma.",
+  "menuMoveToWorkspace": "Mover para novo espaço",
   "modules.sketch": "Esboço",
   "modules.sketchHint": "Um quadro desenhado à mão, como o Excalidraw: formas, setas, texto e desenho livre; abre e salva arquivos .excalidraw.",
   "modules.bot": "Bot",
@@ -424,6 +424,8 @@
   "settings.general.cardCloses.trash": "Só a lixeira",
   "modules.lists": "Tarefas e agenda",
   "mention.create": "Criar e conectar",
+  "mention.apps": "Apps",
+  "mention.useOne": "Usar",
   "mention.createOne": "Criar"
  },
  "en": {
@@ -596,8 +598,8 @@
   "modules.leadHint": "The pet (or crown) in the canvas corner that speaks to the Maestros and terminals of every workspace.",
   "modules.code": "Code",
   "modules.design": "Design",
+  "menuMoveToWorkspace": "Move to a new workspace",
   "modules.board": "Drawing",
-  "modules.designHint": "A small Figma on the canvas: frames, shapes, text, SVG and PNG export, Figma link import.",
   "modules.sketch": "Sketch",
   "modules.sketchHint": "A hand-drawn whiteboard like Excalidraw: shapes, arrows, text and freehand; opens and saves .excalidraw files.",
   "modules.bot": "Bot",
@@ -851,6 +853,8 @@
   "settings.general.cardCloses.trash": "Only the trash",
   "modules.lists": "Tasks and calendar",
   "mention.create": "Create and link",
+  "mention.apps": "Apps",
+  "mention.useOne": "Use",
   "mention.createOne": "Create"
  }
 }

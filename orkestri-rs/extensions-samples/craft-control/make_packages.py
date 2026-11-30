@@ -57,7 +57,8 @@ VIEWS = {
     "filmcraft": (["run", "view.fullScreenProgram", "{}"], ["run", "view.fullScreenProgram", "{}"]),
     "vectorcraft": (["run", "view.screenMode", '{"mode":2}'], ["run", "view.screenMode", '{"mode":0}']),
     "gridcraft": (["call", "ui.set", '{"ribbonCollapsed":true,"formulaBar":false}'], ["call", "ui.set", '{"ribbonCollapsed":false,"formulaBar":true}']),
-    "wordcraft": (["run", "view.readMode", "{}"], ["run", "view.printLayout", "{}"]),
+    # BUGS #424: Read Mode kept the menus and the search; Focus shows only the page (the card holds the window in place).
+    "wordcraft": (["run", "view.focus", '{"value":true}'], ["run", "view.focus", '{"value":false}']),
     "deckcraft": (["call", "show.start", "{}"], ["call", "show.end", "{}"]),
 }
 
@@ -71,7 +72,7 @@ for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open
     # BUGS #397: the folder of the apps' themes, where Orkestri writes its own (they follow the canvas's colours).
     env = {**({token_env: "${token}"} if token_env else {}), "CRAFT_SUITE_DIR": "${dataPath}/themes", "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json", "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"}
     manifest = {
-        "id": ext, "name": name, "version": "1.2.2", "publisher": "orkestri",
+        "id": ext, "name": name, "version": "1.2.3", "publisher": "orkestri",
         "author": "ArtCraft (storytold)", "authorUrl": f"https://github.com/storytold/{app}",
         "description": f"{name}, {what}, open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. "
                        f"Installing it downloads {name} {ver} for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). "

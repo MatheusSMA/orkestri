@@ -157,7 +157,7 @@ fn union(frames: impl Iterator<Item = [f64; 4]>) -> [f64; 4] {
 /// that names one without a name of its own.
 // Own (owner request 2026-11-25, BUGS #262): the image flow too (its direction, size, count an agent can set).
 // Own (owner request 2026-11-30): the Esboço card (a native Excalidraw), its elements Excalidraw's own JSON.
-const LIST_CARDS: [(&str, &str); 8] = [("sketch", "Esboço"), ("uptime", "Uptime"), ("tasks", "Tarefas"), ("checklist", "Checklist"), ("calendar", "Calendário"), ("apiClient", "Cliente de API"), ("design", "Design"), ("imageFlow", "Fluxo de imagens")];
+const LIST_CARDS: [(&str, &str); 7] = [("sketch", "Esboço"), ("uptime", "Uptime"), ("tasks", "Tarefas"), ("checklist", "Checklist"), ("calendar", "Calendário"), ("apiClient", "Cliente de API"), ("imageFlow", "Fluxo de imagens")];
 
 /// The kind of a card for the agents, and the words that name it.
 fn kind_of(n: &Value) -> (&'static str, String) {
