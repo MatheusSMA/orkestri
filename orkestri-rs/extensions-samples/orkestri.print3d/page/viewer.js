@@ -106,10 +106,12 @@ function showModel(geo, name) {
   info = { name, ...m };
   const fits = m.size.x <= BED.x && m.size.y <= BED.y && m.size.z <= BED.z;
   $('name').textContent = name;
-  $('facts').textContent = `${m.size.x.toFixed(1)} × ${m.size.y.toFixed(1)} × ${m.size.z.toFixed(1)} mm · ${(m.volume / 1000).toFixed(1)} cm³ · balanço ${(100 * m.over / Math.max(m.area, 1)).toFixed(1)}%${m.open ? ' · malha aberta' : ''}${fits ? '' : ' · não cabe na K1C'}`;
+  info.look = `${m.size.x.toFixed(1)} × ${m.size.y.toFixed(1)} × ${m.size.z.toFixed(1)} mm · ${(m.volume / 1000).toFixed(1)} cm³`;
+  $('facts').textContent = `${info.look} · balanço ${(100 * m.over / Math.max(m.area, 1)).toFixed(1)}%${m.open ? ' · malha aberta' : ''}${fits ? '' : ' · não cabe na K1C'}`;
   $('empty').style.display = 'none';
   $('legend').style.display = m.over > 0 ? 'block' : 'none';
   if (!showModel.framed) { frame(m.size); showModel.framed = true; }
+  lookOnly(only);
 }
 function frame(size) {
   const r = Math.max(size.x, size.y, size.z, 20);
@@ -212,6 +214,31 @@ function show(which) {
   if (which === 'gcode' && gcode) { $('name').textContent = gcode.name; layer(parseInt($('layer').value, 10)); }
 }
 for (const t of ['model', 'gcode', 'printer']) $(`tab-${t}`).onclick = () => show(t);
+
+// ---- Só ver (owner 2026-11-30, BUGS #439): a model to look at, not to print: no bed, no overhang marks, no print tabs ----
+let only = store('only') === '1';
+function lookOnly(on) {
+  only = !!on;
+  store('only', only ? '1' : '0');
+  document.body.classList.toggle('only', only);
+  $('tab-only').classList.toggle('on', only);
+  grid.visible = plate.visible = !only;
+  if (only && tab !== 'model') show('model');
+  if (model) {
+    model.material.vertexColors = !only;
+    model.material.color.set(only ? 0xb4bcc8 : 0xffffff);
+    model.material.needsUpdate = true;
+  }
+  if (info && tab === 'model') $('facts').textContent = only ? info.look : factsOf(info);
+  if (!only && model) show(tab);
+  return only ? 'só ver' : 'impressão';
+}
+function factsOf(i) {
+  const fits = i.size.x <= BED.x && i.size.y <= BED.y && i.size.z <= BED.z;
+  return `${i.look} · balanço ${(100 * i.over / Math.max(i.area, 1)).toFixed(1)}%${i.open ? ' · malha aberta' : ''}${fits ? '' : ' · não cabe na K1C'}`;
+}
+$('tab-only').onclick = () => lookOnly(!only);
+lookOnly(only);
 
 // ---- files of the workspace's folder, watched ----
 const watched = { model: null, gcode: null };
@@ -403,6 +430,7 @@ window.ork = {
   orientations,
   layer: (n) => { show('gcode'); $('layer').value = String(n); layer(n); return $('layerText').textContent; },
   view: (which) => { show(which); return which; },
+  only: (on = true) => lookOnly(on),
   printer: (url, cam) => { store('moon', url || ''); if (cam !== undefined) store('cam', cam); $('moon').value = url || ''; $('camUrl').value = store('cam') || ''; camera_(); return status(); },
   status,
   print,

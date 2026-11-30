@@ -1226,7 +1226,10 @@ package as `controller.exe`).
   as the card zooms with 100 x Orkestri's scale x the zoom (50..300), the latest last (`app_window::scale_ui`).
   WordCraft's: `call ui.interfaceSize {"percent":${percent}}`. Own (BUGS #432, packages 1.2.5): `${scale}` / `${scalePercent}`
   are a multiple of the monitor's scale (FigCraft, VectorCraft / GridCraft), `views.scaleRange` and `views.scaleSteps` hold
-  the value where the app takes it (PhotoCraft and FilmCraft take fixed steps). DeckCraft, SoundCraft and AniCraft have none.
+  the value where the app takes it (PhotoCraft and FilmCraft take fixed steps). Own (BUGS #438): `["file", "${scale}"]`
+  is no op: the value is written to `orkestri-scale.txt` in the card's instance folder, which our builds of DeckCraft,
+  SoundCraft, AniCraft (packages 1.2.6, `tools/craft` `theme::orkestri::scale`) and ReaCut (1.3.0, `setZoomFactor`) read
+  as ORKESTRI_SCALE_FILE four times a second.
 - **Design is FigCraft from the store** (BUGS #422, replacing #401): no built-in Design card and no fetch on its own;
   once `orkestri.figcraft` is installed and enabled, the tool bar's Design and Adicionar › Design open its card
   (`modules::UNLOCKED` "design", `extensions::open_design`), and it is not listed again among the extensions' apps.

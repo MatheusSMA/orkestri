@@ -1,7 +1,7 @@
 {
   "id": "orkestri.print3d",
   "name": "Impressão 3D",
-  "version": "1.4.0",
+  "version": "1.5.0",
   "publisher": "orkestri",
   "description": "3D printing in a card: the model a linked agent writes (STL, OBJ, 3MF, GLB) shown live with its overhangs, size and fit; slicing with OrcaSlicer's engine without its window (layer, infill, walls, supports, filament) and the G-code's layers; a Klipper/Moonraker printer (Creality K1C) with camera and print button. OrcaSlicer's window still comes as a card when wanted. Viewer: three.js (MIT); OrcaSlicer: AGPL-3.0.",
   "minAppVersion": "0.1.111",

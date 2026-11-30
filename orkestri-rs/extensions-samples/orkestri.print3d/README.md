@@ -9,6 +9,8 @@ the person watches.
 - **Model** (STL, OBJ, 3MF, GLB): placed on a 220 x 220 mm bed (Creality K1C), unsupported overhangs (faces steeper
   than 45° facing down, off the bed) in red, size, volume, overhang share, closed mesh or not, fits or not. The file is
   re-read every 1.2 s: each new export shows at once.
+- **Só ver** (1.5.0, owner 2026-11-30): a button in the bar (or `ork.only()`) for a model that is only to be looked
+  at: no bed, no overhang marks, no fit, no Fatiar or Impressora tabs; kept per card.
 - **Steps**: each version of the model the agent saves is a numbered step at the bottom of the card, named by the agent
   (`ork.note`); a click shows that version again, ▶ replays them all. The latest is live.
 - **Agent** (1.4.0, owner 2026-11-30: no agent column in the card): the agent is the terminal linked to the card; the
@@ -23,4 +25,4 @@ the person watches.
 - **Printer**: Klipper's Moonraker by its address (status, temperatures, progress), the Imprimir button (two clicks)
   that sends the G-code and starts it, and the camera's MJPEG stream.
 - **Agents** (`AGENTS.md`): `orkestri app "Impressão 3D"`, then `orkestri portal eval "Impressão 3D" "ork.…"`:
-  `open`, `summary`, `orientations`, `layer`, `view`, `printer`, `status`, `print`, `files`.
+  `open`, `summary`, `orientations`, `layer`, `view`, `only`, `printer`, `status`, `print`, `files`.

@@ -402,7 +402,15 @@ fn scale_ui(node: &str, op: &Value, value: String) {
             let want = SCALES.lock().unwrap().as_ref().and_then(|m| m.get(&id)).map_or(value.clone(), |s| s.0.clone());
             let put = |t: &str| ["${percent}", "${scalePercent}", "${scale}"].iter().fold(t.to_owned(), |t, k| t.replace(k, &want));
             let words: Vec<Value> = op.as_array().into_iter().flatten().map(|w| w.as_str().map_or(w.clone(), |t| json!(put(t)))).collect();
-            let done = words.split_first().is_some_and(|(o, args)| crate::app_bridge::call(&id, &id, o.as_str().unwrap_or_default(), args, "", std::time::Duration::from_secs(10)).is_ok());
+            // Own (owner 2026-11-30, BUGS #438): `["file", "${scale}"]` is no op: the value written to `orkestri-scale.txt`
+            // in the card's folder of the extension's data, which the program reads (ORKESTRI_SCALE_FILE: DeckCraft,
+            // SoundCraft, AniCraft, ReaCut).
+            let done = match words.split_first() {
+                Some((o, args)) if o == "file" => crate::app_bridge::var(&id, "${instancePath}")
+                    .is_some_and(|dir| std::fs::write(std::path::Path::new(&dir).join("orkestri-scale.txt"), args.first().and_then(Value::as_str).unwrap_or_default()).is_ok()),
+                Some((o, args)) => crate::app_bridge::call(&id, &id, o.as_str().unwrap_or_default(), args, "", std::time::Duration::from_secs(10)).is_ok(),
+                None => false,
+            };
             tries += 1;
             let mut all = SCALES.lock().unwrap();
             let Some(s) = all.as_mut().and_then(|m| m.get_mut(&id)) else { return };
@@ -483,5 +491,7 @@ mod scale_tests {
         assert_eq!(scale_value(&views("{\"percent\":${scalePercent}}", json!({ "scaleRange": [75, 200] })), 3.6, 1.5), "200");
         assert_eq!(scale_value(&views("\"${percent}\"", json!({ "scaleSteps": [75, 100, 125, 150] })), 1.32, 1.0), "125");
         assert_eq!(scale_value(&views("{\"percent\":${percent}}", json!({})), 9.0, 1.0), "300", "a sane most when none is named");
+        // BUGS #438: the file our builds read takes the multiple of the monitor's.
+        assert_eq!(scale_value(&json!({ "scale": ["file", "${scale}"], "scaleRange": [0.5, 3] }), 0.75, 1.5), "0.50");
     }
 }

@@ -8,7 +8,7 @@ to you there). Model so the person watches the part take shape.
 3. `orkestri portal eval "Impressão 3D" "ork.open('peca.stl')"` once; after that the card re-reads the file whenever you
    write it again: change the script, export, and the person sees each version. Work in steps (base, then holes, fillets):
    export after each one, then `ork.note('furos de 5 mm')` names that step in the person's language. The person can go back
-   to any step and replay them (`ork.steps()`, `ork.step(n)`, `ork.replay()`).
+   to any step and replay them (`ork.steps()`, `ork.step(n)`, `ork.replay()`). Not for printing: `ork.only()` (no bed).
 4. Check before slicing: `ork.summary()` (size, volume, overhang share, closed mesh, fits the K1C 220x220x250) and
    `ork.orientations()` (overhang and height of the six resting faces, best first). With trimesh, report walls under 0.8 mm,
    holes under 2 mm and bridges over 10 mm. Rotate the part in the script to the best orientation.
