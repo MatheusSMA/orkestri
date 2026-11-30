@@ -14,7 +14,7 @@ pub fn preference_defaults() -> Map<String, Value> {
         "sleepPrevention": "never",
         "hardwareAcceleration": true,             // Own (owner request 2026-11-18): GPU drawing of the window and the portals
         // Own (owner request 2026-11-19): the optional modules (crates/app modules.rs), all on; off is not loaded
-        "modules": { "drawing": true, "fileTree": true, "portal": true, "bands": true, "floors": true, "routines": true, "partituras": true, "tasks": true, "checklist": true, "calendar": true, "device": true, "git": true, "diff": true, "apiClient": true, "imageFlow": true, "bot": true, "design": true, "lead": true },
+        "modules": { "drawing": true, "fileTree": true, "portal": true, "bands": true, "floors": true, "routines": true, "partituras": true, "tasks": true, "checklist": true, "calendar": true, "device": true, "git": true, "diff": true, "apiClient": true, "imageFlow": true, "bot": true, "design": true, "sketch": true, "lead": true },
         "simpleSidebar": "agents",                // Own (owner request 2026-11-20, BUGS #111): the simple view's sidebar lists 'agents' or 'workspaces'
         // Git hosts: the choice of each workspace, by its id
         "gitHosts": { "workspaces": {} },

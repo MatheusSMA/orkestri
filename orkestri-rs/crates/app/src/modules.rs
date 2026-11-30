@@ -37,7 +37,7 @@ const fn module(id: &'static str, kind: Option<&'static str>, glyph: &'static st
     Module { id, kind, glyph, restart }
 }
 
-pub const OPTIONAL: [Module; 18] = [
+pub const OPTIONAL: [Module; 19] = [
     module("drawing", None, "pencil", false),
     module("fileTree", Some("fileTree"), "folder-tree", false),
     module("portal", Some("portal"), "globe", true),
@@ -61,6 +61,8 @@ pub const OPTIONAL: [Module; 18] = [
     module("bot", Some("bot"), "messages-square", false),
     // Own (BUGS #202): a small Figma on the canvas.
     module("design", Some("design"), "pencil-ruler", false),
+    // Own (owner request 2026-11-30): Esboço, a native Excalidraw.
+    module("sketch", Some("sketch"), "shapes", false),
     // Own (owner checklist 2026-11-26, BUGS #325): the Lead (its pet or crown in the canvas corner, and its panel).
     module("lead", None, "crown", false),
 ];

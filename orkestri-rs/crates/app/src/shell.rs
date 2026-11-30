@@ -838,6 +838,7 @@ fn kind_glyph(kind: &str) -> &'static str {
         "apiClient" => "code-xml",
         "imageFlow" | "album" => "image",
         "design" | "board" => "pencil-ruler",
+        "sketch" => "shapes",
         "docker" => "box",
         "ssh" => "server",
         "music" => "music",

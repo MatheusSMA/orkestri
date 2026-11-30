@@ -303,9 +303,9 @@ pub(super) const COMPUTER: &str = "(você pode usar este computador: `orkestri c
 /// The rows for the word typed after `@`: the connections, CONTEXTO and AÇÕES, each heading kept only over a row shown
 /// (`portals`: the portals module is on). Also the picker of a terminal's own input (mention.rs, BUGS #129).
 /// Own (BUGS #235): the cards "Criar …" of the `@` menu makes, with their glyph.
-pub(super) const CREATABLE: [(&str, &str); 10] = [("tasks", "square-kanban"), ("checklist", "list-checks"), ("calendar", "calendar"), ("device", "smartphone"),
+pub(super) const CREATABLE: [(&str, &str); 11] = [("tasks", "square-kanban"), ("checklist", "list-checks"), ("calendar", "calendar"), ("device", "smartphone"),
     ("git", "git-branch"), ("apiClient", "send"), ("imageFlow", "image"), ("bot", "messages-square"), ("design", "pencil-ruler"),
-    ("board", "pencil")]; // Own (BUGS #248): a drawing board of Orkestri's own; Diff is inside Git (BUGS #245)
+    ("board", "pencil"), ("sketch", "shapes")]; // Own (BUGS #248): a drawing board of Orkestri's own; Diff is inside Git (BUGS #245)
 
 #[cfg(test)] // only the tests reach it (the `@` menu of a window card checks it gives the composer's rows)
 pub(super) fn rows(x: crate::texts::Texts, portals: bool, targets: &[Target], word: &str) -> Vec<Row> {

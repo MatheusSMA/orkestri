@@ -666,11 +666,11 @@ async function api(path, body) {
 
 // ---- Looks ----------------------------------------------------------------------------------------------------------
 const TINT = { terminal: "#e6874f", stickyNote: "#f0b44c", checklist: "#4fd08a", portal: "#2ab3c0", tasks: "#8e6cef", calendar: "#ff6b97", textBlock: "#cdb9d8", board: "#ff9f43",
-  file: "#7aa7ff", fileTree: "#7aa7ff", album: "#2ab3c0", imageFlow: "#2ab3c0", notebookCell: "#8e6cef", git: "#8e6cef", diff: "#8e6cef", apiClient: "#8e6cef", design: "#ff6b97", bot: "#2ab3c0", device: "#7aa7ff" };
+  file: "#7aa7ff", fileTree: "#7aa7ff", album: "#2ab3c0", imageFlow: "#2ab3c0", notebookCell: "#8e6cef", git: "#8e6cef", diff: "#8e6cef", apiClient: "#8e6cef", design: "#ff6b97", sketch: "#ff9f43", bot: "#2ab3c0", device: "#7aa7ff" };
 const MARK = { terminal: ">_", stickyNote: "N", checklist: "✓", tasks: "T", calendar: "31", portal: "www", textBlock: "Aa", board: "✎", fileTree: "P", notebookCell: "Nb",
-  git: "G", apiClient: "API", imageFlow: "Im", design: "D", bot: "B", device: "Ce" };
+  git: "G", apiClient: "API", imageFlow: "Im", design: "D", sketch: "Es", bot: "B", device: "Ce" };
 const NAMES = { terminal: "Terminal", stickyNote: "Nota", checklist: "Checklist", tasks: "Tarefas", calendar: "Calendário", portal: "Portal", textBlock: "Texto", board: "Desenho",
-  file: "Arquivo", fileTree: "Pasta", album: "Álbum", imageFlow: "Imagens", notebookCell: "Notebook", git: "Git", diff: "Diff", apiClient: "API", design: "Design", bot: "Bot", device: "Celular",
+  file: "Arquivo", fileTree: "Pasta", album: "Álbum", imageFlow: "Imagens", notebookCell: "Notebook", git: "Git", diff: "Diff", apiClient: "API", design: "Design", sketch: "Esboço", bot: "Bot", device: "Celular",
   band: "Faixa", noteStack: "Pilha", appWindow: "Janela", serviceBlock: "Bloco" };
 const kindName = (k) => (S.kinds.find((x) => x.kind === k) || {}).name || NAMES[k] || k;
 const titleOf = (c) => (c && c.title) || kindName(c && c.kind);

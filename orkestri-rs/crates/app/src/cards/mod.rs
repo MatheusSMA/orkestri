@@ -28,6 +28,7 @@ pub mod note_stack;
 pub mod notebook_cell; // Own (owner request 2026-11-19, BUGS #75): a Jupyter notebook cell
 pub mod number_drag;
 pub mod portal;
+pub mod sketch; // Own (owner request 2026-11-30): Esboço, a native Excalidraw
 pub mod ssh; // Own (owner verdict 2026-11-26): a remote computer (orkestri.ssh 2.0.0)
 pub mod sticky_note;
 pub mod terminal;
@@ -125,6 +126,7 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
         "imageFlow" => image_flow::paint(app, ui, card),
         "bot" => bot::paint(app, ui, card),
         "design" => design::paint(app, ui, card),
+        "sketch" => sketch::paint(app, ui, card),
         "git" | "diff" | "apiClient" => code::paint(app, ui, card),
         "terminal" => terminal::paint(app, ui, card),
         _ => return false,
@@ -172,7 +174,7 @@ pub fn toolbar(app: &mut App, ui: &mut egui::Ui, card: &Card, bar: &mut Toolbar)
         "board" => board::toolbar(app, ui, card, bar),
         "tasks" | "checklist" | "calendar" | "uptime" => lists::toolbar(app, ui, card, bar),
         // Own (BUGS #294): the link tools and delete, nothing of their own.
-        "device" | "file" | "album" | "imageFlow" | "bot" | "design" | "git" | "diff" | "apiClient" => device::toolbar(app, ui, card, bar),
+        "device" | "file" | "album" | "imageFlow" | "bot" | "design" | "sketch" | "git" | "diff" | "apiClient" => device::toolbar(app, ui, card, bar),
         "docker" | "music" => device::toolbar(app, ui, card, bar),
         "terminal" => terminal::toolbar(app, ui, card, bar),
         "textBlock" => text_block::toolbar(app, ui, card, bar),
@@ -194,6 +196,7 @@ pub fn kind_word(kind: &str) -> &str {
         "imageFlow" => "Fluxo de imagens",
         "bot" => "Bot",
         "design" => "Design",
+        "sketch" => "Esboço",
         "board" => "Desenho",
         "docker" => "Docker",
         "music" => "Música",
@@ -268,6 +271,7 @@ pub fn create(app: &App, kind: &str, fields: &Value) -> Option<((f64, f64), Valu
         "imageFlow" => Some(image_flow::create(app)),
         "bot" => Some(bot::create(app)),
         "design" => Some(design::create(app)),
+        "sketch" => Some(sketch::create(app)),
         "git" | "diff" | "apiClient" => Some(code::create(kind)),
         // Own (owner request 2026-11-25, BUGS #248): a blank board the linked agent draws on with `orkestri draw`.
         "board" => Some((ork_core::board::SIZE, serde_json::json!({ "name": "Desenho", "svg": "" }))),

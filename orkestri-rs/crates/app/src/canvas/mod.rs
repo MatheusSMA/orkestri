@@ -232,7 +232,7 @@ pub(super) fn on_border(f: &Frame, p: (f64, f64), snap: f64) -> [f64; 2] {
 pub(super) fn handled(node: &Value) -> bool {
     // Own (owner report 2026-11-25, BUGS #294): a file or picture (an attachment) and a file tree too: linked to a terminal,
     // its agent reads them (`see` gives the path).
-    matches!(link_kind(node), Some("terminal" | "stickyNote" | "portal" | "notebookCell" | "board" | "tasks" | "checklist" | "calendar" | "uptime" | "device" | "git" | "diff" | "apiClient" | "imageFlow" | "bot" | "design" | "file" | "fileTree" | "album"
+    matches!(link_kind(node), Some("terminal" | "stickyNote" | "portal" | "notebookCell" | "board" | "tasks" | "checklist" | "calendar" | "uptime" | "device" | "git" | "diff" | "apiClient" | "imageFlow" | "bot" | "design" | "sketch" | "file" | "fileTree" | "album"
         | "docker" | "ssh" | "music"))
 }
 

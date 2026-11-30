@@ -20,6 +20,13 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.114 (2026-11-30)
+
+### New
+
+- Sketch: an Excalidraw-style whiteboard drawn by Orkestri itself (no web page). Rectangle, ellipse, diamond, arrow, line, freehand, text, colours and fill, move, resize, undo, import and export `.excalidraw`; agents draw on it with `orkestri card write`.
+- Store: "Update all" updates every extension and theme at once, with no question; Uninstall now asks first.
+
 ## 0.1.113 (2026-11-30)
 
 ### Fixes

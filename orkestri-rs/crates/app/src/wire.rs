@@ -537,9 +537,9 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
 
 /// Own (BUGS #335): the kinds the phone's "Criar" makes, named as the canvas's menus name them (an off module's are left
 /// out by `cards::create`). Not here: a file and a program's window (picked on the computer), a service's block.
-pub(crate) const PHONE_KINDS: [(&str, &str); 16] = [("terminal", "Terminal"), ("stickyNote", "Nota"), ("checklist", "Checklist"), ("tasks", "Tarefas"),
+pub(crate) const PHONE_KINDS: [(&str, &str); 17] = [("terminal", "Terminal"), ("stickyNote", "Nota"), ("checklist", "Checklist"), ("tasks", "Tarefas"),
     ("calendar", "Calendário"), ("portal", "Portal"), ("textBlock", "Texto"), ("board", "Desenho"), ("fileTree", "Pasta"), ("notebookCell", "Notebook"),
-    ("git", "Git"), ("apiClient", "API"), ("imageFlow", "Imagens"), ("design", "Design"), ("bot", "Bot"), ("device", "Celular")];
+    ("git", "Git"), ("apiClient", "API"), ("imageFlow", "Imagens"), ("design", "Design"), ("sketch", "Esboço"), ("bot", "Bot"), ("device", "Celular")];
 
 /// Own (BUGS #335): a terminal as the phone lists it: its state ("ask" while a question waits on its screen), that state in
 /// words, and the last lines of its screen with words.

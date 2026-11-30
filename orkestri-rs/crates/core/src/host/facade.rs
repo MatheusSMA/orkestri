@@ -156,7 +156,8 @@ fn union(frames: impl Iterator<Item = [f64; 4]>) -> [f64; 4] {
 /// Own (BUGS #194, #201): the list cards an agent linked to them reads and writes whole (`orkestri card`), and the word
 /// that names one without a name of its own.
 // Own (owner request 2026-11-25, BUGS #262): the image flow too (its direction, size, count an agent can set).
-const LIST_CARDS: [(&str, &str); 7] = [("uptime", "Uptime"), ("tasks", "Tarefas"), ("checklist", "Checklist"), ("calendar", "Calendário"), ("apiClient", "Cliente de API"), ("design", "Design"), ("imageFlow", "Fluxo de imagens")];
+// Own (owner request 2026-11-30): the Esboço card (a native Excalidraw), its elements Excalidraw's own JSON.
+const LIST_CARDS: [(&str, &str); 8] = [("sketch", "Esboço"), ("uptime", "Uptime"), ("tasks", "Tarefas"), ("checklist", "Checklist"), ("calendar", "Calendário"), ("apiClient", "Cliente de API"), ("design", "Design"), ("imageFlow", "Fluxo de imagens")];
 
 /// The kind of a card for the agents, and the words that name it.
 fn kind_of(n: &Value) -> (&'static str, String) {
@@ -193,6 +194,22 @@ fn kind_of(n: &Value) -> (&'static str, String) {
     if let Some(b) = crate::cells::block(n) { return ("block", s(Some(b), "name")); }
     if note_of(n).is_some() { return ("note", note_name(note_of(n).unwrap())); }
     ("card", String::new())
+}
+/// Own (owner request 2026-11-30): what an Esboço holds, an element a line (id, type, place, size, text, colours).
+fn describe_sketch(f: &Value) -> String {
+    let els = list(f, "elements");
+    let n = |e: &Value, k: &str| e[k].as_f64().map_or("0".to_string(), |v| format!("{}", (v * 10.0).round() / 10.0));
+    let lines: Vec<String> = els.iter().take(300).map(|e| {
+        let mut line = format!("{} {} at {},{} size {}x{}", e["id"].as_str().unwrap_or("?"), e["type"].as_str().unwrap_or("?"), n(e, "x"), n(e, "y"), n(e, "width"), n(e, "height"));
+        if let Some(t) = e["text"].as_str() { line += &format!(" text {}", json!(t)); }
+        if let Some(c) = e["containerId"].as_str() { line += &format!(" in {c}"); }
+        for (k, word) in [("strokeColor", "stroke"), ("backgroundColor", "fill")] {
+            if let Some(v) = e[k].as_str().filter(|v| *v != "transparent") { line += &format!(" {word} {v}"); }
+        }
+        line
+    }).collect();
+    let more = els.len().saturating_sub(300);
+    format!("sketch of {} elements (Excalidraw JSON: `card read` prints it, `card write` replaces `elements`){}{}{}", els.len(), if lines.is_empty() { "" } else { "\n" }, lines.join("\n"), if more > 0 { format!("\n… {more} more") } else { String::new() })
 }
 fn describe_node(n: &Value) -> String { let (kind, name) = kind_of(n); format!("{kind}: {name}") }
 /// The name a card goes by for the agents: a terminal's, a note's or a portal's distinct name, else its own words.
@@ -514,6 +531,8 @@ impl Facade {
                     }
                 }
             }
+            // Own (owner request 2026-11-30): a sketch as the list of its elements.
+            "sketch" => describe_sketch(&c("sketch")),
             // Own (BUGS #116): a board as the PNG of its drawing.
             "board" => match c(crate::board::KIND)["svg"].as_str().filter(|s| !s.trim().is_empty()) {
                 Some(svg) => format!("picture: {}", self.d.svg_picture(svg)?),
@@ -902,7 +921,7 @@ impl Facade {
         }
         let key = p["target"].as_str().unwrap_or("").trim().to_lowercase();
         let linked = links_of(&w, &t["id"]).into_iter().filter(|l| LIST_CARDS.iter().any(|(k, _)| *k == l.kind)).find(|l| l.name.trim().to_lowercase() == key);
-        let Some(link) = linked else { return Err(format!("No card named {} that `card` reads (Tarefas, Checklist, Calendário, Cliente de API, Design, Fluxo de imagens) is linked to you; run orkestri list", json!(p["target"]))) };
+        let Some(link) = linked else { return Err(format!("No card named {} that `card` reads (Tarefas, Checklist, Calendário, Cliente de API, Design, Fluxo de imagens, Esboço) is linked to you; run orkestri list", json!(p["target"]))) };
         let (kind, id) = (link.kind, link.target.unwrap_or(Value::Null));
         let node = list(&w, "nodes").iter().find(|n| n["id"] == id).cloned().unwrap_or(Value::Null);
         let fields = node.pointer(&format!("/content/{kind}/_0")).cloned().unwrap_or(json!({}));
@@ -947,7 +966,8 @@ impl Facade {
             "calendar" => ((1100.0, 720.0), json!({ "name": name, "events": [] })),
             "uptime" => ((440.0, 380.0), json!({ "name": name, "url": "", "status": null })),
             "apiClient" => ((760.0, 520.0), json!({ "name": name, "requests": [], "picked": null })),
-            _ => return Err("Kinds: checklist, tasks, calendar, apiClient, uptime".into()),
+            "sketch" => ((900.0, 620.0), json!({ "name": name, "elements": [] })),
+            _ => return Err("Kinds: checklist, tasks, calendar, apiClient, uptime, sketch".into()),
         };
         if links_of(w, &t["id"]).into_iter().any(|l| l.name.trim().to_lowercase() == name.to_lowercase()) { return Err(format!("A card named {} is already linked to you", json!(name))); }
         let now = crate::iso(crate::now_ms()).unwrap_or_default();

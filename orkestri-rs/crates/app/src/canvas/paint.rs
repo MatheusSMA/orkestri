@@ -18,14 +18,15 @@ pub fn header_height(kind: &str) -> f64 {
 }
 
 /// The tools of the bar, in its order: (kind, glyph, label key). Glyph "" is the text tool's "Aa".
-const TOOLS: [(&str, &str, &str); 11] = [("terminal", "terminal-window", "addTerminal"), ("stickyNote", "scroll", "addNote"), ("attach", "paperclip", "attach"), ("fileTree", "folder", "fileTree"),
+const TOOLS: [(&str, &str, &str); 12] = [("terminal", "terminal-window", "addTerminal"), ("stickyNote", "scroll", "addNote"), ("attach", "paperclip", "attach"), ("fileTree", "folder", "fileTree"),
     ("portal", "globe", "portal"), ("textBlock", "", "text"), ("draw", "pencil", "draw"),
     // Own (owner request 2026-11-24, BUGS #194, #201, #221): the list cards (Tarefas, Checklist, Calendário) in one menu,
     // each a module; the mobile device (BUGS #198) in Código's.
     ("lists", "square-kanban", "modules.lists"),
     ("code", "code-xml", "modules.code"),
     ("imageFlow", "image", "modules.imageFlow"), // Own (BUGS #196)
-    ("design", "pencil-ruler", "modules.design")]; // Own (BUGS #202) // Own (BUGS #197): a menu of Git, Diff, Cliente de API
+    ("design", "pencil-ruler", "modules.design"), // Own (BUGS #202)
+    ("sketch", "shapes", "modules.sketch")]; // Own (owner request 2026-11-30): Esboço, a native Excalidraw // Own (BUGS #197): a menu of Git, Diff, Cliente de API
 
 /// The tools of the bar that open a menu of cards: their kinds.
 fn group(kind: &str) -> Option<&'static [&'static str]> {
@@ -1284,6 +1285,7 @@ pub(crate) fn glyph_of(node: &Value, preferences: &Value) -> &'static str { // s
         "imageFlow" | "album" => "image", // Own (BUGS #196, #296)
         "bot" => "messages-square", // Own (BUGS #203)
         "design" => "pencil-ruler", // Own (BUGS #202)
+        "sketch" => "shapes", // Own (owner request 2026-11-30)
         kind @ ("git" | "diff" | "apiClient") => cards::code::glyph(kind), // Own (BUGS #197)
         _ => "scroll",
     }

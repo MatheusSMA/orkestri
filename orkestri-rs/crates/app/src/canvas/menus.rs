@@ -340,8 +340,8 @@ fn canvas_items(app: &App, scene: &Scene, selected: &[String], at: (f64, f64), c
     if !code.is_empty() {
         add.push(Item::sub(x.get("modules.code"), code).icon("code-xml"));
     }
-    for k in ["imageFlow", "design"].into_iter().filter(|k| app.modules.kind_on(k)) {
-        add.push(Item::row(x.get(&format!("modules.{k}")).to_owned(), Act::Ask(k, at)).icon(if k == "imageFlow" { "image" } else { "pencil-ruler" }));
+    for k in ["imageFlow", "design", "sketch"].into_iter().filter(|k| app.modules.kind_on(k)) {
+        add.push(Item::row(x.get(&format!("modules.{k}")).to_owned(), Act::Ask(k, at)).icon(match k { "imageFlow" => "image", "sketch" => "shapes", _ => "pencil-ruler" }));
     }
     // Own (owner request 2026-11-20, BUGS #110): the blocks of a service (n8n's nodes): Buscar bloco…, the common ones,
     // then each category (its first ones, Mais… opening the palette).

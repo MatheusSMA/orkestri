@@ -1232,6 +1232,28 @@ browser, nothing on 127.0.0.1. The page keeps each card's work by the `card` in 
 opens it beside the agent, linked as a portal, so `orkestri portal eval "<Name>" "<js>"` (or `--file script.js`) drives
 it. `orkestri.excalidraw` is the first: Excalidraw's production build in `page/vendor/`, its agent API in `page/page.js`.
 
+### Esboço: Excalidraw drawn by the app (built 2026-11-30)
+
+The same whiteboard without a page: the built-in card kind `sketch` (module `sketch`, `crates/app/src/cards/sketch.rs`),
+named Esboço (Sketch in English), in Adicionar, the top bar and the `@` menu's Criar. Its fields are
+`{ "name", "elements" }`, and `elements` are Excalidraw's own element JSON, so a `.excalidraw` file opens and saves as
+it is (the card's header: Importar / Exportar `.excalidraw`; a deleted element is dropped on import, unknown fields are
+kept). Types drawn: `rectangle`, `ellipse`, `diamond`, `arrow`, `line` (points relative to `x`, `y`), `freedraw`,
+`text` (a `containerId` makes it a shape's centred label); any other type is kept and drawn as its box. Strokes are
+hand-drawn when `roughness` > 0, fills are `hachure`, `cross-hatch` or `solid`. An agent linked to the card drives it
+with the list-card commands:
+
+```
+orkestri card create sketch "Fluxo"            # a new one beside the agent, linked
+orkestri card write "Fluxo" --file flow.json   # {"elements":[{"id":"a","type":"rectangle","x":0,"y":0,"width":180,"height":70,"backgroundColor":"#a5d8ff","fillStyle":"solid"},{"id":"t","type":"text","x":0,"y":0,"text":"Start","containerId":"a"},{"id":"r","type":"arrow","x":180,"y":35,"points":[[0,0],[120,0]]}]}
+orkestri see "Fluxo"                           # an element a line: id, type, place, size, text, colours
+orkestri card read "Fluxo"                     # the JSON, to change and write back
+```
+
+`card write` replaces `elements` whole; the card fills in a missing `id` and a text's missing size. Not yet: arrows
+bound to shapes (they do not follow a moved shape), curved lines, rotation handles, groups, images, text wrapping
+inside shapes, redo.
+
 ## An extension that unlocks a built-in card (built 2026-11-19, BUGS #86, #90: Jupyter)
 
 The owner's decision: "jupyter notebook é extensão, não nativo". Some cards cannot be drawn by an extension (the UI is
