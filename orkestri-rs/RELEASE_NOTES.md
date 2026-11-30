@@ -34,7 +34,7 @@ outside a bullet list, or an extension bullet without its id.
 
 ### Extensions
 
-- Craft apps 1.2.3: agents can drive WordCraft again (its commands were refused), and its "only the result" view shows just the page.
+- orkestri.wordcraft: agents can drive it again (its commands were refused), and "only the result" shows just the page (Craft packages 1.2.3).
 
 ## 0.1.114 (2026-11-30)
 

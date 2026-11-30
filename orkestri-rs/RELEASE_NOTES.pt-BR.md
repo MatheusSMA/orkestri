@@ -20,7 +20,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### Extensions
 
-- Apps Craft 1.2.3: os agentes voltam a usar o WordCraft (os comandos eram recusados), e a visão "só o resultado" dele mostra só a página.
+- orkestri.wordcraft: os agentes voltam a usar ele (os comandos eram recusados), e "só o resultado" mostra só a página (pacotes Craft 1.2.3).
 
 ## 0.1.114 (2026-11-30)
 
