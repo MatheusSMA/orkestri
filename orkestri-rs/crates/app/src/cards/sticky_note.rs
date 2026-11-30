@@ -36,8 +36,6 @@ const FACES: [(&str, &str, &str, &str, [f32; 3]); 3] = [
 ];
 /// The sizes of the style box (stored as `noteSize`).
 const SIZES: [(&str, &str, &str); 3] = [("s", "P", "S"), ("m", "M", "M"), ("l", "G", "L")];
-/// Own (owner request 2026-11-24, BUGS #221): exact sizes under P, M, G (stored as `noteFontSize`, over the preset).
-const EXACT: [f32; 11] = [10.0, 11.0, 12.0, 13.0, 14.0, 16.0, 18.0, 20.0, 24.0, 28.0, 32.0];
 
 /// The font and size a note is drawn with: its face and size of the style box, or (an older note) its own font and px.
 fn face_of(note: &Value) -> (Option<&'static str>, Option<String>, f32) {
@@ -254,15 +252,22 @@ fn style_box(app: &mut App, ui: &mut Ui, workspace: &str, node: &str, note: &Val
             v["noteFontSize"] = Value::Null;
             v
         });
-        let w = (r.width() - 32.0) / EXACT.len() as f32;
-        for (i, px) in EXACT.iter().enumerate() {
-            let chip = Rect::from_min_size(Pos2::new(r.left() + 16.0 + i as f32 * w, r.top() + 282.0), Vec2::new(w - 3.0, 30.0));
-            let on = exact == Some(*px);
-            let hit = ui.interact(chip, ui.scope_id().with(("exact", i)), Sense::click());
-            draw::fill(ui, chip, 7.0, if on { t.accent.gamma_multiply(0.25) } else if hit.hovered() { t.bg_hover } else { t.fg.gamma_multiply(0.06) });
-            ui.painter().text(chip.center(), Align2::CENTER_CENTER, format!("{px}"), egui::FontId::new(12.0, editor::family(ui, editor::SANS, 1).0), if on { t.fg } else { t.fg_muted });
+        // Own (owner 2026-11-30, BUGS #434: "um menos o numero X e mais pra aumentar a fonte, e nao esses numeros pre
+        // setados"): − the size + in place of the row of fixed sizes, a point a press, from what the note shows now.
+        let shown = exact.unwrap_or_else(|| {
+            let preset = FACES.iter().find(|f| f.0 == face).unwrap_or(&FACES[1]).4;
+            preset[SIZES.iter().position(|s| s.0 == size).unwrap_or(1)]
+        });
+        let row = Rect::from_min_size(Pos2::new(r.left() + 16.0, r.top() + 282.0), Vec2::new(r.width() - 32.0, 30.0));
+        draw::fill(ui, row, 7.0, t.fg.gamma_multiply(0.06));
+        ui.painter().text(row.center(), Align2::CENTER_CENTER, format!("{} px", (shown * 2.0).round() / 2.0), egui::FontId::new(13.0, editor::family(ui, editor::SANS, 1).0), t.fg);
+        for (sign, glyph, at) in [(-1.0f32, "−", row.left() + 24.0), (1.0, "+", row.right() - 24.0)] {
+            let b = Rect::from_center_size(Pos2::new(at, row.center().y), Vec2::new(40.0, 26.0));
+            let hit = ui.interact(b, ui.scope_id().with(("size-step", sign as i32)), Sense::click()).on_hover_text(if sign < 0.0 { pick(_app, "Diminuir a fonte", "Smaller") } else { pick(_app, "Aumentar a fonte", "Larger") });
+            draw::fill(ui, b, 6.0, if hit.hovered() { t.bg_hover } else { t.fg.gamma_multiply(0.06) });
+            ui.painter().text(b.center(), Align2::CENTER_CENTER, glyph, egui::FontId::new(16.0, editor::family(ui, editor::SANS, 1).0), t.fg);
             if hit.clicked() {
-                sized = Some(json!({ "noteFontSize": px }));
+                sized = Some(json!({ "noteFontSize": (shown.round() + sign).clamp(6.0, 96.0) }));
             }
         }
         let sized = sized.map(|mut v| {

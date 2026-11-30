@@ -20,6 +20,17 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.118 (2026-11-30)
+
+### New
+
+- Rest a whole workspace (its menu in the sidebar): its terminals, pages and apps stop and use almost no memory; a moon marks it in the sidebar, and Wake brings it back.
+- A note's font size goes up and down a point at a time (− and +) instead of a row of fixed sizes.
+
+### Extensions
+
+- orkestri.print3d: no agent column in the card (the agent is the terminal linked to it); every OrcaSlicer setting is the agent's to change.
+
 ## 0.1.117 (2026-11-30)
 
 ### New

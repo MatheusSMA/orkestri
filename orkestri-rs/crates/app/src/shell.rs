@@ -618,6 +618,12 @@ fn workspace_row(app: &mut App, ui: &mut egui::Ui, left: f32, width: f32, y: f32
         app.glyphs.paint(ui, "layers", Pos2::new(right - 12.0, mid - 6.0), 12.0, 2.0, t.fg_muted.gamma_multiply(a));
         right -= 12.0 + 6.5;
     }
+    // Own (owner request 2026-11-30, BUGS #435: "descansar um workspace todo ... fica descansado ali na barra"): a moon on
+    // a resting workspace's row.
+    if app.store.state.workspaces.iter().any(|w| w["id"] == workspace.id.as_str() && w["isUnloaded"] == true) {
+        app.glyphs.paint(ui, "moon", Pos2::new(right - 12.0, mid - 6.0), 12.0, 2.0, t.fg_muted.gamma_multiply(a));
+        right -= 12.0 + 6.5;
+    }
     if workspace.read_only {
         let label = app.texts.get("readOnly");
         let w = draw::width(ui, label, sans(11.0, 400.0));
@@ -1170,9 +1176,6 @@ fn menus(app: &mut App, ui: &mut egui::Ui) {
             let l = |pt: &'static str, en: &'static str| if x.english { en } else { pt };
             let cards = w["nodes"].as_array().map(Vec::as_slice).unwrap_or_default();
             let terminal_of = |n: &Value| (n["content"]["kind"] == "terminal").then(|| n["content"]["terminal"]["id"].as_str().unwrap_or_default().to_owned());
-            // Descarregar frees what runs: a terminal running, a portal loaded. With neither there is nothing to free.
-            let running = cards.iter().any(|n| terminal_of(n).is_some_and(|id| app.terminals.manager.as_ref().is_some_and(|m| m.is_running(&id)))
-                || (n["content"]["kind"] == "portal" && n["content"]["portal"]["isUnloaded"] != true));
             let listed = app.shell.terminals_shown.contains(w["id"].as_str().unwrap_or_default());
             let mut items = vec![
                 Item::row(if listed { l("Ocultar Terminais", "Hide Terminals") } else { x.get("rowTerminals") }, 0).disabled(!cards.iter().any(|n| terminal_of(n).is_some())),
@@ -1186,7 +1189,8 @@ fn menus(app: &mut App, ui: &mut egui::Ui) {
                 Item::row(x.get("rowImport"), 8),
                 Item::row(x.get("rowNewFloor"), 9),
                 Item::row(x.get("rowNewFolder"), 10),
-                if w["isUnloaded"] == true { Item::row(l("Carregar", "Load"), 11) } else { Item::row(x.get("menuUnload"), 11).disabled(!running) },
+                // Own (BUGS #435): Descansar: everything of it stops (terminals, pages, the apps' programs) until Acordar.
+                if w["isUnloaded"] == true { Item::row(l("Acordar espaço", "Wake workspace"), 11).icon("rotate-cw") } else { Item::row(l("Descansar espaço", "Rest workspace"), 11).icon("moon") },
                 Item::row(x.get("menuErase"), 12).danger(),
             ];
             if !app.modules.on("floors") {
@@ -1229,7 +1233,16 @@ fn menus(app: &mut App, ui: &mut egui::Ui) {
         },
         (Target::Workspace(w), 7) => app.store.post("workspace.export", vec![json!(id_of(&w))]),
         (Target::Workspace(_), 8) => app.store.post("workspace.import", vec![]),
-        (Target::Workspace(w), 11) => { let _ = app.store.change("workspace.setUnloaded", &id_of(&w), vec![json!(w["isUnloaded"] != true)]); }
+        (Target::Workspace(w), 11) => {
+            let rest = w["isUnloaded"] != true;
+            // Own (BUGS #435): resting, the programs of its app cards end too (a card's program lives in its window entry).
+            if rest {
+                for n in w["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] == "appWindow") {
+                    app.extensions.windows.remove(n["id"].as_str().unwrap_or_default());
+                }
+            }
+            let _ = app.store.change("workspace.setUnloaded", &id_of(&w), vec![json!(rest)]);
+        }
         (Target::Workspace(w), 2) => { let _ = app.store.call("file.reveal", vec![w["id"].clone(), w["workingDirectory"].clone()]); }
         (Target::Workspace(w), 3) => ui.ctx().copy_text(w["workingDirectory"].as_str().unwrap_or_default().to_owned()),
         (Target::Workspace(w), 5) => app.shell.renaming = Some((id_of(&w), name_of(&w), true)),

@@ -6,6 +6,17 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.118 (2026-11-30)
+
+### New
+
+- Descansar um espaço de trabalho inteiro (no menu dele na barra lateral): terminais, páginas e apps param e quase não gastam memória; uma lua marca o espaço na barra, e Acordar traz de volta.
+- O tamanho da fonte da nota sobe e desce de um em um (− e +) no lugar da fileira de tamanhos fixos.
+
+### Extensions
+
+- orkestri.print3d: sem a coluna do agente no card (o agente é o terminal ligado); toda configuração do OrcaSlicer pode ser mudada pelo agente.
+
 ## 0.1.117 (2026-11-30)
 
 ### New
