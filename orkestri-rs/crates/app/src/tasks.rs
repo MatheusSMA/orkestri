@@ -23,6 +23,41 @@ pub struct Task {
     pub output: String,
     /// Own (BUGS #470): the file its output is written to (a shell's or a monitor's), shown live when pressed.
     pub file: Option<String>,
+    /// Own (BUGS #471): the id the agent knows it by ("running in background with ID: b2…", "agentId: …"), to stop it.
+    pub task_id: Option<String>,
+}
+
+/// Own (BUGS #471): the id a tool's answer gives the task it left running.
+fn task_ref(text: &str) -> Option<String> {
+    ["with ID: ", "agentId: ", "task_id: ", "Task ID: "].iter().find_map(|k| {
+        let rest = &text[text.find(k)? + k.len()..];
+        Some(rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect::<String>()).filter(|id| !id.is_empty())
+    })
+}
+
+/// Own (BUGS #471): task `id` of terminal `terminal` leaves the list (the X).
+fn dismiss(terminal: &str, id: &str) {
+    if let Some(list) = TASKS.lock().unwrap().as_mut().and_then(|a| a.get_mut(terminal)) {
+        list.retain(|t| t.id != id);
+    }
+}
+
+/// Own (BUGS #471): task `task` of terminal `terminal` asked to stop (the square). One in the background is the agent's
+/// to stop: it is asked to, in its prompt (Claude Code's TaskStop); a sub-agent in the foreground stops with the
+/// agent's turn (Escape).
+fn stop(app: &mut App, terminal: &str, task: &Task) {
+    if !task.background {
+        if let Some(m) = &app.terminals.manager {
+            let _ = m.write(terminal, "\u{1b}");
+        }
+    } else {
+        let what = task.task_id.as_deref().map_or_else(|| format!("\"{}\"", task.title), str::to_owned);
+        let text = format!("Stop the background task {what} now (TaskStop). Do not start it again.");
+        let _ = app.store.call("prompter.deliver", vec![serde_json::json!(terminal), serde_json::json!(text), serde_json::json!([{ "kind": "text", "text": text }])]);
+    }
+    if let Some(t) = TASKS.lock().unwrap().as_mut().and_then(|a| a.get_mut(terminal)).and_then(|l| l.iter_mut().find(|t| t.id == task.id)) {
+        t.ended = Some("stopping".into());
+    }
 }
 
 /// Own (BUGS #470): the `….output` file a tool's answer names ("Output is being written to: …", `<output-file>`).
@@ -76,11 +111,12 @@ fn apply(list: &mut Vec<Task>, said: &[Heard]) {
         match h {
             Heard::Cleared => list.clear(),
             Heard::Task { id, kind, title, background, at } if !list.iter().any(|t| t.id == *id) => {
-                list.push(Task { id: id.clone(), kind, title: title.clone(), background: *background, at: *at, ended: None, output: String::new(), file: None });
+                list.push(Task { id: id.clone(), kind, title: title.clone(), background: *background, at: *at, ended: None, output: String::new(), file: None, task_id: None });
             }
             Heard::Output { id, text } => {
                 if let Some(t) = list.iter_mut().find(|t| t.id == *id) {
                     t.file = output_file(text).or(t.file.take());
+                    t.task_id = task_ref(text).or(t.task_id.take());
                     t.output = text.clone();
                     if !t.background {
                         t.ended.get_or_insert_with(|| "completed".into());
@@ -192,7 +228,32 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, terminal: &str, r: Rect, z: f32) {
         if hit.hovered() {
             ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
         }
-        if hit.clicked() {
+        // Own (owner request 2026-12-01, BUGS #471: "um X também pra excluir e quadrado para parar"): the square stops it
+        // while it runs, the X takes it off the list.
+        let x_rect = Rect::from_center_size(Pos2::new(panel.right() - 18.0 * z, y + 10.0 * z), Vec2::splat(18.0 * z));
+        let x_hit = ui.interact(x_rect, Id::NULL.with(("ork-tasks-x", terminal, &task.id)), Sense::click()).on_hover_text(pick("Tirar da lista", "Remove from the list"));
+        let stop_rect = x_rect.translate(Vec2::new(-22.0 * z, 0.0));
+        let stop_hit = on.then(|| {
+            let tip = if task.background { pick("Parar (pede ao agente)", "Stop (asks the agent)") } else { pick("Parar (interrompe o agente, Esc)", "Stop (interrupts the agent, Esc)") };
+            ui.interact(stop_rect, Id::NULL.with(("ork-tasks-stop", terminal, &task.id)), Sense::click()).on_hover_text(tip)
+        });
+        if hit.hovered() || x_hit.hovered() || stop_hit.as_ref().is_some_and(|h| h.hovered()) {
+            for (r, h) in [(x_rect, &x_hit)].into_iter().chain(stop_hit.as_ref().map(|h| (stop_rect, h))) {
+                if h.hovered() {
+                    ui.painter().rect_filled(r, 4.0 * z, t.fg.gamma_multiply(0.1));
+                }
+            }
+            crate::ui::glyph(app, ui, "x", x_rect.center() - Vec2::splat(6.0 * z), 12.0 * z, if x_hit.hovered() { t.fg } else { t.fg_muted });
+            if stop_hit.is_some() {
+                let red = if stop_hit.as_ref().is_some_and(|h| h.hovered()) { t.destructive } else { t.fg_muted };
+                crate::ui::glyph(app, ui, "square", stop_rect.center() - Vec2::splat(6.0 * z), 12.0 * z, red);
+            }
+        }
+        if x_hit.clicked() {
+            dismiss(terminal, &task.id);
+        } else if stop_hit.as_ref().is_some_and(|h| h.clicked()) {
+            stop(app, terminal, task);
+        } else if hit.clicked() {
             opened = if is_open { None } else { Some(task.id.clone()) };
         }
         let (glyph, kind) = match task.kind { "agent" => ("bot", sub), "shell" => ("square-terminal", shell), _ => ("eye", monitor) };
@@ -205,10 +266,11 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, terminal: &str, r: Rect, z: f32) {
             None => pick("rodando", "running").to_owned(),
             Some(s) if s == "completed" => pick("concluído", "done").to_owned(),
             Some(s) if s == "killed" => pick("parado", "stopped").to_owned(),
+            Some(s) if s == "stopping" => pick("parando…", "stopping…").to_owned(),
             Some(s) => s.clone(),
         };
         draw::text(ui, panel.left() + 32.0 * z, y + 18.0 * z, 14.0 * z, &format!("{kind} · {state}"), sans(10.5 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some(w));
-        if on {
+        if on && !(hit.hovered() || x_hit.hovered() || stop_hit.as_ref().is_some_and(|h| h.hovered())) {
             let pulse = (ui.input(|i| i.time) * 2.0).sin().abs() as f32;
             ui.painter().circle_filled(Pos2::new(panel.right() - 14.0 * z, y + 10.0 * z), 3.5 * z, t.accent.gamma_multiply(0.4 + 0.6 * pulse));
         }
@@ -268,6 +330,10 @@ mod tests {
         assert_eq!(output_file("Command running in background with ID: b1. Output is being written to: C:\\T\\tasks\\b1.output"), Some("C:\\T\\tasks\\b1.output".into()));
         assert_eq!(output_file("<output-file>/tmp/tasks/b2.output</output-file>"), Some("/tmp/tasks/b2.output".into()));
         assert_eq!(output_file("no file here.output"), None);
+        // BUGS #471: the id the agent stops it by.
+        assert_eq!(task_ref("Command running in background with ID: bzeuiy7d2. Output is being written to: x"), Some("bzeuiy7d2".into()));
+        assert_eq!(task_ref("Async agent launched. agentId: a1b2-c3"), Some("a1b2-c3".into()));
+        assert_eq!(task_ref("ok"), None);
         assert_eq!(last_lines("a\nb\nc\n\n", 2), ["b", "c"]);
         assert!(running(&list[2], now_ms()));
         assert!(!running(&Task { at: now_ms() - STALE_MS - 1, ..list[2].clone() }, now_ms()), "one never ended, 6 h on, is no longer running");

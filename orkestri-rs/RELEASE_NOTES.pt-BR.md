@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.127
+
+### New
+
+- O painel de tarefas ao lado do terminal tem um quadrado para parar uma tarefa e um X para tirar ela da lista.
+
 ## 0.1.126 (2026-12-01)
 
 ### New

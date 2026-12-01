@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.127
+
+### New
+
+- The tasks panel beside a terminal has a square to stop a task and an X to take it off the list.
+
 ## 0.1.126 (2026-12-01)
 
 ### New
