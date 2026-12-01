@@ -196,8 +196,13 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, window: Rect) -> bool {
         ctx.send_viewport_cmd(egui::ViewportCommand::StartDrag);
     }
     leave |= bar.double_clicked();
-    // Own (owner 2026-11-30, BUGS #443: "ao clicar fora da janela sempre sai do modo foco"): a press beside the card no
-    // longer leaves (BUGS #301 made it); Escape twice, the key, the title bar pressed twice or the button do.
+    // Outside the card (its margin, under the bars), a press gives the window back; not one on a menu, a box or the
+    // button that gives the card the whole window (BUGS #301: it did not leave; BUGS #449: #443 had read the owner's
+    // "sempre sai" backwards and taken it away).
+    let toggle = Rect::from_min_size(Pos2::new(r.right() - 28.0, r.top() - 32.0), Vec2::splat(26.0)).expand(4.0);
+    let pressed_out = ctx.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten())
+        .is_some_and(|p| window.contains(p) && !r.contains(p) && !toggle.contains(p) && p.y > window.top() + BARS - 8.0 && ctx.layer_id_at(p).is_none_or(|l| l.order == Order::Background));
+    leave |= !full && grow >= 1.0 && pressed_out;
     app.canvas.paper(app, w, &node, r, 1.0, true);
     crate::cards::paint(app, w, &crate::cards::Card { workspace_id: &wid, node: &node, rect: r, zoom: 1.0, selected: true });
     // A page or a program's window at the window's edge would keep the pointer from Orkestri: a strip of paper stays
