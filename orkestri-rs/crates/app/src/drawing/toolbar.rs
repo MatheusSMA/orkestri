@@ -40,7 +40,8 @@ const GLYPHS: [(&str, &str); 19] = [
 ];
 /// Own (BUGS #457): the pencil group, and the tools the bar no longer offers (their drawings stay as they are).
 const PENCILS: [&str; 4] = ["pen", "smart", "brush", "highlighter"];
-const GONE: [&str; 2] = ["hand", "arrow"];
+// Own (owner 2026-12-01, BUGS #469): the arrow came back ("pode ser fora das formas, ela é importante").
+const GONE: [&str; 1] = ["hand"];
 
 fn glyph(name: &str) -> String {
     let inner = GLYPHS.iter().find(|g| g.0 == name).map_or("", |g| g.1);
@@ -182,9 +183,9 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
     }
     let s = &v.layer.state;
     let tools_row: Vec<El> = if v.mode {
-        // Own (BUGS #457): no hand and no arrow (owner: "maozinha pode tirar e a seta também").
+        // Own (BUGS #457): no hand. Own (BUGS #469): the arrow beside the line, outside the shapes.
         let at = |id: &str| El::Tool(TOOLS.iter().position(|t| t.0 == id).unwrap_or(0));
-        vec![El::Lock, El::Sep, at("select"), El::Shapes, at("line"), El::Pencils, at("text"), at("eraser")]
+        vec![El::Lock, El::Sep, at("select"), El::Shapes, at("line"), at("arrow"), El::Pencils, at("text"), at("eraser")]
     } else {
         vec![]
     };

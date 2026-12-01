@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.126
+
+### Fixes
+
+- A barra de desenho tem a seta de novo, ao lado da linha (tecla A).
+
 ## 0.1.125 (2026-12-01)
 
 ### New
