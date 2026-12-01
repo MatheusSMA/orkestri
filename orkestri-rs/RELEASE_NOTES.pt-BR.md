@@ -11,6 +11,8 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### Fixes
 
 - Desligar o Windows ou sair da conta com o Orkestri aberto guarda as conversas: o Windows mostra "Orkestri está salvando as conversas…" enquanto ele encerra como quando você fecha.
+- A lateral do modo simples lista notas, portais, checklists e os outros cards de todos os espaços, não só os agentes.
+- O tamanho do texto da nota (− 14px +) muda o texto de novo, nas notas coladas também.
 
 ## 0.1.122 (2026-12-01)
 

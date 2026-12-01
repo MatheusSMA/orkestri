@@ -532,8 +532,10 @@ pub fn toolbar_of(app: &mut App, ui: &mut Ui, workspace: &str, node: &Value, lin
     bar.separator(app, ui);
     // Own (owner request 2026-11-25, BUGS #270): the note's text size, "− 14px +", the number dragged or typed.
     let limits = number_drag::Limits { step: 1, min: 8, max: 200 };
-    if let Some(v) = bar.size(app, ui, pop("size-inline"), note["fontSize"].as_i64().unwrap_or(14), limits) {
-        patch(app, workspace, &node_id, json!({ "fontSize": v }));
+    // Own (BUGS #452): the size the note is drawn with; a note of the style box (`noteFont`) reads `noteFontSize`, an
+    // older one `fontSize`: both are written.
+    if let Some(v) = bar.size(app, ui, pop("size-inline"), face_of(&note).2.round() as i64, limits) {
+        patch(app, workspace, &node_id, json!({ "fontSize": v, "noteFontSize": v }));
     }
     bar.separator(app, ui);
     let mut ask = bar.link_tools(app, ui, &node_id, links, connecting);

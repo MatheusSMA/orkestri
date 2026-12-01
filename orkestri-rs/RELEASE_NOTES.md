@@ -25,6 +25,8 @@ outside a bullet list, or an extension bullet without its id.
 ### Fixes
 
 - Shutting Windows down or signing out with Orkestri open keeps your conversations: Windows shows "Orkestri está salvando as conversas…" while Orkestri ends as when you close it.
+- Simple mode's sidebar lists notes, pages, checklists and the other cards of every workspace, not only the agents.
+- A note's text size (− 14px +) changes the text again, pasted notes too.
 
 ## 0.1.122 (2026-12-01)
 
