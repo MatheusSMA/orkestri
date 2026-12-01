@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.121 (2026-12-01)
+
+### Fixes
+
+- O Orkestri aberto pelo Windows ao entrar, ou de novo depois de uma atualização, começava numa home vazia: sem skills, sem CLAUDE.md, sem retomar as conversas. Agora ele guarda a home do último início.
+
 ## 0.1.120 (2026-11-30)
 
 ### New

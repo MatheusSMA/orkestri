@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.121 (2026-12-01)
+
+### Fixes
+
+- Orkestri opened by Windows at sign-in, or again after an update, started in an empty home: no skills, no CLAUDE.md, no resumed conversations. It now keeps the home of your last start.
+
 ## 0.1.120 (2026-11-30)
 
 ### New
