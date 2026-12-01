@@ -5,7 +5,7 @@
 // each other (`super::linked`: through another card, a canvas group or an area too) gathered under their group's label
 // in the colour the tab row gives that group (`super::look`). Own (owner request 2026-11-30, BUGS #442: "em vez de aba
 // pode virar uma outra coisa ali na lateral ... mas pra tudo e tirar isso das abas"): the tab row is gone; the workspace
-// open now lists every card the simple view shows, the others their agents; the groups are the canvas's own (the ones
+// open now lists every card the simple view shows, the others too (BUGS #451: "notas, portais, quase tudo"); the groups are the canvas's own (the ones
 // the person makes, as the phone lists them), folded by a press on their label; a row dragged onto a pane shows it there.
 // A row: the terminal card's glyph in its colour (the plain
 // terminal glyph reads as "sparkles"), its name, the time since its last output, and its state:
@@ -123,8 +123,7 @@ impl State {
         self.active = app.active_id().map(str::to_owned);
         let ids: Vec<String> = all.iter().filter_map(|w| w["id"].as_str().map(str::to_owned)).collect();
         self.sections = order(&app.shell.layout, &ids).iter().filter_map(|id| all.iter().find(|w| w["id"] == id.as_str())).filter_map(|ws| {
-            let open = self.active.as_deref() == ws["id"].as_str();
-            let (lines, groups) = lines_of(ws, &self.running, open);
+            let (lines, groups) = lines_of(ws, &self.running, true);
             let colour = |g: &(String, String, Option<String>)| g.2.as_deref().and_then(draw::css_color).unwrap_or(app.theme.accent);
             let rows: Vec<Row> = lines.iter().enumerate().filter_map(|(i, line)| match line {
                 Line::Label(g) => {
