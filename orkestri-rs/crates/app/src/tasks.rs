@@ -3,7 +3,7 @@
 // and Heard::Finished), shown in a tab glued to the card's right edge: folded while nothing is opened, a panel beside
 // the card (as a band's) listing them when pressed.
 use crate::App;
-use crate::draw::{self, sans};
+use crate::draw::{self, mono, sans};
 use eframe::egui::{self, Align2, Id, Pos2, Rect, Sense, Stroke, Vec2};
 use ork_desktop::transcript::Heard;
 use std::collections::HashMap;
@@ -19,6 +19,35 @@ pub struct Task {
     pub at: i64,
     /// How it ended ("completed", "killed", "failed"…), None while it runs.
     pub ended: Option<String>,
+    /// Own (BUGS #470): what its call gave back (a sub-agent's answer; a shell's "running in the background" line).
+    pub output: String,
+    /// Own (BUGS #470): the file its output is written to (a shell's or a monitor's), shown live when pressed.
+    pub file: Option<String>,
+}
+
+/// Own (BUGS #470): the `….output` file a tool's answer names ("Output is being written to: …", `<output-file>`).
+fn output_file(text: &str) -> Option<String> {
+    text.split(|c: char| c.is_whitespace() || c == '<' || c == '>').map(|w| w.trim_matches(|c: char| matches!(c, '"' | '\'' | ',' | '(' | ')'))).map(|w| w.trim_end_matches('.'))
+        .find(|w| w.ends_with(".output") && (w.contains('\\') || w.contains('/'))).map(str::to_owned)
+}
+
+/// Own (BUGS #470): the last lines of file `path` (its last 8 KB), read again at most once a second.
+fn tail(path: &str) -> String {
+    static READ: Mutex<Option<HashMap<String, (std::time::Instant, String)>>> = Mutex::new(None);
+    let mut all = READ.lock().unwrap();
+    let all = all.get_or_insert_with(HashMap::new);
+    if let Some((_, text)) = all.get(path).filter(|(at, _)| at.elapsed().as_millis() < 1000) {
+        return text.clone();
+    }
+    let text = std::fs::read(path).map(|b| String::from_utf8_lossy(&b[b.len().saturating_sub(8192)..]).into_owned()).unwrap_or_default();
+    all.insert(path.to_owned(), (std::time::Instant::now(), text.clone()));
+    text
+}
+
+/// The last `n` lines of `text`, without the empty ones at its end.
+fn last_lines(text: &str, n: usize) -> Vec<String> {
+    let lines: Vec<&str> = text.trim_end().lines().collect();
+    lines[lines.len().saturating_sub(n)..].iter().map(|l| l.chars().take(200).collect()).collect()
 }
 
 /// The tasks of each terminal, by terminal id, oldest first.
@@ -47,11 +76,15 @@ fn apply(list: &mut Vec<Task>, said: &[Heard]) {
         match h {
             Heard::Cleared => list.clear(),
             Heard::Task { id, kind, title, background, at } if !list.iter().any(|t| t.id == *id) => {
-                list.push(Task { id: id.clone(), kind, title: title.clone(), background: *background, at: *at, ended: None });
+                list.push(Task { id: id.clone(), kind, title: title.clone(), background: *background, at: *at, ended: None, output: String::new(), file: None });
             }
-            Heard::Output { id, .. } => {
-                if let Some(t) = list.iter_mut().find(|t| t.id == *id && !t.background) {
-                    t.ended.get_or_insert_with(|| "completed".into());
+            Heard::Output { id, text } => {
+                if let Some(t) = list.iter_mut().find(|t| t.id == *id) {
+                    t.file = output_file(text).or(t.file.take());
+                    t.output = text.clone();
+                    if !t.background {
+                        t.ended.get_or_insert_with(|| "completed".into());
+                    }
                 }
             }
             Heard::Finished { id, status } => {
@@ -139,14 +172,29 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, terminal: &str, r: Rect, z: f32) {
     crate::ui::glyph(app, ui, "chevron-left", Pos2::new(panel.right() - 24.0 * z, head.center().y - 6.0 * z), 12.0 * z, if close.hovered() { t.fg } else { t.fg_muted });
     ui.painter().hline(panel.x_range().shrink(8.0 * z), head.bottom(), Stroke::new(z, t.border));
     let mut y = head.bottom() + 6.0 * z;
-    // What runs first, newest on top; then what ended.
+    // What runs first, newest on top; then what ended. Own (BUGS #470): a row pressed opens under it what the task
+    // wrote (a shell's or a monitor's file, live; a sub-agent's answer), with the file's own button.
     let mut shown: Vec<&Task> = list.iter().rev().filter(|t| running(t, now)).collect();
     shown.extend(list.iter().rev().filter(|t| !running(t, now)));
+    let opened_id = Id::NULL.with(("ork-tasks-opened", terminal));
+    let mut opened: Option<String> = ui.data(|d| d.get_temp(opened_id)).flatten();
     for task in shown {
         if y > panel.bottom() - 10.0 * z {
             break;
         }
         let on = running(task, now);
+        let row = Rect::from_min_size(Pos2::new(panel.left() + 4.0 * z, y - 3.0 * z), Vec2::new(panel.width() - 8.0 * z, 38.0 * z));
+        let hit = ui.interact(row, Id::NULL.with(("ork-tasks-row", terminal, &task.id)), Sense::click());
+        let is_open = opened.as_deref() == Some(task.id.as_str());
+        if hit.hovered() || is_open {
+            ui.painter().rect_filled(row, 6.0 * z, t.fg.gamma_multiply(0.06));
+        }
+        if hit.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+        }
+        if hit.clicked() {
+            opened = if is_open { None } else { Some(task.id.clone()) };
+        }
         let (glyph, kind) = match task.kind { "agent" => ("bot", sub), "shell" => ("square-terminal", shell), _ => ("eye", monitor) };
         let ink = if on { t.fg } else { t.fg_muted };
         crate::ui::glyph(app, ui, glyph, Pos2::new(panel.left() + 12.0 * z, y + 4.0 * z), 13.0 * z, if on { t.accent } else { t.fg_muted });
@@ -165,7 +213,35 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, terminal: &str, r: Rect, z: f32) {
             ui.painter().circle_filled(Pos2::new(panel.right() - 14.0 * z, y + 10.0 * z), 3.5 * z, t.accent.gamma_multiply(0.4 + 0.6 * pulse));
         }
         y += 40.0 * z;
+        if opened.as_deref() == Some(task.id.as_str()) {
+            let text = match &task.file { Some(f) => tail(f), None => task.output.clone() };
+            let mut lines = last_lines(&text, 12);
+            if lines.is_empty() {
+                let none = if task.kind == "agent" { pick("O subagente responde quando terminar.", "The sub-agent answers when it ends.") } else { pick("Nada escrito ainda.", "Nothing written yet.") };
+                lines.push(none.to_owned());
+            }
+            let lh = 13.0 * z;
+            let file_row = if task.file.is_some() { 22.0 * z } else { 0.0 };
+            let boxed = Rect::from_min_size(Pos2::new(panel.left() + 10.0 * z, y - 2.0 * z), Vec2::new(panel.width() - 20.0 * z, lines.len() as f32 * lh + 12.0 * z + file_row));
+            ui.painter().rect_filled(boxed, 6.0 * z, t.fg.gamma_multiply(0.05));
+            for (i, line) in lines.iter().enumerate() {
+                draw::text(ui, boxed.left() + 6.0 * z, boxed.top() + 6.0 * z + i as f32 * lh, lh, line, mono(10.0 * z), t.fg_muted, Align2::LEFT_TOP, Some(boxed.width() - 12.0 * z));
+            }
+            if let Some(f) = &task.file {
+                let button = Rect::from_min_size(Pos2::new(boxed.left() + 6.0 * z, boxed.bottom() - file_row), Vec2::new(boxed.width() - 12.0 * z, 18.0 * z));
+                let b = ui.interact(button, Id::NULL.with(("ork-tasks-file", terminal, &task.id)), Sense::click()).on_hover_text(f.as_str());
+                draw::text(ui, button.left(), button.top() + 2.0 * z, 14.0 * z, pick("Abrir arquivo de saída", "Open the output file"), sans(10.5 * z, 500.0), if b.hovered() { t.fg } else { t.accent }, Align2::LEFT_TOP, None);
+                if b.clicked() {
+                    let _ = crate::desktop_host::open_as_person(f);
+                }
+            }
+            if on {
+                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+            }
+            y = boxed.bottom() + 8.0 * z;
+        }
     }
+    ui.data_mut(|d| d.insert_temp(opened_id, opened));
     if close.clicked() {
         open = false;
     }
@@ -188,6 +264,11 @@ mod tests {
         assert_eq!(ended, [Some("completed"), None, None]);
         apply(&mut list, &[Heard::Finished { id: "s".into(), status: "killed".into() }]);
         assert_eq!(list[1].ended.as_deref(), Some("killed"));
+        // BUGS #470: the file a shell's answer names is kept for its live output.
+        assert_eq!(output_file("Command running in background with ID: b1. Output is being written to: C:\\T\\tasks\\b1.output"), Some("C:\\T\\tasks\\b1.output".into()));
+        assert_eq!(output_file("<output-file>/tmp/tasks/b2.output</output-file>"), Some("/tmp/tasks/b2.output".into()));
+        assert_eq!(output_file("no file here.output"), None);
+        assert_eq!(last_lines("a\nb\nc\n\n", 2), ["b", "c"]);
         assert!(running(&list[2], now_ms()));
         assert!(!running(&Task { at: now_ms() - STALE_MS - 1, ..list[2].clone() }, now_ms()), "one never ended, 6 h on, is no longer running");
         apply(&mut list, &[Heard::Cleared]);

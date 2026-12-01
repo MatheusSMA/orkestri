@@ -22,6 +22,10 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.126
 
+### New
+
+- In the tasks panel beside a terminal, click a background shell or monitor to see its output live (and open its file), or a sub-agent to read its answer.
+
 ### Fixes
 
 - The drawing bar has its arrow again, beside the line (key A).

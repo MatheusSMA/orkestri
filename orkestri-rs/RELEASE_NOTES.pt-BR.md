@@ -8,6 +8,10 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.126
 
+### New
+
+- No painel de tarefas ao lado do terminal, clique num shell ou monitor para ver a saída ao vivo (e abrir o arquivo), ou num subagente para ler a resposta.
+
 ### Fixes
 
 - A barra de desenho tem a seta de novo, ao lado da linha (tecla A).
