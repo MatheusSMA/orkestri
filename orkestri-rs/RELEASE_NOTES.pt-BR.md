@@ -16,6 +16,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 - A bolinha arco-íris da cor do espaço abre um seletor de qualquer cor.
 - "Mover para espaço" nos cards selecionados deixa escolher um espaço que já existe ou criar um novo; não cria mais um clone toda vez.
 - O Excalidraw saiu da loja; o card Esboço nativo continua.
+- Um script do agente com várias chamadas com await numa página (drawDB e outras) roda em vez de falhar.
 
 ## 0.1.122 (2026-12-01)
 

@@ -30,6 +30,7 @@ outside a bullet list, or an extension bullet without its id.
 - The workspace box's rainbow swatch opens a picker of any colour.
 - "Move to workspace" on selected cards lets you pick a workspace you have or make a new one; it no longer makes a copy-named workspace every time.
 - Excalidraw left the store; the built-in Sketch card stays.
+- An agent's script of several awaited calls to a page (drawDB and the others) runs instead of failing.
 
 ## 0.1.122 (2026-12-01)
 

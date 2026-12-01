@@ -49,7 +49,9 @@ pub fn serve(node: &str, step: Step, done: impl FnOnce(Result<Value, String>) + 
             }),
         },
         Step::Cdp(method, params) => webview::call(node, method, params, done),
-        Step::Eval(js) => webview::call(node, "Runtime.evaluate", json!({ "expression": js, "returnByValue": true, "awaitPromise": true }), move |r| {
+        // Own (BUGS #456): replMode, as the DevTools console: a script of several calls may `await` each at its top level
+        // (the manuals of drawDB and the others say so); without it Chromium refused the file.
+        Step::Eval(js) => webview::call(node, "Runtime.evaluate", json!({ "expression": js, "returnByValue": true, "awaitPromise": true, "replMode": true }), move |r| {
             done(r.and_then(|r| {
                 if let Some(e) = r.get("exceptionDetails") {
                     let text = e["exception"]["description"].as_str().or(e["text"].as_str()).unwrap_or("script error");
