@@ -11,6 +11,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### Fixes
 
 - Um script do agente com várias chamadas com await numa página (drawDB e outras) roda em vez de falhar.
+- A barra do desenho junta as formas num botão e os lápis (lápis, lápis inteligente, pincel, marca-texto) em outro, no lugar dos 3 pontos; a mãozinha e a seta saíram.
 
 ## 0.1.123 (2026-12-01)
 

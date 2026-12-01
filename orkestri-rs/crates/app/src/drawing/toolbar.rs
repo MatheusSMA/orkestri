@@ -38,6 +38,10 @@ const GLYPHS: [(&str, &str); 19] = [
     ("plus", r#"<path d="M5 12h14"/><path d="M12 5v14"/>"#),
     ("radius", r#"<path d="M20.34 17.52a10 10 0 1 0-2.82 2.82"/><path d="M13.41 13.41 17.59 17.59"/><circle cx="19" cy="19" r="2"/><circle cx="12" cy="12" r="2"/>"#),
 ];
+/// Own (BUGS #457): the pencil group, and the tools the bar no longer offers (their drawings stay as they are).
+const PENCILS: [&str; 4] = ["pen", "smart", "brush", "highlighter"];
+const GONE: [&str; 2] = ["hand", "arrow"];
+
 fn glyph(name: &str) -> String {
     let inner = GLYPHS.iter().find(|g| g.0 == name).map_or("", |g| g.1);
     format!(r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">{inner}</svg>"##)
@@ -110,8 +114,10 @@ enum El {
     Tool(usize),
     /// Own (BUGS #429): Excalidraw's lock.
     Lock,
-    /// Own (BUGS #431): Excalidraw's "more": the page's brush, smart drawing, highlighter and the other shapes.
-    More,
+    /// Own (owner request 2026-12-01, BUGS #457: "em vez de 3 pontos ... os shapes ficam todos reunidos, lápis e lápis
+    /// inteligente também e brush e marcador de texto"): a button for each family, its tools in the popover beside it.
+    Shapes,
+    Pencils,
     Sep,
     Color,
     Minus(Num),
@@ -165,18 +171,20 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
         if let Some(t) = typed {
             if t == "Q" {
                 v.layer.state.lock = !v.layer.state.lock;
-            } else if let Some((tool, _)) = model::KEYS.iter().find(|k| k.1 == t) {
+            } else if let Some((tool, _)) = model::KEYS.iter().find(|k| k.1 == t && !GONE.contains(&k.0)) {
                 v.layer.state.tool = tool;
+                if PENCILS.contains(&tool) {
+                    v.layer.state.pencil = tool;
+                }
                 v.layer.open = None;
             }
         }
     }
     let s = &v.layer.state;
     let tools_row: Vec<El> = if v.mode {
-        let mut row = vec![El::Lock, El::Sep];
-        row.extend((0..10).map(El::Tool));
-        row.extend([El::Sep, El::More]);
-        row
+        // Own (BUGS #457): no hand and no arrow (owner: "maozinha pode tirar e a seta também").
+        let at = |id: &str| El::Tool(TOOLS.iter().position(|t| t.0 == id).unwrap_or(0));
+        vec![El::Lock, El::Sep, at("select"), El::Shapes, at("line"), El::Pencils, at("text"), at("eraser")]
     } else {
         vec![]
     };
@@ -243,25 +251,41 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
                 // `.ork-draw-sep`: .5 x 16.25 of the ink at a fifth, 6 each side (lying down in the column).
                 ui.painter().rect_filled(Rect::from_center_size(r.center(), if side { Vec2::new(16.25, 0.5) } else { Vec2::new(0.5, 16.25) }), 0.0, t.fg.gamma_multiply(0.2));
             }
-            El::More => {
-                let extra = matches!(v.layer.state.tool, "brush" | "smart" | "highlighter");
-                if button(app, ui, v, r, "Mais ferramentas", extra || v.layer.open == Some("more"), false, &glyph("more"), 16.25) {
-                    toggle = Some("more");
+            El::Shapes => {
+                let s = &v.layer.state;
+                let on = matches!(s.tool, "rectangle" | "diamond" | "ellipse");
+                let shape = match s.tool { "diamond" | "ellipse" => s.tool, _ => s.shape };
+                let inner = SHAPES.iter().find(|x| x.0 == shape).unwrap_or(&SHAPES[0]).2;
+                if button(app, ui, v, r, "Formas — R", on || v.layer.open == Some("shapes"), false, &shape_glyph(inner), 16.25) {
+                    if !on {
+                        changes.push(("tool", json!("rectangle")));
+                    }
+                    toggle = Some("shapes");
                 }
-                anchors.push(("more", r));
+                anchors.push(("shapes", r));
+            }
+            El::Pencils => {
+                let s = &v.layer.state;
+                let on = PENCILS.contains(&s.tool);
+                let pencil = if on { s.tool } else { s.pencil };
+                let label = TOOLS.iter().find(|t| t.0 == pencil).map_or("Desenhar", |t| t.1);
+                if button(app, ui, v, r, &format!("{label} — P"), on || v.layer.open == Some("pencils"), false, &glyph(pencil), 16.25) {
+                    if !on {
+                        changes.push(("tool", json!(pencil)));
+                    }
+                    toggle = Some("pencils");
+                }
+                anchors.push(("pencils", r));
             }
             El::Tool(i) => {
                 let (id, label, _) = TOOLS[i];
                 let key = model::KEYS.iter().find(|k| k.0 == id).map_or("", |k| k.1);
                 // Observed: a click on the rectangle while it is pressed opens the shape menu ("Formas"); it keeps its label and glyph.
-                if button(app, ui, v, r, &format!("{label} — {key}"), v.layer.state.tool == id, false, &glyph(if id == "smart" { "smart" } else { id }), 16.25) {
-                    if id == "rectangle" && v.layer.state.tool == "rectangle" { toggle = Some("shapes") } else { changes.push(("tool", json!(id))) }
+                if button(app, ui, v, r, &format!("{label} — {key}"), v.layer.state.tool == id, false, &glyph(id), 16.25) {
+                    changes.push(("tool", json!(id)));
                 }
                 // Own (BUGS #429): the key in the button's corner, as Excalidraw writes it.
                 draw::text(ui, r.right() - 1.0, r.bottom() - 9.0, 9.0, key, sans(7.5, 500.0), t.fg_muted.gamma_multiply(0.8), Align2::RIGHT_TOP, None);
-                if id == "rectangle" {
-                    anchors.push(("shapes", r));
-                }
             }
             El::Lock => {
                 let lock = v.layer.state.lock;
@@ -372,8 +396,11 @@ fn set(app: &mut App, v: &mut View, item: Option<&Item>, text: Option<&Item>, ke
     match key {
         "tool" => {
             s.tool = pick(&TOOLS.map(|t| t.0)).unwrap_or(s.tool);
-            // Own (BUGS #428): another tool puts the rectangle's shape menu away.
-            if v.layer.open == Some("shapes") {
+            if PENCILS.contains(&s.tool) {
+                s.pencil = s.tool;
+            }
+            // Own (BUGS #428): another tool puts the rectangle's shape menu away (BUGS #457: and the pencils').
+            if v.layer.open == Some("shapes") && !matches!(s.tool, "rectangle" | "diamond" | "ellipse") || v.layer.open == Some("pencils") && !PENCILS.contains(&s.tool) {
                 v.layer.open = None;
             }
         }
@@ -396,7 +423,7 @@ fn popover(app: &mut App, ui: &mut Ui, v: &mut View, name: &'static str, anchor:
     let option_h = 26.0;
     let inner = match name {
         "shapes" => Vec2::new(4.0 * 30.0 + 3.0 * 4.0, 4.0 * 28.0 + 3.0 * 4.0),
-        "more" => Vec2::new(4.0 * 30.0 + 3.0 * 4.0, 28.0 + 12.0 + 4.0 * 28.0 + 3.0 * 4.0),
+        "pencils" => Vec2::new(4.0 * 30.0 + 3.0 * 4.0, 28.0),
         "color" => Vec2::new(6.0 * 23.0 + 5.0 * 4.75, 3.0 * 23.0 + 2.0 * 4.75),
         "pattern" => Vec2::new(168.0, 3.0 * option_h + 2.0 * 2.0),
         "fill" => Vec2::new(168.0, 5.0 * option_h + 4.0 * 2.0),
@@ -426,9 +453,9 @@ fn popover(app: &mut App, ui: &mut Ui, v: &mut View, name: &'static str, anchor:
             (response, if chosen { t.accent } else { t.fg })
         };
         match name {
-            // Own (BUGS #431): the page's three hand tools, then every shape (one is drawn with the rectangle tool).
-            "more" => {
-                for (i, id) in ["brush", "smart", "highlighter"].into_iter().enumerate() {
+            // Own (BUGS #457): the four pencils.
+            "pencils" => {
+                for (i, id) in PENCILS.into_iter().enumerate() {
                     let r = Rect::from_min_size(o + Vec2::new(i as f32 * 34.0, 0.0), Vec2::new(30.0, 28.0));
                     let (response, ink) = option(ui, r, id, v.layer.state.tool == id);
                     icon(ui, v, &glyph(id), r.center() - Vec2::splat(8.0), 16.0, ink);
@@ -438,24 +465,14 @@ fn popover(app: &mut App, ui: &mut Ui, v: &mut View, name: &'static str, anchor:
                         closed = true;
                     }
                 }
-                ui.painter().hline(rect.x_range().shrink(8.0), o.y + 34.0, Stroke::new(0.5, t.fg.gamma_multiply(0.2)));
-                for (i, (id, label, inner)) in SHAPES.iter().enumerate() {
-                    let r = Rect::from_min_size(o + Vec2::new((i % 4) as f32 * 34.0, 40.0 + (i / 4) as f32 * 32.0), Vec2::new(30.0, 28.0));
-                    let (response, ink) = option(ui, r, id, v.layer.state.tool == "rectangle" && v.layer.state.shape == *id);
-                    icon(ui, v, &shape_glyph(inner), r.center() - Vec2::splat(8.0), 16.0, ink);
-                    if response.on_hover_text(*label).clicked() {
-                        chosen.push(("tool", json!("rectangle")));
-                        chosen.push(("shape", json!(id)));
-                        closed = true;
-                    }
-                }
             }
             "shapes" => {
                 for (i, (id, label, inner)) in SHAPES.iter().enumerate() {
                     let r = Rect::from_min_size(o + Vec2::new((i % 4) as f32 * 34.0, (i / 4) as f32 * 32.0), Vec2::new(30.0, 28.0));
-                    let (response, ink) = option(ui, r, id, v.layer.state.shape == *id);
+                    let (response, ink) = option(ui, r, id, v.layer.state.tool == "rectangle" && v.layer.state.shape == *id);
                     icon(ui, v, &shape_glyph(inner), r.center() - Vec2::splat(8.0), 16.0, ink);
                     if response.on_hover_text(*label).clicked() {
+                        chosen.push(("tool", json!("rectangle")));
                         chosen.push(("shape", json!(id)));
                         closed = true;
                     }

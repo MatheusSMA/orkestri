@@ -25,6 +25,7 @@ outside a bullet list, or an extension bullet without its id.
 ### Fixes
 
 - An agent's script of several awaited calls to a page (drawDB and the others) runs instead of failing.
+- The drawing bar groups its shapes under one button and its pencils (pen, smart drawing, brush, highlighter) under another, in place of the three dots; the hand and the arrow tools are gone.
 
 ## 0.1.123 (2026-12-01)
 

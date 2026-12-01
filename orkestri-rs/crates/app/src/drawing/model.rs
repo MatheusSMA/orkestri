@@ -83,12 +83,15 @@ pub struct DrawState {
     pub corner_radius: f64,
     /// Own (BUGS #429): Excalidraw's lock: off, a shape drawn gives the select tool back.
     pub lock: bool,
+    /// Own (owner request 2026-12-01, BUGS #457): the pencil of the bar's pencil group (pen, smart, brush, highlighter)
+    /// last taken, armed again by a click on the group.
+    pub pencil: &'static str,
 }
 
 /// The pill as it opens: rectangle pressed, red, 3 pt, solid, no fill, corners of 6.
 impl Default for DrawState {
     fn default() -> Self {
-        DrawState { tool: "rectangle", shape: "rectangle", color: "#FF3B30".into(), line_width: 3.0, stroke_pattern: "solid", fill_style: "noFill", corner_radius: 6.0, lock: false }
+        DrawState { tool: "rectangle", shape: "rectangle", color: "#FF3B30".into(), line_width: 3.0, stroke_pattern: "solid", fill_style: "noFill", corner_radius: 6.0, lock: false, pencil: "pen" }
     }
 }
 
