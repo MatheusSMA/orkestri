@@ -6,12 +6,19 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.122 (2026-12-01)
+
+### Fixes
+
+- Um espaço em descanso descansa inteiro, o canvas também: ao abrir, aparece uma tela só de descanso com Acordar espaço, em vez de cada card descansando sozinho.
+- Clicar fora do card sai do modo foco de novo (a 0.1.120 tinha tirado isso por engano).
+- Backspace não apaga mais o card selecionado: só a tecla Delete apaga.
+
 ## 0.1.121 (2026-12-01)
 
 ### Fixes
 
 - O Orkestri aberto pelo Windows ao entrar, ou de novo depois de uma atualização, começava numa home vazia: sem skills, sem CLAUDE.md, sem retomar as conversas. Agora ele guarda a home do último início.
-- Um espaço em descanso descansa inteiro, o canvas também: ao abrir, aparece uma tela só de descanso com Acordar espaço, em vez de cada card descansando sozinho.
 
 ## 0.1.120 (2026-11-30)
 
