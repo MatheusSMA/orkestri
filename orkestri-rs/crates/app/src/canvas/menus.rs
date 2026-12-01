@@ -33,7 +33,7 @@ pub enum Act {
     /// Own (owner request 2026-11-19, BUGS #64): an extension's app (`<extension>/<app>`), its card made at the point.
     App(String, (f64, f64)),
     /// Own (owner request 2026-11-30, BUGS #423): the chosen cards go to a new workspace, shown at once.
-    MoveToWorkspace(Vec<String>),
+    MoveToWorkspace(Vec<String>, Option<String>),
 }
 
 /// The kinds of card that have a menu (the others have no observed menu and get none).
@@ -276,7 +276,15 @@ fn selection_items(c: &Canvas, app: &App, scene: &Scene, node: &Value) -> Vec<It
     if bandable {
         v.push(Item::row(x.get("bandCreate"), Act::Unselect(Box::new(Act::Change("band.create", vec![json!(ids)])))).icon("users"));
     }
-    v.push(Item::row(x.get("menuMoveToWorkspace"), Act::Unselect(Box::new(Act::MoveToWorkspace(ids.clone())))).icon("square-arrow-out-up-right"));
+    // Own (owner request 2026-12-01, BUGS #454): to a workspace there is, or a new one.
+    let mut to = vec![Item::row(x.get("newWorkspaceRow"), Act::Unselect(Box::new(Act::MoveToWorkspace(ids.clone(), None)))).icon("plus")];
+    let others: Vec<(String, String)> = app.store.state.workspaces.iter().filter(|w| w["id"] != scene.id.as_str() && w["readOnly"] != true)
+        .map(|w| (w["id"].as_str().unwrap_or_default().to_owned(), w["name"].as_str().unwrap_or_default().to_owned())).collect();
+    if !others.is_empty() {
+        to.push(Item::separator());
+    }
+    to.extend(others.into_iter().map(|(id, name)| Item::row(&name, Act::Unselect(Box::new(Act::MoveToWorkspace(ids.clone(), Some(id)))))));
+    v.push(Item::sub(x.get("menuMoveToWorkspace"), to).icon("square-arrow-out-up-right"));
     v.push(Item::separator());
     for item in card_items(c, app, scene, node).unwrap_or_default() {
         v.push(if item.label == x.get("menuErase") {
@@ -699,8 +707,12 @@ pub(super) fn run(c: &mut Canvas, app: &mut App, ui: &egui::Ui, scene: &Scene, a
             run(c, app, ui, scene, *then);
         }
         Act::App(key, at) => crate::extensions::open_at(app, &key, at),
-        Act::MoveToWorkspace(ids) => {
-            if let Ok(made) = app.store.change("workspace.fromNodes", &ws, vec![json!(ids)])
+        Act::MoveToWorkspace(ids, to) => {
+            let moved = match to {
+                Some(to) => app.store.change("workspace.moveNodes", &ws, vec![json!(ids), json!(to)]),
+                None => app.store.change("workspace.fromNodes", &ws, vec![json!(ids)]),
+            };
+            if let Ok(made) = moved
                 && let Some(id) = made["id"].as_str() {
                 let _ = app.store.switch_workspace(id);
             }

@@ -322,6 +322,102 @@ impl Inner {
     /// folder, with the files its cards and its picture own; they leave this one (their programs end here, the terminals
     /// resume there once it is loaded).
     pub(crate) fn workspace_from_nodes(&mut self, g: &str, id: &str, node_ids: &[String]) -> R<Value> {
+        let (mut doc, texts) = self.piece(id, node_ids)?;
+        let names: HashSet<String> = self.ws.list()?.iter().filter_map(|w| w["workspace"]["name"].as_str().or(w["name"].as_str()).map(str::to_string)).collect();
+        let base = strip_number(st(&doc["name"]), " #").to_string();
+        let number = (2..).find(|n| !names.contains(&format!("{base} #{n}"))).unwrap_or(2);
+        doc["name"] = format!("{base} #{number}").into();
+        doc["isPinned"] = false.into();
+        let made = self.adopt(doc, &texts, true)?;
+        self.copy_media(id, st(&made["id"]))?;
+        self.node_delete_many(g, id, node_ids)?;
+        Ok(made)
+    }
+
+    /// Own (owner request 2026-12-01, BUGS #454): the cards `node_ids` of the floor shown, with the links and groups
+    /// among them, go to the floor shown of the workspace `to` that already exists, at the right of what it holds; they
+    /// leave this one as for a new workspace (BUGS #423).
+    pub(crate) fn workspace_move_nodes(&mut self, g: &str, id: &str, node_ids: &[String], to: &str) -> R<Value> {
+        if id == to {
+            return Err(fail("same-workspace", to));
+        }
+        self.ws.assert_current(id, g)?;
+        let (piece, texts) = self.piece(id, node_ids)?;
+        let (mut piece, notes) = prepared(piece, &texts, true);
+        renew_ids(&mut piece, to, &mut self.t);
+        let target = self.ws.get(to)?;
+        let there = target["workspace"].clone();
+        // Notes keep their names unless one of the target has it.
+        let raw = self.ws.raw(to)?["workspace"].clone();
+        let mut taken: HashSet<String> = std::iter::once(&raw).chain(raw["floors"].as_array().into_iter().flatten()).flat_map(nodes)
+            .filter_map(|n| n.pointer("/content/stickyNote/_0/fileName").and_then(Value::as_str).map(str::to_lowercase)).collect();
+        let mut renamed = HashMap::new();
+        for note in cards(&mut piece).filter_map(|c| c.pointer_mut("/content/stickyNote/_0")).filter(|n| n.is_object()) {
+            let wanted = st(&note["fileName"]).to_string();
+            let e = if extname(&wanted).is_empty() { ".md".to_string() } else { extname(&wanted).to_string() };
+            let base = basename(&wanted, &e).to_string();
+            let (mut name, mut number) = (wanted.clone(), 2);
+            while taken.contains(&name.to_lowercase()) {
+                name = format!("{base}-{number}{e}");
+                number += 1;
+            }
+            taken.insert(name.to_lowercase());
+            note["fileName"] = name.clone().into();
+            renamed.insert(wanted, name);
+        }
+        // At the right of the cards there, top-aligned with them; above them in z.
+        let frame = |n: &Value, a: usize, k: usize| f(&n["frame"][a][k]);
+        let bounds = |list: &[Value]| list.iter().fold(None, |b: Option<(f64, f64, f64)>, n| {
+            let (x, y, r) = (frame(n, 0, 0), frame(n, 0, 1), frame(n, 0, 0) + frame(n, 1, 0));
+            Some(b.map_or((x, y, r), |(bx, by, br)| (bx.min(x), by.min(y), br.max(r))))
+        });
+        let (dx, dy) = match (bounds(nodes(&there)), bounds(nodes(&piece))) {
+            (Some((_, ty, tr)), Some((px, py, _))) => (tr + 80.0 - px, ty - py),
+            _ => (0.0, 0.0),
+        };
+        let z = top_z(nodes(&there));
+        let resting = there["isUnloaded"] == true;
+        for card in cards(&mut piece) {
+            card["frame"][0][0] = num(f(&card["frame"][0][0]) + dx);
+            card["frame"][0][1] = num(f(&card["frame"][0][1]) + dy);
+            card["zIndex"] = num(f(&card["zIndex"]) + z);
+            if let Some(t) = card.pointer_mut("/content/terminal/_0").filter(|t| t.is_object()) {
+                t["scrollbackFile"] = format!("{}.scrollback", st(&t["id"])).into();
+            }
+        }
+        if resting {
+            mark_unloaded(&mut piece, true);
+        }
+        let stored = self.ws.mutate(to, st(&target["generation"]), |d| {
+            for name in ["nodes", "connections", "noteConnections", "noteToNoteConnections", "portalConnections", "portalToPortalConnections", "cellConnections", "terminalLinks", "groups"] {
+                let more = piece[name].as_array().cloned().unwrap_or_default();
+                match d[name].as_array_mut() {
+                    Some(list) => list.extend(more),
+                    None => d[name] = Value::Array(more),
+                }
+            }
+            Ok(())
+        })?;
+        for (name, text) in &notes {
+            self.ws.write_note(to, renamed.get(name).unwrap_or(name), text)?;
+        }
+        self.copy_media(id, to)?;
+        self.node_delete_many(g, id, node_ids)?;
+        Ok(shown(&stored))
+    }
+
+    fn copy_media(&mut self, from: &str, to: &str) -> R<()> {
+        let (from, to) = (self.media_dir(from)?, self.media_dir(to)?);
+        for entry in std::fs::read_dir(&from).into_iter().flatten().flatten() {
+            if entry.file_type().is_ok_and(|t| t.is_file()) && !to.join(entry.file_name()).exists() {
+                std::fs::copy(entry.path(), to.join(entry.file_name()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The document of the floor shown with only the cards `node_ids`, the links and groups among them, and its notes' texts.
+    fn piece(&mut self, id: &str, node_ids: &[String]) -> R<(Value, Value)> {
         let shown_doc = self.ws.get(id)?["workspace"].clone();
         let keep: HashSet<&str> = node_ids.iter().map(String::as_str).collect();
         let mut doc = self.ws.raw(id)?["workspace"].clone();
@@ -341,20 +437,7 @@ impl Inner {
         doc["groups"] = shown_doc["groups"].clone();
         card_groups::prune(&mut doc);
         let texts = self.note_texts(id, &doc);
-        let names: HashSet<String> = self.ws.list()?.iter().filter_map(|w| w["workspace"]["name"].as_str().or(w["name"].as_str()).map(str::to_string)).collect();
-        let base = strip_number(st(&doc["name"]), " #").to_string();
-        let number = (2..).find(|n| !names.contains(&format!("{base} #{n}"))).unwrap_or(2);
-        doc["name"] = format!("{base} #{number}").into();
-        doc["isPinned"] = false.into();
-        let made = self.adopt(doc, &texts, true)?;
-        let (from, to) = (self.media_dir(id)?, self.media_dir(st(&made["id"]))?);
-        for entry in std::fs::read_dir(&from).into_iter().flatten().flatten() {
-            if entry.file_type().is_ok_and(|t| t.is_file()) {
-                std::fs::copy(entry.path(), to.join(entry.file_name()))?;
-            }
-        }
-        self.node_delete_many(g, id, node_ids)?;
-        Ok(made)
+        Ok((doc, texts))
     }
 
     /// Exportar Espaço de Trabalho…: the file where the person says. A closed dialog answers null.
@@ -523,6 +606,34 @@ mod tests {
         assert!(left["nodes"].as_array().unwrap().iter().all(|n| n["id"] != T1 && n["id"] != N1) && left["nodes"].as_array().unwrap().len() == 3);
         assert_eq!(*x.killed.lock().unwrap(), [T1], "its program ends here");
         assert_eq!(refused(call(&mut x.i, "workspace.fromNodes", json!([x.w, ["nope"]]))), "no-cards");
+    }
+
+    #[test]
+    fn chosen_cards_move_into_a_workspace_there_is_at_the_right_of_its_cards() {
+        let mut x = world();
+        let other = st(&ok(&mut x.i, "workspace.create", json!([{ "name": "outro", "icon": "terminal", "color": "purple", "workingDirectory": "", "locationType": "local", "localTmux": false }]))["id"]).to_string();
+        ok(&mut x.i, "workspace.moveNodes", json!([x.w, [T1, N1], other]));
+        let d = doc_of(&x, &other);
+        assert_eq!(d["nodes"].as_array().unwrap().len(), 2);
+        let (tid, nid) = (st(&d["nodes"][0]["id"]), st(&d["nodes"][1]["id"]));
+        assert_eq!([&d["noteConnections"][0]["terminalId"], &d["noteConnections"][0]["noteNodeId"]], [&json!(tid), &json!(nid)]);
+        assert_eq!(d["nodes"][0]["content"]["terminal"]["_0"]["resumeCommand"], "codex resume abc");
+        assert_eq!(read(x.tmp.join(format!("data/workspaces/{other}/notes/ideias.md"))), "# Ideias\nUma.");
+        assert_eq!(doc_of(&x, &x.w)["nodes"].as_array().unwrap().len(), 3);
+        // A second move lands at the right of the first, its note under a name of its own.
+        let back = st(&ok(&mut x.i, "workspace.fromNodes", json!([other, [tid]]))["id"]).to_string();
+        let _ = back;
+        let w = x.w.clone();
+        let n2 = st(&doc_of(&x, &w)["nodes"].as_array().unwrap().iter().find(|n| n["content"]["stickyNote"].is_object()).cloned().unwrap_or_default()["id"]).to_string();
+        if !n2.is_empty() {
+            ok(&mut x.i, "workspace.moveNodes", json!([w, [n2], other]));
+            let d = doc_of(&x, &other);
+            let notes: Vec<&str> = d["nodes"].as_array().unwrap().iter().filter_map(|n| n["content"]["stickyNote"]["_0"]["fileName"].as_str()).collect();
+            assert_eq!(notes.len(), notes.iter().map(|n| n.to_lowercase()).collect::<HashSet<_>>().len(), "note names stay apart: {notes:?}");
+            let right = |n: &Value| f(&n["frame"][0][0]);
+            assert!(right(d["nodes"].as_array().unwrap().last().unwrap()) > right(&d["nodes"][1]), "lands at the right");
+        }
+        assert_eq!(refused(call(&mut x.i, "workspace.moveNodes", json!([w, ["x"], w]))), "same-workspace");
     }
 
     #[test]

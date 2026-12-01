@@ -390,7 +390,25 @@ fn colors(app: &mut App, ui: &egui::Ui, id: Id, at: Pos2, b: &mut WorkspaceBox) 
             }
         } else {
             // conic-gradient(#ff3b30, #ff9500, #ffcc00, #34c759, #5ac8fa, #007aff, #af52de, #ff2d55, #ff3b30) from the top.
-            // ponytail: the system colour panel the custom swatch opens is not wired; it only shows the chosen colour as custom.
+            // Own (owner report 2026-12-01, BUGS #453): the wheel opens a picker of any colour (it did nothing), as the
+            // terminal's (BUGS #365).
+            let open_id = id.with("custom-open");
+            let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
+            let wheel = ui.interact(cell, id.with("custom"), Sense::click());
+            if wheel.hovered() {
+                ui.ctx().set_cursor_icon(egui::CursorIcon::PointingHand);
+            }
+            open ^= wheel.clicked();
+            if open {
+                let mut color = draw::css_color(&b.color).unwrap_or(Color32::WHITE);
+                let area = egui::Area::new(id.with("custom-picker")).order(egui::Order::Foreground).fixed_pos(cell.left_bottom() + Vec2::new(-120.0, 8.0))
+                    .show(ui.ctx(), |ui| egui::Frame::popup(ui.style()).show(ui, |ui| egui::color_picker::color_picker_color32(ui, &mut color, egui::color_picker::Alpha::Opaque)).inner);
+                if area.inner {
+                    b.color = format!("#{:02x}{:02x}{:02x}", color.r(), color.g(), color.b());
+                }
+                open &= !(area.response.clicked_elsewhere() && !wheel.clicked());
+            }
+            ui.data_mut(|d| d.insert_temp(open_id, open));
             let stops = ["#ff3b30", "#ff9500", "#ffcc00", "#34c759", "#5ac8fa", "#007aff", "#af52de", "#ff2d55", "#ff3b30"].map(|s| draw::css_color(s).unwrap_or_default());
             // A fan of 64 slices, each with its centre in the colour of its edge.
             let mut mesh = egui::Mesh::default();

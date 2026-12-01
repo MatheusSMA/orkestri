@@ -27,6 +27,9 @@ outside a bullet list, or an extension bullet without its id.
 - Shutting Windows down or signing out with Orkestri open keeps your conversations: Windows shows "Orkestri está salvando as conversas…" while Orkestri ends as when you close it.
 - Simple mode's sidebar lists notes, pages, checklists and the other cards of every workspace, not only the agents.
 - A note's text size (− 14px +) changes the text again, pasted notes too.
+- The workspace box's rainbow swatch opens a picker of any colour.
+- "Move to workspace" on selected cards lets you pick a workspace you have or make a new one; it no longer makes a copy-named workspace every time.
+- Excalidraw left the store; the built-in Sketch card stays.
 
 ## 0.1.122 (2026-12-01)
 
