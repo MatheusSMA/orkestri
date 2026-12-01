@@ -46,6 +46,9 @@ fn glyph_of_band(icon: &str) -> String {
 /// terminalCard.glyph: its own icon, else the one of its preset, else by the kind of agent.
 pub fn terminal_glyph(app: &App, node: &Value) -> String {
     let t = &node["content"]["terminal"];
+    if let Some(own) = crate::cards::terminal::chosen_icon(t) {
+        return own.into(); // Own (BUGS #472)
+    }
     if let Some(brand) = crate::cards::terminal::brand_of(t) {
         return brand.into();
     }

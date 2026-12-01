@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.128
+
+### Fixes
+
+- An icon you pick for an agent's terminal shows again instead of the agent's logo (a terminal left as it was keeps the Claude, Codex or Antigravity logo).
+
 ## 0.1.127 (2026-12-01)
 
 ### New

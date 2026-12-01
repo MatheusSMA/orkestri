@@ -341,9 +341,18 @@ pub fn agent_color(terminal: &Value) -> Option<&'static str> {
     }
 }
 
-/// The icon of a terminal: its agent's logo (`brand_of`), else its own when it has one, else the one of its preset when
-/// that is a known one, else by the kind of agent.
+/// Own (owner report 2026-12-01, BUGS #472): an icon the person picked for a terminal (any but the two a new terminal
+/// starts with, the shell's and Codex's brain) wins over its agent's logo.
+pub fn chosen_icon(terminal: &Value) -> Option<&'static str> {
+    terminal["icon"].as_str().filter(|i| !matches!(*i, "terminal" | "brain")).and_then(|i| glyph_of_icon(Some(i)))
+}
+
+/// The icon of a terminal: the one the person picked (`chosen_icon`), else its agent's logo (`brand_of`), else its own
+/// when it has one, else the one of its preset when that is a known one, else by the kind of agent.
 pub fn glyph_of(terminal: &Value, preferences: &Value) -> &'static str {
+    if let Some(own) = chosen_icon(terminal) {
+        return own;
+    }
     if let Some(brand) = brand_of(terminal) {
         return brand;
     }
@@ -2083,6 +2092,10 @@ mod tests {
         assert_eq!(glyph_of(&json!({ "name": "X", "agentType": "codex" }), &preferences), "agent-codex");
         assert_eq!(glyph_of(&json!({ "name": "Codex", "command": "claude --x" }), &preferences), "agent-claude");
         assert_eq!(glyph_of(&json!({ "name": "X", "command": "agy" }), &preferences), "agent-antigravity");
+        // BUGS #472: an icon picked for it wins over the logo; the one a new terminal starts with does not.
+        assert_eq!(glyph_of(&json!({ "name": "X", "command": "claude", "icon": "rectangle" }), &preferences), "square");
+        assert_eq!(glyph_of(&json!({ "name": "X", "command": "claude", "icon": "terminal" }), &preferences), "agent-claude");
+        assert_eq!(glyph_of(&json!({ "name": "X", "agentType": "codex", "icon": "brain" }), &preferences), "agent-codex");
         // BUGS #365: each agent's own starting colour; a shell has none.
         assert_eq!([json!({ "agentType": "claudeCode" }), json!({ "command": "codex --x" }), json!({ "command": "agy" }), json!({ "command": "" })].map(|t| agent_color(&t)),
             [Some("#FF9500"), Some("#FFFFFF"), Some("#007AFF"), None]);
