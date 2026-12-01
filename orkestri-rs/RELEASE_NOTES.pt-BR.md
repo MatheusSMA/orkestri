@@ -11,6 +11,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### Fixes
 
 - O Orkestri aberto pelo Windows ao entrar, ou de novo depois de uma atualização, começava numa home vazia: sem skills, sem CLAUDE.md, sem retomar as conversas. Agora ele guarda a home do último início.
+- Um espaço em descanso descansa inteiro, o canvas também: ao abrir, aparece uma tela só de descanso com Acordar espaço, em vez de cada card descansando sozinho.
 
 ## 0.1.120 (2026-11-30)
 

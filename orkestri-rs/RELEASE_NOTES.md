@@ -25,6 +25,7 @@ outside a bullet list, or an extension bullet without its id.
 ### Fixes
 
 - Orkestri opened by Windows at sign-in, or again after an update, started in an empty home: no skills, no CLAUDE.md, no resumed conversations. It now keeps the home of your last start.
+- A resting workspace rests whole, its canvas too: opening it shows one rest screen with Wake workspace, not every card resting on its own.
 
 ## 0.1.120 (2026-11-30)
 

@@ -480,7 +480,25 @@ impl eframe::App for App {
         let focused = focus::ui(self, ui, window);
         // simple: a workspace shown simple takes the main area instead of the canvas.
         crashlog::at("canvas");
-        if !focused && !simple::ui(self, ui, main) {
+        // Own (owner request 2026-12-01, BUGS #447): a resting workspace rests whole, its canvas too: one rest screen
+        // in its place, no card drawn, until Acordar.
+        let resting = self.active_id().and_then(|id| self.store.state.workspaces.iter().find(|w| w["id"] == id))
+            .filter(|w| w["isUnloaded"] == true).map(|w| (w["id"].as_str().unwrap_or_default().to_owned(), w["name"].as_str().unwrap_or_default().to_owned()));
+        if let Some((id, name)) = resting {
+            let en = self.texts.english;
+            let c = main.center();
+            self.glyphs.paint(ui, "moon", Pos2::new(c.x - 14.0, c.y - 70.0), 28.0, 2.0, t.fg_muted);
+            draw::text(ui, c.x, c.y - 30.0, 25.2, &name, draw::sans(18.0, 600.0), t.fg, Align2::CENTER_TOP, None);
+            draw::text(ui, c.x, c.y + 2.0, 18.2, if en { "Resting" } else { "Em descanso" }, draw::sans(13.0, 400.0), t.fg_muted, Align2::CENTER_TOP, None);
+            let label = if en { "Wake workspace" } else { "Acordar espaço" };
+            let w = draw::width(ui, label, draw::sans(11.5, 500.0)) + 20.0;
+            let button = Rect::from_center_size(Pos2::new(c.x, c.y + 46.0), Vec2::new(w, 26.1));
+            draw::fill(ui, button, 8.0, t.accent);
+            draw::text(ui, c.x, button.top() + 5.0, 16.1, label, draw::sans(11.5, 500.0), egui::Color32::WHITE, Align2::CENTER_TOP, None);
+            if ui.interact(button, ui.scope_id().with("wake"), Sense::click()).clicked() {
+                let _ = self.store.change("workspace.setUnloaded", &id, vec![serde_json::json!(false)]);
+            }
+        } else if !focused && !simple::ui(self, ui, main) {
             canvas::ui(self, ui, main);
         }
         if !focused {
