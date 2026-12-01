@@ -81,9 +81,9 @@ if (Test-Path (Join-Path $out 'latest.json')) {
     & $bash ($rs.Replace('\', '/') + '/android/build.sh')
     if ($LASTEXITCODE) { throw 'the Android app was not built' }
     Copy-Item (Join-Path $rs 'android/build/orkestri-wire.apk') (Join-Path $out 'OrkestriWire.apk')
-    # Own (BUGS #353): the Linux AppImage, built in WSL (Ubuntu-24.04, tools/appimage.sh), signed into latest-linux.json.
-    $linuxRs = '/mnt/' + $rs.Substring(0, 1).ToLower() + $rs.Substring(2).Replace([char]92, [char]47)
-    wsl -d Ubuntu-24.04 -- bash "$linuxRs/tools/appimage.sh"
+    # Own (BUGS #353): the Linux AppImage (tools/appimage.sh), signed into latest-linux.json. Own (BUGS #460): built in a
+    # container on the build server over ssh (tools/appimage-remote.sh), no more in WSL on this PC.
+    & $bash ($rs.Replace('\', '/') + '/tools/appimage-remote.sh')
     if ($LASTEXITCODE) { throw 'the Linux AppImage was not built' }
     Copy-Item (Join-Path $rs 'dist/Orkestri-x86_64.AppImage') (Join-Path $out 'Orkestri-x86_64.AppImage')
     & "$Target/release/ork-release.exe" pack-file (Join-Path $out 'Orkestri-x86_64.AppImage') $out $Version $Key $notesFile $notesPtFile

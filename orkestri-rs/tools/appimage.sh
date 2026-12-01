@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Own (owner request 2026-11-27, BUGS #353): the Linux AppImage. Run inside WSL (Ubuntu-24.04):
+# Own (owner request 2026-11-27, BUGS #353): the Linux AppImage. Runs in the build container (tools/appimage-remote.sh,
+# BUGS #460; WSL's Ubuntu-24.04 before), or on any Ubuntu 24.04 with the packages of tools/linux-build.Dockerfile:
 #   bash /mnt/c/.../orkestri-rs/tools/appimage.sh
 # Builds the release app and `orkestri` command on the Linux copy (tools/linux-sync.sh), lays them out as the app
 # expects (the command in bin/ beside the app), and packs dist/Orkestri-x86_64.AppImage in this checkout (one name for
