@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.124 (2026-12-01)
+
+### Fixes
+
+- Um script do agente com várias chamadas com await numa página (drawDB e outras) roda em vez de falhar.
+
 ## 0.1.123 (2026-12-01)
 
 ### Fixes
@@ -16,7 +22,6 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 - A bolinha arco-íris da cor do espaço abre um seletor de qualquer cor.
 - "Mover para espaço" nos cards selecionados deixa escolher um espaço que já existe ou criar um novo; não cria mais um clone toda vez.
 - O Excalidraw saiu da loja; o card Esboço nativo continua.
-- Um script do agente com várias chamadas com await numa página (drawDB e outras) roda em vez de falhar.
 
 ## 0.1.122 (2026-12-01)
 
