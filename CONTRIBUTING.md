@@ -1,6 +1,6 @@
 # Contributing to Orkestri
 
-Thanks for helping. Changes reach `main` only through pull requests: `main` is protected, nobody pushes to it
+Thanks for helping. Orkestri is under the [MIT License](LICENSE); what you contribute is under it too. Changes reach `main` only through pull requests: `main` is protected, nobody pushes to it
 directly, and every pull request is reviewed by the maintainer before it is merged (squashed into one commit).
 
 ## How to send a change

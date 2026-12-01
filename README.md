@@ -8,3 +8,5 @@ A canvas for AI agents and terminals on Windows, Linux and the phone, written in
 - [`RELEASE_NOTES.md`](orkestri-rs/RELEASE_NOTES.md): what each version brought.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md): how to send a change (pull requests to `main`).
 - [`site/`](orkestri-rs/site/): the site and its feature videos.
+
+Licensed under the [MIT License](LICENSE). Contributions are welcome: see [`CONTRIBUTING.md`](CONTRIBUTING.md).
