@@ -18,6 +18,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 - A barra de prompt rápido cresce assim que uma linha longa quebra, não só depois do Enter.
 - Clicar nos pontinhos no meio do balão da cordinha corta a conexão, como a tesoura.
 - Ctrl+V com um terminal selecionado cola no terminal em vez de criar uma nota (também depois do histórico do Windows+V).
+- O zoom do canvas para exatamente em 100 % quando a rodinha passa por ele, e vai mais longe (5 %) e mais perto (1000 %).
 
 ## 0.1.124 (2026-12-01)
 

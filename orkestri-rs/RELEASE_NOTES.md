@@ -32,6 +32,7 @@ outside a bullet list, or an extension bullet without its id.
 - The quick prompt bar grows as soon as a long line wraps, not only after Enter.
 - Clicking the dots in the middle of a link's pill removes the link, as the scissors do.
 - Ctrl+V with a terminal selected pastes into the terminal instead of making a note (after Windows+V's clipboard history too).
+- The canvas zoom stops at exactly 100 % when the wheel passes it, and goes farther out (5 %) and closer in (1000 %).
 
 ## 0.1.124 (2026-12-01)
 

@@ -24,8 +24,9 @@ use eframe::egui::{self, Event, Id, Key, LayerId, Modifiers, MouseWheelUnit, Poi
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 
-pub const ZOOM_MIN: f64 = 0.25;
-pub const ZOOM_MAX: f64 = 3.0;
+// Own (owner request 2026-12-01, BUGS #467): farther out and closer in than the page's 25 % to 300 %.
+pub const ZOOM_MIN: f64 = 0.05;
+pub const ZOOM_MAX: f64 = 10.0;
 const WHEEL_ZOOM: f64 = 1.12; // one notch of the wheel with Control
 const ZOOM_STEP: f64 = 10.0; // percent points of one step while no custom step is set
 pub const GRID: f64 = 20.0;
@@ -82,6 +83,12 @@ pub fn snap(v: f64) -> f64 {
 
 fn clamp_zoom(z: f64) -> f64 {
     z.clamp(ZOOM_MIN, ZOOM_MAX)
+}
+
+/// Own (owner request 2026-12-01, BUGS #467): a zoom by the wheel from `from` to `to` that passes 100 % (the size the
+/// monitor shows the app at), or ends within 3 % of it, stops at 100 % exactly (the wheel's steps left it at 99 %).
+fn through_100(from: f64, to: f64) -> f64 {
+    if from != 1.0 && ((from < 1.0) != (to < 1.0) || (to - 1.0).abs() < 0.03) { 1.0 } else { to }
 }
 
 /// The smallest size a card is resized to: measured for a note and a terminal; a band says its own; others 160 by 100.
@@ -1177,7 +1184,7 @@ impl Canvas {
         // With the middle button held the wheel zooms about the pointer, 12 percent points a tick (owner U22).
         if matches!(self.gesture, Some(Gesture::Pan { end: PanEnd::Middle, .. })) {
             let z = js_round(self.zoom * 100.0 + if dy < 0.0 { 12.0 } else { -12.0 }) / 100.0;
-            self.zoom_to(scene.rect, z, Some(p));
+            self.zoom_to(scene.rect, through_100(self.zoom, z), Some(p));
             return;
         }
         if self.map_open && minimap::panel(scene.rect).contains(p) {
@@ -1193,7 +1200,7 @@ impl Canvas {
         }
         if m.ctrl {
             let z = self.zoom * if dy < 0.0 { WHEEL_ZOOM } else { 1.0 / WHEEL_ZOOM };
-            self.zoom_to(scene.rect, z, Some(p));
+            self.zoom_to(scene.rect, through_100(self.zoom, z), Some(p));
             return;
         }
         let sideways = m.shift && dx == 0.0;
@@ -1815,8 +1822,14 @@ mod tests {
         c.zoom_to(rect, 1.12, Some(p));
         let after = c.to_canvas(rect, p);
         assert!((before.0 - after.0).abs() < 1e-9 && (before.1 - after.1).abs() < 1e-9);
-        c.zoom_to(rect, 9.0, None);
+        c.zoom_to(rect, 40.0, None);
         assert_eq!(c.zoom, ZOOM_MAX);
+        // BUGS #467: the wheel stops at 100 % on its way through it, and leaves it again on the next notch.
+        assert_eq!(through_100(0.95, 0.95 * WHEEL_ZOOM), 1.0);
+        assert_eq!(through_100(1.05, 1.05 / WHEEL_ZOOM), 1.0);
+        assert_eq!(through_100(0.99, 0.99), 1.0);
+        assert_eq!(through_100(1.0, 1.0 / WHEEL_ZOOM), 1.0 / WHEEL_ZOOM);
+        assert_eq!(through_100(0.5, 0.5 * WHEEL_ZOOM), 0.5 * WHEEL_ZOOM);
         c.zoom = 1.0;
         c.zoom_step(rect, &json!({}), 1.0);
         assert!((c.zoom - 1.1).abs() < 1e-9);
