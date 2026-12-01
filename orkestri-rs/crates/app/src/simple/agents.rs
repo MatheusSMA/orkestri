@@ -33,6 +33,9 @@ const HEADING: f32 = 24.0;
 /// A group's rows stand in by this, its colour's bar at their left.
 const INSET: f32 = 13.0;
 const LABEL: f32 = 18.0;
+/// Own (BUGS #458): the room of a terminal's chevron, and how far a card under it stands in.
+const CHEVRON: f32 = 14.0;
+const NEST: f32 = 18.0;
 /// Steps of the working arc a second.
 const STEPS: f64 = 12.0;
 
@@ -50,6 +53,8 @@ pub struct State {
     active: Option<String>,
     /// Own (BUGS #442): the groups folded, by workspace and group id (this session only).
     folded: std::collections::HashSet<(String, String)>,
+    /// Own (BUGS #458): the terminals whose linked cards are shown under them, by workspace and card id.
+    unfolded: std::collections::HashSet<(String, String)>,
     scroll: f32,
     /// Own (BUGS #139): terminals whose card is a plain shell but run an agent (`claude` typed in a canvas terminal), as
     /// their process trees last said, and when they were read.
@@ -86,6 +91,8 @@ struct Section {
     name: String,
     read_only: bool,
     rows: Vec<Row>,
+    /// Own (BUGS #458): some card stands under a terminal.
+    nested: bool,
 }
 
 enum Row {
@@ -104,6 +111,9 @@ struct Agent {
     /// Its group's colour, and whether it is the group's last row.
     group: Option<Color32>,
     last: bool,
+    /// Own (BUGS #458): the terminal card it stands under, and how many stand under it.
+    parent: Option<String>,
+    children: usize,
 }
 
 impl State {
@@ -128,10 +138,12 @@ impl State {
             let rows: Vec<Row> = lines.iter().enumerate().filter_map(|(i, line)| match line {
                 Line::Label(g) => {
                     let name = if groups[*g].1.is_empty() { crate::cards::tools::pick(app, "Grupo", "Group").to_owned() } else { groups[*g].1.clone() };
-                    let count = lines.iter().filter(|l| matches!(l, Line::Agent(_, Some(x)) if x == g)).count();
+                    let count = lines.iter().filter(|l| matches!(l, Line::Agent(_, Some(x)) | Line::Under(_, _, Some(x)) if x == g)).count();
                     Some(Row::Label(groups[*g].0.clone(), name, colour(&groups[*g]), count))
                 }
-                Line::Agent(id, g) => {
+                Line::Agent(id, g) | Line::Under(id, _, g) => {
+                    let parent = if let Line::Under(_, p, _) = line { Some(p.clone()) } else { None };
+                    let children = lines.iter().filter(|l| matches!(l, Line::Under(_, p, _) if p == id)).count();
                     let node = node_of(ws, id)?;
                     let terminal = &node["content"]["terminal"];
                     let glyph = match crate::canvas::glyph_of(node, &app.store.state.preferences) {
@@ -140,13 +152,14 @@ impl State {
                         _ => super::glyph_of(app, node),
                     };
                     let tint = if kind_of(node) == "terminal" { crate::cards::terminal::tint(terminal) } else { Some(super::tint_of(node, &app.theme)) };
-                    let last = !matches!(lines.get(i + 1), Some(Line::Agent(_, next)) if next == g);
+                    let last = !matches!(lines.get(i + 1), Some(Line::Agent(_, next) | Line::Under(_, _, next)) if next == g);
                     Some(Row::Agent(Agent { node: id.clone(), terminal: if kind_of(node) == "terminal" { terminal["id"].as_str().unwrap_or_default().to_owned() } else { String::new() },
-                        name: super::name_of(app, node), glyph, tint, group: g.map(|g| colour(&groups[g])), last }))
+                        name: super::name_of(app, node), glyph, tint, group: g.map(|g| colour(&groups[g])), last, parent, children }))
                 }
             }).collect();
             let name = ws["name"].as_str().unwrap_or_default().to_owned();
-            (!rows.is_empty()).then(|| Section { id: ws["id"].as_str().unwrap_or_default().to_owned(), name, read_only: ws["readOnly"] == true, rows })
+            let nested = lines.iter().any(|l| matches!(l, Line::Under(..)));
+            (!rows.is_empty()).then(|| Section { id: ws["id"].as_str().unwrap_or_default().to_owned(), name, read_only: ws["readOnly"] == true, rows, nested })
         }).collect();
     }
 }
@@ -163,6 +176,8 @@ enum Line {
     /// The label of group `.0`.
     Label(usize),
     Agent(String, Option<usize>),
+    /// Own (BUGS #458): card `.0` linked to terminal card `.1`, listed under it.
+    Under(String, String, Option<usize>),
 }
 
 /// The lines of workspace `ws`: its cards (`all`: every card the simple view shows, else its agents) in its order, those
@@ -170,9 +185,23 @@ enum Line {
 /// first one under the group's label; and those groups: (id, name, colour).
 fn lines_of(ws: &Value, running: &std::collections::HashSet<String>, all: bool) -> (Vec<Line>, Vec<(String, String, Option<String>)>) {
     let held = super::holders(ws);
-    let items: Vec<String> = if all { super::shown(ws) } else {
+    let mut items: Vec<String> = if all { super::shown(ws) } else {
         ws["nodes"].as_array().into_iter().flatten().filter(|n| is_agent(n, running)).filter_map(|n| n["id"].as_str().map(str::to_owned)).collect()
     };
+    // Own (owner request 2026-12-01, BUGS #458: "essa hierarquia é boa", the Lead's): a card linked to a terminal stands
+    // under the first terminal it is linked to (in the workspace's order), not among the others.
+    let card_of = |end: &str| ws["nodes"].as_array().into_iter().flatten().find(|n| n["id"] == end || n["content"]["terminal"]["id"] == end).and_then(|n| n["id"].as_str()).map(str::to_owned);
+    let terminals: Vec<String> = items.iter().filter(|i| node_of(ws, i).is_some_and(|n| kind_of(n) == "terminal")).cloned().collect();
+    let links: Vec<(String, String)> = crate::canvas::links_of(ws).into_iter().filter_map(|(_, a, b)| Some((card_of(&a)?, card_of(&b)?))).collect();
+    let mut under: Vec<(String, Vec<String>)> = terminals.iter().map(|t| (t.clone(), vec![])).collect();
+    for item in items.iter().filter(|i| !terminals.contains(i)) {
+        let near = |t: &String| links.iter().any(|(a, b)| a == t && b == item || b == t && a == item);
+        if let Some(slot) = under.iter_mut().find(|(t, _)| near(t)) {
+            slot.1.push(item.clone());
+        }
+    }
+    let nested: Vec<String> = under.iter().flat_map(|(_, c)| c.iter().cloned()).collect();
+    items.retain(|i| !nested.contains(i));
     // A member of a band or a stack is in its holder's group when it has none of its own.
     let group_of = |id: &str| node_of(ws, id).and_then(|n| n["groupId"].as_str()).or_else(|| node_of(ws, held.get(id)?)?["groupId"].as_str()).map(str::to_owned);
     let (mut defs, mut groups) = (vec![], vec![]);
@@ -190,7 +219,9 @@ fn lines_of(ws: &Value, running: &std::collections::HashSet<String>, all: bool) 
         if let Some(g) = g && groups[g][0] == id {
             lines.push(Line::Label(g));
         }
-        lines.push(Line::Agent(id, g));
+        let children = under.iter().find(|(t, _)| *t == id).map(|(_, c)| c.clone()).unwrap_or_default();
+        lines.push(Line::Agent(id.clone(), g));
+        lines.extend(children.into_iter().map(|c| Line::Under(c, id.clone(), g)));
     }
     (lines, defs)
 }
@@ -394,7 +425,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     let mut y = list.top() - s.scroll;
     let mut wake = f64::INFINITY;
     let mut pressed = None;
-    let (mut fold, mut dragged) = (None, None);
+    let (mut fold, mut dragged, mut nest) = (None, None, None);
     for (n, section) in s.sections.iter().enumerate() {
         if n > 0 {
             y += space::S;
@@ -425,9 +456,12 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
                     continue;
                 }
                 Row::Agent(a) if shut && a.group.is_some() => continue,
+                Row::Agent(a) if a.parent.as_ref().is_some_and(|p| !s.unfolded.contains(&(section.id.clone(), p.clone()))) => continue,
                 Row::Agent(a) => a,
             };
-            let row = Rect::from_min_max(Pos2::new(list.left() + if a.group.is_some() { INSET } else { 0.0 }, y), Pos2::new(list.right(), y + ROW));
+            // Own (BUGS #458): the rows of a section with nesting stand in by the chevron's room; a nested one by more.
+            let gutter = if section.nested { CHEVRON } else { 0.0 } + if a.parent.is_some() { NEST } else { 0.0 };
+            let row = Rect::from_min_max(Pos2::new(list.left() + if a.group.is_some() { INSET } else { 0.0 } + gutter, y), Pos2::new(list.right(), y + ROW));
             y = row.bottom() + GAP;
             if let (Some(colour), true) = (a.group, a.last) {
                 lui.painter().rect_filled(Rect::from_min_max(Pos2::new(list.left() + 7.0, bar + 2.0), Pos2::new(list.left() + 9.0, row.bottom() - 4.0)), 1.0, colour);
@@ -477,10 +511,23 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
             let (f, l) = type_::BODY;
             let name_left = row.left() + 6.5 + 16.0 + 6.5;
             draw::text(lui, name_left, mid - l / 2.0, l, &a.name, f, t.sidebar_fg.gamma_multiply(dim), Align2::LEFT_TOP, Some((end - name_left).max(0.0)));
+            if a.children > 0 {
+                let key = (section.id.clone(), a.node.clone());
+                let shown = s.unfolded.contains(&key);
+                let at = Rect::from_center_size(Pos2::new(row.left() - CHEVRON / 2.0, mid), Vec2::splat(CHEVRON));
+                let c = lui.interact(at, r.id.with("chevron"), Sense::click());
+                crate::ui::glyph(app, lui, if shown { "chevron-down" } else { "chevron-right" }, at.center() - Vec2::splat(6.0), 12.0, if c.hovered() { t.fg } else { t.fg_muted });
+                if c.clicked() {
+                    nest = Some(key);
+                }
+            }
             if r.clicked() {
                 pressed = Some((section.id.clone(), a.node.clone(), a.terminal.clone()));
             }
         }
+    }
+    if let Some(key) = nest && !s.unfolded.remove(&key) {
+        s.unfolded.insert(key);
     }
     // The list scrolls under the pointer when it is longer than its box.
     let overflow = (y - GAP + s.scroll - list.bottom()).max(0.0);
@@ -568,8 +615,8 @@ mod tests {
             "links make no group; H's canvas group holds only one agent (the shell and the note are no agents)");
         assert_eq!(groups, [("G".to_owned(), String::new(), None)]);
         let (lines, _) = lines_of(&w, &Default::default(), true);
-        assert_eq!(lines, [a("A", None), Line::Label(0), a("S", Some(0)), a("N", Some(0)), a("H", Some(0)), a("B", None), a("C", None), a("D", None), a("F", None), a("E", None)],
-            "every card the simple view shows (not the text), the group's at the first of them");
+        assert_eq!(lines, [a("A", None), Line::Under("N".into(), "A".into(), None), Line::Label(0), a("S", Some(0)), a("H", Some(0)), a("B", None), a("C", None), a("D", None), a("F", None), a("E", None)],
+            "every card the simple view shows (not the text), the group's at the first of them; the note under A, the first terminal linked to it (BUGS #458)");
     }
 
     #[test]

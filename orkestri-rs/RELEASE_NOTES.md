@@ -26,6 +26,8 @@ outside a bullet list, or an extension bullet without its id.
 
 - An agent's script of several awaited calls to a page (drawDB and the others) runs instead of failing.
 - The drawing bar groups its shapes under one button and its pencils (pen, smart drawing, brush, highlighter) under another, in place of the three dots; the hand and the arrow tools are gone.
+- Simple mode: a card an agent or an extension opens (drawDB, draw.io, an app) comes up beside the pane you are in, so the agent can use it.
+- Simple mode's sidebar lists the cards linked to a terminal under it, folded behind its arrow.
 
 ## 0.1.123 (2026-12-01)
 

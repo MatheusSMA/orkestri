@@ -12,6 +12,8 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 - Um script do agente com várias chamadas com await numa página (drawDB e outras) roda em vez de falhar.
 - A barra do desenho junta as formas num botão e os lápis (lápis, lápis inteligente, pincel, marca-texto) em outro, no lugar dos 3 pontos; a mãozinha e a seta saíram.
+- Modo simples: o card que um agente ou uma extensão abre (drawDB, draw.io, um app) aparece ao lado do painel em que você está, e o agente consegue usar.
+- A lateral do modo simples lista os cards ligados a um terminal embaixo dele, recolhidos atrás da setinha.
 
 ## 0.1.123 (2026-12-01)
 

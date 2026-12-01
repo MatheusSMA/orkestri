@@ -86,6 +86,8 @@ pub struct State {
     form: Option<&'static str>,
     /// A card was made here: the next new card is shown in the focused pane.
     show_new: bool,
+    /// Own (BUGS #459): the workspace shown last frame; a card that appears while it stays shown is a new one.
+    live: String,
     /// Anexar asked the system for files.
     picking: bool,
     deleting: Option<String>,
@@ -341,10 +343,15 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, main: Rect) -> bool {
     let on = view(&mut s, &ws).on;
     if on {
         frame(&mut s, app, ui, main, &ws);
+    } else {
+        s.live.clear();
     }
     app.simple = s;
     on
 }
+
+/// Own (BUGS #459): the cards an extension makes.
+const EXTENSION_KINDS: [&str; 7] = ["portal", "appWindow", "docker", "ssh", "music", "tokenMeter", "uptime"];
 
 fn frame(s: &mut State, app: &mut App, ui: &mut egui::Ui, main: Rect, ws: &Value) {
     let t = app.theme;
@@ -381,6 +388,31 @@ fn frame(s: &mut State, app: &mut App, ui: &mut egui::Ui, main: Rect, ws: &Value
     let pages = Rect::from_min_max(Pos2::new(main.left() + EDGE + toggle + space::L, main.top() + EDGE),
         Pos2::new(main.right() - crate::shell::CAPTION_WIDTH - EDGE - 2.0 * 32.5 - space::S - space::L, main.top() + EDGE + STRIP));
     let work = Rect::from_min_max(Pos2::new(main.left() + EDGE, pages.bottom() + space::L), Pos2::new(main.right() - EDGE, main.bottom() - EDGE));
+    // Own (owner request 2026-12-01, BUGS #459: "todas as extensões devem abrir no modo simples"): an extension's card
+    // made here (an agent's `orkestri app`, a page, an app window or card of a package) opens beside the focused pane, in
+    // an empty pane when there is one; a page answers its agent only while it is shown.
+    if s.live == wid {
+        for id in new.iter().filter(|id| node_of(ws, id).is_some_and(|n| EXTENSION_KINDS.contains(&kind_of(n)))) {
+            if l.panes().contains(id) {
+                continue;
+            }
+            match l.panes().iter().position(String::is_empty) {
+                Some(i) => l.put(id, i),
+                None => {
+                    let f = l.focus();
+                    let room = l.pages[l.page].tree.place(work).0.get(f).map(|r| r.size());
+                    match [Side::Right, Side::Bottom].into_iter().find(|side| room.is_some_and(|r| layout::room_to_cut(r, *side))) {
+                        Some(side) => {
+                            l.split(f, side, id);
+                            l.set_focus(f);
+                        }
+                        None => l.show(id),
+                    }
+                }
+            }
+        }
+    }
+    s.live = wid.clone();
     let (panes, dividers) = l.pages[l.page].tree.place(work);
     let ids = l.panes();
     let order = l.tabs().to_vec();
