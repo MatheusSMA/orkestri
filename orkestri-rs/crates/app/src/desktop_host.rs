@@ -1317,8 +1317,17 @@ pub fn layout(args: &[String]) -> Result<(Layout, Option<ork_store::Lock>), (i32
             (profile.clone(), profile.join("data"))
         }
     };
-    let existing = args.iter().position(|a| a == "--use-existing-home").map(|i| args.get(i + 1).cloned().unwrap_or_default())
+    let flag = args.iter().position(|a| a == "--use-existing-home").map(|i| args.get(i + 1).cloned().unwrap_or_default())
         .or_else(|| args.iter().find_map(|a| a.strip_prefix("--use-existing-home=").map(str::to_owned)));
+    // Own (BUGS #153): starts without the flag (the installer's "Open Orkestri", the crash guard, a shortcut the
+    // installer rewrote) keep the home of the last flagged start; a test copy (ORK_DATA) never does.
+    let remembered = profile.join("existing-home.txt");
+    let from_file = flag.is_none() && std::env::var_os("ORK_DATA").is_none();
+    let existing = match &flag {
+        Some(h) => { let _ = std::fs::create_dir_all(&profile).and_then(|_| std::fs::write(&remembered, h)); flag.clone() }
+        None if from_file => std::fs::read_to_string(&remembered).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()),
+        None => None,
+    };
     // The name alone is not enough: each folder of the profile must be a real folder, never a link to another one.
     let parent = profile.parent().unwrap().to_path_buf();
     let name = profile.file_name().unwrap().to_string_lossy().into_owned();
@@ -1336,8 +1345,12 @@ pub fn layout(args: &[String]) -> Result<(Layout, Option<ork_store::Lock>), (i32
             use ork_store::home_lock;
             let repo = install.parent().unwrap_or(&install);
             let taken = home_lock::take(&home, repo, false, &|r| home_lock::old_guard_present(r, &home_lock::read_file), &|r| home_lock::old_app_running(r, &home_lock::orkestri_images), &ork_store::LockAs::me());
-            lock = Some(taken.map_err(|e| (2, format!("Refused: {e}. Without the flag Orkestri starts with its own empty home.")))?);
-            PathBuf::from(home)
+            match taken {
+                Ok(l) => { lock = Some(l); PathBuf::from(home) }
+                // A remembered home that cannot be taken: the profile's own, as before the flag.
+                Err(_) if flag.is_none() => paths[0].clone(),
+                Err(e) => return Err((2, format!("Refused: {e}. Without the flag Orkestri starts with its own empty home."))),
+            }
         }
     };
     // CODEX_HOME must exist: Codex refuses to start ("CODEX_HOME points to ..., but that path does not exist") and never
