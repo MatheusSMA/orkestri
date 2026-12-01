@@ -81,6 +81,22 @@ unsafe extern "system" fn hooked(hwnd: windows_sys::Win32::Foundation::HWND, msg
         crate::bridge::serve_window();
         return 0;
     }
+    // Own (owner request 2026-12-01, BUGS #450: "quando vc vai desligar o windows ... e aí salva?"): Windows shutting
+    // down or signing out ends Orkestri as a quit does (the conversations kept); its screen names Orkestri with the
+    // reason while that runs.
+    use windows_sys::Win32::System::Shutdown::{ShutdownBlockReasonCreate, ShutdownBlockReasonDestroy};
+    use windows_sys::Win32::UI::WindowsAndMessaging::{WM_ENDSESSION, WM_QUERYENDSESSION};
+    if msg == WM_QUERYENDSESSION {
+        let reason: Vec<u16> = "Orkestri está salvando as conversas…\0".encode_utf16().collect();
+        unsafe { ShutdownBlockReasonCreate(hwnd, reason.as_ptr()) };
+        crate::bridge::end_session(None);
+        return 1;
+    }
+    if msg == WM_ENDSESSION && wp != 0 {
+        crate::bridge::end_session(Some(Duration::from_secs(60)));
+        unsafe { ShutdownBlockReasonDestroy(hwnd) };
+        return 0;
+    }
     unsafe { windows_sys::Win32::UI::Shell::DefSubclassProc(hwnd, msg, wp, lp) }
 }
 /// On the window's thread, once its window exists: the wake message is heard from then on.

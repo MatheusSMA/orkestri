@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.123 (2026-12-01)
+
+### Fixes
+
+- Desligar o Windows ou sair da conta com o Orkestri aberto guarda as conversas: o Windows mostra "Orkestri está salvando as conversas…" enquanto ele encerra como quando você fecha.
+
 ## 0.1.122 (2026-12-01)
 
 ### Fixes

@@ -225,6 +225,21 @@ fn quit(app: &mut App, ui: &egui::Ui, w: &Arc<Wiring>) {
     std::thread::spawn(move || w.shutdown());
 }
 
+/// Own (BUGS #450): Windows is ending the session: the quit's end starts at once (no question, no tray); with `wait`,
+/// held until it is done, at most that long (the window's thread is Windows' to hold then).
+#[cfg(windows)]
+pub fn end_session(wait: Option<std::time::Duration>) {
+    let Some(w) = WIRING.get() else { return };
+    if !w.quit.started.swap(true, Ordering::SeqCst) {
+        let w = w.clone();
+        std::thread::spawn(move || w.shutdown());
+    }
+    let until = std::time::Instant::now() + wait.unwrap_or_default();
+    while !w.quit.done.load(Ordering::SeqCst) && std::time::Instant::now() < until {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// Own (owner request 2026-11-19, BUGS #88): the store's "Reiniciar Orkestri" (an extension's update waiting for the
 /// next start): the quit sequence, then the same program again (`after_exit`), as the restart of an update does.
 pub fn restart(ctx: &egui::Context) {
