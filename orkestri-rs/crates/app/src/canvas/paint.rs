@@ -728,6 +728,7 @@ impl Canvas {
             self.floor_list(app, ui, scene, &mut overlays);
         }
         self.corner(app, ui, scene, &mut overlays);
+        overlays.extend(crate::tasks::drawn()); // Own (BUGS #468): the tasks' tabs and panels beside the terminals
         self.overlays = overlays;
 
         menus::show(self, app, ui, scene);

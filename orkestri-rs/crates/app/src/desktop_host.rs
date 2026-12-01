@@ -1087,7 +1087,9 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
                 let ws = row["workspace"]["id"].as_str().unwrap_or_default().to_owned();
                 // Own (BUGS #395): with the token meter on, every agent terminal is read (its chat only when shown).
                 let meter = crate::meter::on();
-                let terminals = row["workspace"]["nodes"].as_array().into_iter().flatten().map(|n| &n["content"]["terminal"]["_0"]).filter(|t| meter || t["prefersChatMode"] == true || t["id"].as_str().is_some_and(crate::voice::speaking)); // Own (BUGS #224): a speaker follows it too
+                // Own (BUGS #468): an agent's terminal is read for the tasks it leaves running, too.
+                let agent = |t: &Value| matches!(t["agentType"].as_str(), Some("claudeCode" | "codex")) || matches!(crate::cards::terminal::dialog::program_of(t["command"].as_str().unwrap_or_default()).as_str(), "claude" | "codex");
+                let terminals = row["workspace"]["nodes"].as_array().into_iter().flatten().map(|n| &n["content"]["terminal"]["_0"]).filter(|t| meter || agent(t) || t["prefersChatMode"] == true || t["id"].as_str().is_some_and(crate::voice::speaking)); // Own (BUGS #224): a speaker follows it too
                 terminals.filter_map(|t| Some((ws.clone(), service.manager().pid(t["id"].as_str()?)?, t.clone()))).collect::<Vec<_>>()
             }).collect();
             // A chat switched off forgets its watch: switched on again it reads the conversation as it is then.
@@ -1099,6 +1101,7 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
                 // The agent nearest the shell: the tree is breadth first, the shell itself first.
                 let found = trees.iter().find(|tree| tree.0 == pid).and_then(|tree| tree.2.iter().skip(1).find_map(|p| transcript::agent_of(&p.exe, p.pid, &claude_dirs).map(|kind| (kind, p))));
                 let Some((kind, process)) = found else {
+                    crate::tasks::forget(&id);
                     if watches.remove(&id).is_some() { w.store(move |i| i.chat_heard(&ws, &id, false, vec![])); }
                     continue;
                 };
@@ -1125,6 +1128,7 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
                     heard.push(transcript::Heard::Cleared);
                 }
                 heard.extend(watch.tail.as_mut().map(Tail::read).unwrap_or_default());
+                crate::tasks::heard(&id, &heard);
                 // Own (BUGS #395): the tokens go to the meter; a terminal followed only for it gives its chat nothing.
                 for h in &heard {
                     match h {

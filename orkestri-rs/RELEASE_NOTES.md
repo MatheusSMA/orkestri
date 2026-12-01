@@ -26,6 +26,7 @@ outside a bullet list, or an extension bullet without its id.
 
 - Type / in an agent's quick prompt bar to pick one of its skills, as Claude Code lists them (Codex's too, typed the way Codex runs them).
 - A link can have its own colour: click it and pick one under its cards.
+- A tab on the right edge of an agent's terminal counts the sub-agents, background shells and monitors it has running; press it to see them in a panel beside the card.
 
 ### Fixes
 

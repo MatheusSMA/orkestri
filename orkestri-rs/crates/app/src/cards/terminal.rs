@@ -887,6 +887,7 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
     let tail = folder_tail(folder);
     draw::text(ui, left, foot.top() + 1.625 * z, 14.0 * z, &tail, mono(10.0 * z), t.fg_muted, Align2::LEFT_TOP, Some((right - left).max(0.0)));
     ui.interact(Rect::from_min_max(Pos2::new(left, foot.top()), Pos2::new(right, foot.bottom())), Id::NULL.with(("terminal-folder", &node_id)), Sense::hover()).on_hover_text(folder);
+    crate::tasks::tab(app, ui, &id, r, z); // Own (BUGS #468)
 
     // The composer, when it is on, is drawn for the selected terminal; a terminal selected anew brings it back after Esc.
     if card.selected && app.terminals.selected.insert(node_id.clone()) {

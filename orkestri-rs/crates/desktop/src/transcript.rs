@@ -33,6 +33,12 @@ pub enum Heard {
     Cleared,
     /// Own (owner request 2026-11-29, BUGS #395): the tokens of one answer (or, `total`, the conversation's so far).
     Tokens(Tokens),
+    /// Own (owner request 2026-12-01, BUGS #468): a sub-agent ("agent"), a shell left running ("shell") or a monitor
+    /// ("monitor") began, by its call id: its description, whether it runs in the background (it ends with a
+    /// `Finished`, else with its `Output`) and when it began (ms since 1970, 0 unknown).
+    Task { id: String, kind: &'static str, title: String, background: bool, at: i64 },
+    /// Own (BUGS #468): a task in the background ended (Claude Code's `<task-notification>`): its call id and status.
+    Finished { id: String, status: String },
 }
 
 /// Own (BUGS #395): tokens as the transcript records them. Claude Code: each answer's `message.usage` (one answer may be
@@ -230,10 +236,35 @@ fn unwrapped(text: &str) -> String {
 // What Claude Code records as the person's but is its own: slash-command echoes, hook and task notices.
 const CLAUDE_TAGS: [&str; 5] = ["<command-", "<local-command-", "<task-notification", "<system-reminder", "<bash-"];
 
+/// Own (BUGS #468): the task a tool call starts, when it is a sub-agent, a shell left running or a monitor.
+fn task(block: &Value, at: i64) -> Option<Heard> {
+    let input = &block["input"];
+    let background = input["run_in_background"] == true;
+    let kind = match block["name"].as_str()? {
+        "Agent" | "Task" => "agent",
+        "Bash" | "PowerShell" if background => "shell",
+        "Monitor" => "monitor",
+        _ => return None,
+    };
+    let title = ["description", "command", "prompt"].iter().find_map(|k| input[*k].as_str().and_then(|s| s.lines().map(str::trim).find(|l| !l.is_empty()))).unwrap_or(kind);
+    let title = if title.chars().count() > 80 { format!("{}…", title.chars().take(79).collect::<String>()) } else { title.to_owned() };
+    Some(Heard::Task { id: block["id"].as_str().unwrap_or_default().to_owned(), kind, title, background: background || kind == "monitor", at })
+}
+
+/// Own (BUGS #468): the `<task-notification>` a line carries (the queue's, the person's turn, or the attachment of a
+/// queued command): the call id it ends and its status.
+fn finished(line: &Value) -> Option<Heard> {
+    let between = |s: &str, a: &str, b: &str| s.split_once(a).and_then(|(_, r)| r.split_once(b)).map(|(m, _)| m.trim().to_owned());
+    [line["content"].as_str(), line["message"]["content"].as_str(), line["attachment"]["prompt"].as_str()].into_iter().flatten()
+        .find(|t| t.contains("<task-notification>"))
+        .and_then(|t| Some(Heard::Finished { id: between(t, "<tool-use-id>", "</tool-use-id>")?, status: between(t, "<status>", "</status>").unwrap_or_default() }))
+}
+
 /// One line of a Claude Code transcript. A sub-agent's lines (`isSidechain`) are not the conversation.
 pub fn claude(line: &Value) -> Vec<Heard> {
     let message = &line["message"];
     if line["isSidechain"] == true { return vec![]; }
+    if let Some(done) = finished(line) { return vec![done]; }
     match line["type"].as_str() {
         Some("user") => {
             let content = &message["content"];
@@ -253,6 +284,8 @@ pub fn claude(line: &Value) -> Vec<Heard> {
                 _ => None,
             }).collect();
             heard.extend(message["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_use").map(|b| tool(&b["id"], b["name"].as_str().unwrap_or(""), &b["input"])));
+            let at = line["timestamp"].as_str().and_then(|t| chrono::DateTime::parse_from_rfc3339(t).ok()).map_or(0, |t| t.timestamp_millis());
+            heard.extend(message["content"].as_array().into_iter().flatten().filter(|b| b["type"] == "tool_use").filter_map(|b| task(b, at)));
             if message["stop_reason"] == "end_turn" { heard.push(Heard::Done); }
             let u = &message["usage"];
             if u.is_object() {
@@ -315,6 +348,29 @@ mod tests {
     }
     fn assistant(blocks: Value, stop: Value) -> Value {
         json!({ "type": "assistant", "isSidechain": false, "message": { "role": "assistant", "content": blocks, "stop_reason": stop } })
+    }
+
+    /// BUGS #468: sub-agents, shells left running and monitors begin with their call and end with their notice.
+    #[test]
+    fn claude_lines_give_the_tasks_an_agent_leaves_running() {
+        let mut line = assistant(json!([{ "type": "tool_use", "id": "a1", "name": "Agent", "input": { "description": "Find the bug", "prompt": "..." } },
+            { "type": "tool_use", "id": "b1", "name": "Bash", "input": { "command": "cargo build", "description": "Build it", "run_in_background": true } },
+            { "type": "tool_use", "id": "b2", "name": "Bash", "input": { "command": "ls" } },
+            { "type": "tool_use", "id": "m1", "name": "Monitor", "input": { "command": "until x; do sleep 2; done" } }]), Value::Null);
+        line["timestamp"] = json!("2026-12-01T10:00:00.000Z");
+        let tasks: Vec<Heard> = claude(&line).into_iter().filter(|h| matches!(h, Heard::Task { .. })).collect();
+        let at = 1796119200000;
+        assert_eq!(tasks, [Heard::Task { id: "a1".into(), kind: "agent", title: "Find the bug".into(), background: false, at },
+            Heard::Task { id: "b1".into(), kind: "shell", title: "Build it".into(), background: true, at },
+            Heard::Task { id: "m1".into(), kind: "monitor", title: "until x; do sleep 2; done".into(), background: true, at }]);
+        let notice = "<task-notification>
+<task-id>x</task-id>
+<tool-use-id>b1</tool-use-id>
+<status>completed</status>
+</task-notification>";
+        let done = Heard::Finished { id: "b1".into(), status: "completed".into() };
+        assert_eq!(claude(&json!({ "type": "queue-operation", "operation": "enqueue", "content": notice })), [done.clone()]);
+        assert_eq!(claude(&user(json!(notice), json!({}))), [done]);
     }
 
     #[test]

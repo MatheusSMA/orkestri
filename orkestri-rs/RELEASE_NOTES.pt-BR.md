@@ -12,6 +12,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 - Digite / na barra de prompt rápido de um agente para escolher uma das skills dele, como o Claude Code lista (as do Codex também, escritas do jeito que o Codex usa).
 - Uma cordinha pode ter a própria cor: clique nela e escolha uma embaixo dos cards.
+- Uma aba na borda direita do terminal de um agente conta os subagentes, shells em segundo plano e monitores rodando; clique nela para ver a lista num painel ao lado do card.
 
 ### Fixes
 
