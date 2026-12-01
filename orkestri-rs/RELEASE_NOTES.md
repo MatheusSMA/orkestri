@@ -20,6 +20,19 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.125
+
+### New
+
+- Type / in an agent's quick prompt bar to pick one of its skills, as Claude Code lists them (Codex's too, typed the way Codex runs them).
+- A link can have its own colour: click it and pick one under its cards.
+
+### Fixes
+
+- The quick prompt bar grows as soon as a long line wraps, not only after Enter.
+- Clicking the dots in the middle of a link's pill removes the link, as the scissors do.
+- Ctrl+V with a terminal selected pastes into the terminal instead of making a note (after Windows+V's clipboard history too).
+
 ## 0.1.124 (2026-12-01)
 
 ### Fixes

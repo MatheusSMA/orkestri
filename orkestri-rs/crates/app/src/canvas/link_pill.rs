@@ -29,11 +29,16 @@ pub fn show(c: &mut Canvas, app: &mut App, ui: &mut egui::Ui, scene: &Scene, lin
     let ends = [ea, eb];
     let font = sans(12.0, 500.0);
     let chips = [0, 1].map(|i| 8.125 * 2.0 + 11.0 + 4.875 + draw::width(ui, &ends[i].1, font).min(160.0));
-    let inner = chips[0] + 4.875 + 28.0 + 4.875 + chips[1] + 4.875 + (8.125 + 1.0 + 3.25) + 4.875 + 26.0;
+    // Own (owner request 2026-12-01, BUGS #462): a row of colours under them, for this link alone (its first, the rope's own).
+    let swatches: Vec<Option<&str>> = std::iter::once(None).chain(cards::terminal::dialog::COLORS.iter().map(|c| Some(*c))).collect();
+    let row_w = swatches.len() as f32 * 24.0 - 8.0;
+    let inner = (chips[0] + 4.875 + 28.0 + 4.875 + chips[1] + 4.875 + (8.125 + 1.0 + 3.25) + 4.875 + 26.0).max(row_w);
     // ponytail: 8 px under the click; the reference opens it under the click too, that distance was not measured.
     // Own (BUGS #408): with the token meter on, what the calls through it spent, on a second line.
     let spent = crate::meter::on().then(|| crate::meter::spent(link)).flatten();
-    let pill = Rect::from_min_size(Pos2::new(at.x - (inner + 18.0) / 2.0, at.y + 8.0), Vec2::new(inner + 18.0, if spent.is_some() { 66.0 } else { 46.0 }));
+    // Own (BUGS #462): kept inside the window (the row of colours made it wide enough to leave it by the side).
+    let window = ui.ctx().content_rect();
+    let pill = Rect::from_min_size(Pos2::new((at.x - (inner + 18.0) / 2.0).min(window.right() - inner - 26.0).max(window.left() + 8.0), at.y + 8.0), Vec2::new(inner + 18.0, if spent.is_some() { 94.0 } else { 74.0 }));
 
     let id = Id::NULL.with(("ork-link-pill", link));
     let layer = LayerId::new(Order::Foreground, id);
@@ -73,10 +78,18 @@ pub fn show(c: &mut Canvas, app: &mut App, ui: &mut egui::Ui, scene: &Scene, lin
     }
     let mut left = pill.left() + 9.0;
     let mut chosen = None;
+    let mut cut_mid = false;
     for (i, (node, title, glyph, tint)) in ends.iter().enumerate() {
         if i == 1 {
             // The dots are measured; the dashes between them are drawn from the capture.
-            let ink = t.fg_muted;
+            // Own (owner request 2026-12-01, BUGS #463): the link between the dots cuts it too, as the scissors.
+            let between = Rect::from_min_size(Pos2::new(left - 2.0, mid - 14.0), Vec2::new(32.0, 28.0));
+            let hit = fg.interact(between, id.with("cut-mid"), Sense::click()).on_hover_text(x.get("removeConnection"));
+            if hit.hovered() {
+                painter.add(free(boxed(between), 14.0, t.destructive.gamma_multiply(0.14), Stroke::NONE));
+            }
+            cut_mid = hit.clicked();
+            let ink = if hit.hovered() { t.destructive } else { t.fg_muted };
             painter.circle_filled(Pos2::new(left + 2.5, mid), 2.5, ink);
             painter.circle_filled(Pos2::new(left + 25.5, mid), 2.5, ink);
             super::paint::dashed(&fg, &[Pos2::new(left + 6.5, mid), Pos2::new(left + 21.5, mid)], Stroke::new(1.5, ink.gamma_multiply(0.5)), 3.0, 3.0);
@@ -104,7 +117,31 @@ pub fn show(c: &mut Canvas, app: &mut App, ui: &mut egui::Ui, scene: &Scene, lin
     }
     app.glyphs.paint_on(&fg, "scissors", cut.center() - Vec2::splat(6.0), local(pill.min), 12.0, 2.2, if lit { t.fg } else { t.fg_muted });
     let enter = stored.is_some() && ui.ctx().input(|i| i.key_pressed(Key::Enter) || i.key_pressed(Key::Space));
-    if r.clicked() || (enter && focus == Some(2)) {
+    let current = super::link_color(&scene.ws, link);
+    let mut paint_as = None;
+    let row_y = pill.top() + 52.0;
+    let mut sx = pill.center().x - row_w / 2.0;
+    for (i, sw) in swatches.iter().enumerate() {
+        let cell = Rect::from_min_size(Pos2::new(sx, row_y - 8.0), Vec2::splat(16.0));
+        sx += 24.0;
+        let color = sw.and_then(draw::css_color).unwrap_or(t.rope);
+        let on = sw.and_then(draw::css_color) == current;
+        let hit = fg.interact(cell.expand(3.0), id.with(("swatch", i)), Sense::click());
+        if on || hit.hovered() {
+            painter.circle_stroke(cell.center(), 10.5, Stroke::new(1.5, if on { t.accent } else { t.fg_muted }));
+        }
+        painter.circle_filled(cell.center(), 8.0, color);
+        if sw.is_none() {
+            painter.circle_stroke(cell.center(), 8.0, Stroke::new(1.0, t.border));
+        }
+        if hit.clicked() {
+            paint_as = Some(*sw);
+        }
+    }
+    if let Some(sw) = paint_as {
+        let _ = app.store.change("connection.setColor", &scene.id, vec![json!(link), json!(sw)]);
+    }
+    if r.clicked() || cut_mid || (enter && focus == Some(2)) {
         c.picked = None;
         fg.data_mut(|d| d.remove::<Option<usize>>(id));
         let _ = app.store.change("connection.delete", &scene.id, vec![json!(link)]);

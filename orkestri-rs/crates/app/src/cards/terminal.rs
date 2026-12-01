@@ -17,6 +17,7 @@ pub(crate) mod composer;
 pub(crate) mod dialog;
 mod rich;
 pub(crate) mod mention;
+mod skills;
 
 use crate::draw::{self, mono, sans};
 use crate::terminal_view::{self, Look, View};
@@ -1484,11 +1485,15 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
     let k = if pinned { 1.0 } else { z };
     let draft = app.terminals.drafts.get(id).cloned().unwrap_or_default();
     let width = if pinned { 560.0 } else { r.width() - 19.5 * z };
-    // It grows with its lines as they wrap (clip, send and their gaps take 77.75), up to 6; past them the field scrolls.
+    // It grows with its lines as they wrap, up to 6; past them the field scrolls. Own (BUGS #461): measured at the
+    // field's own width (clip, speaker, microphone, send, their gaps and the field's margins take 126.75, and the "not
+    // sent" notice its own): measured wider, a line the field wrapped grew the bar only at the next Enter.
+    let failed = app.terminals.failed.contains(id);
+    let problem_w = if failed { draw::width(ui, l.not_sent, sans(10.0 * k, 400.0)) + 6.5 * k } else { 0.0 };
     let sizes = composer::sizes(app, ui, id, k);
     // A line holding a picture or chip is taller zoomed out (composer::inline): the lines' own heights, the first 6.
     let lines = {
-        let job = composer::job(if draft.is_empty() { " " } else { &draft }, &sizes, k, t.fg, (width - 77.75 * k).max(10.0));
+        let job = composer::job(if draft.is_empty() { " " } else { &draft }, &sizes, k, t.fg, (width - 126.75 * k - problem_w).max(10.0));
         let galley = ui.fonts_mut(|f| f.layout_job(job));
         galley.rows.iter().take(6).map(|r| r.size.y).sum::<f32>().max(20.0 * k)
     };
@@ -1517,8 +1522,6 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
     let clip = Rect::from_min_size(Pos2::new(rect.left() + 8.0 * k, bottom - 19.5 * k), Vec2::splat(19.5 * k));
     composer::clip(app, ui, id, clip, k, l.attach);
     let send = Rect::from_min_size(Pos2::new(rect.right() - 8.0 * k - 19.5 * k, bottom - 19.5 * k), Vec2::splat(19.5 * k));
-    let failed = app.terminals.failed.contains(id);
-    let problem_w = if failed { draw::width(ui, l.not_sent, sans(10.0 * k, 400.0)) + 6.5 * k } else { 0.0 };
     // Own (owner request 2026-11-24, BUGS #192): the microphone (dictation into this field) and the speaker (the agent's
     // replies read aloud), left of the send arrow.
     let mic = Rect::from_min_size(Pos2::new(send.left() - 6.0 * k - 19.5 * k, send.top()), send.size());

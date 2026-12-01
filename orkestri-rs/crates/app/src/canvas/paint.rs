@@ -397,9 +397,10 @@ impl Canvas {
             if app.terminals.in_use(&id, lit_at) && !anim.moves() {
                 w.painter().add(Shape::line(points.clone(), Stroke::new(2.5 * z, t.link_active())));
             } else if self.picked.as_ref().is_some_and(|(p, _)| *p == id) {
-                w.painter().add(Shape::line(points.clone(), Stroke::new(2.5 * z, t.fg.gamma_multiply(0.76))));
+                let own = super::link_color(&scene.ws, &id).unwrap_or(t.fg.gamma_multiply(0.76));
+                w.painter().add(Shape::line(points.clone(), Stroke::new(2.5 * z, own)));
             } else {
-                dashed(w, &points, Stroke::new(2.0 * z, t.rope), 8.0 * z, 6.0 * z);
+                dashed(w, &points, Stroke::new(2.0 * z, super::link_color(&scene.ws, &id).unwrap_or(t.rope)), 8.0 * z, 6.0 * z);
             }
             for (forward, done) in ride {
                 flight::paint(w.painter(), &points, forward, anim, done, t.link_active(), z);

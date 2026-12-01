@@ -7,7 +7,7 @@ const ROPE_POINTS: usize = 21;
 
 // The changes the core and the page are told of (main.cjs), besides node.create and node.patch, which tell themselves.
 const TOLD: &[&str] = & ["workspace.create", "workspace.delete", "workspace.rename", "node.deleteMany", "node.setFrame", "node.setFlags", "node.raise",
-    "connection.createTerminalConnection", "connection.createNoteConnection", "connection.createNoteToNoteConnection", "connection.createPortalConnection", "connection.createPortalToPortalConnection", "connection.createCellConnection", "connection.createTerminalLink", "connection.delete",
+    "connection.createTerminalConnection", "connection.createNoteConnection", "connection.createNoteToNoteConnection", "connection.createPortalConnection", "connection.createPortalToPortalConnection", "connection.createCellConnection", "connection.createTerminalLink", "connection.delete", "connection.setColor",
     "band.create", "band.select", "band.move", "band.resize", "band.dissolve", "band.update", "band.addMembers", "band.removeMember", "band.moveMember", "band.moveMemberTo", "noteStack.insert", "noteStack.drop", "noteStack.reorder",
     "group.create", "group.dissolve", "group.update", "group.restore", "noteStack.create", "noteStack.front", "noteStack.spill", "noteStack.unstack", "noteStack.rename", "floor.create", "floor.switch", "floor.rename",
     "floor.delete", "floor.deleteIsolated", "floor.land", "floor.setStatus", "workspace.setIcon", "workspace.setPinned", "workspace.update", "workspace.setUnloaded", "workspace.setWsl", "workspace.duplicate", "workspace.fromNodes", "workspace.moveNodes", "workspace.import", "note.rename", "note.moveFile", "note.saveInApp", "drawing.create", "drawing.patch", "drawing.deleteMany", "partitura.apply"];
@@ -210,6 +210,21 @@ impl Inner {
                     }
                 }
                 Ok(())
+            }),
+            // Own (owner request 2026-12-01, BUGS #462): one link's own colour ("#rrggbb"), or none for the rope's.
+            "connection.setColor" => self.change(g, s(0), |d, _| {
+                let color = a[2].as_str().filter(|c| c.len() == 7 && c.starts_with('#') && c[1..].chars().all(|h| h.is_ascii_hexdigit()));
+                let lists = ["connections", "noteConnections", "noteToNoteConnections", "portalConnections", "portalToPortalConnections", "cellConnections", "terminalLinks"];
+                for l in lists {
+                    for link in d[l].as_array_mut().into_iter().flatten().filter(|link| link["id"] == s(1)) {
+                        match color {
+                            Some(c) => link["color"] = json!(c),
+                            None => { link.as_object_mut().map(|o| o.remove("color")); }
+                        }
+                        return Ok(());
+                    }
+                }
+                Err(store("unknown-connection", s(1)))
             }),
             "drawing.create" => self.drawing_create(g, s(0), &a[1]),
             "drawing.patch" => self.drawing_patch(g, s(0), s(1), &a[2]),

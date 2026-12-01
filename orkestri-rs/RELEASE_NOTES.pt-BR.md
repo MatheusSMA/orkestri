@@ -6,6 +6,19 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.125
+
+### New
+
+- Digite / na barra de prompt rápido de um agente para escolher uma das skills dele, como o Claude Code lista (as do Codex também, escritas do jeito que o Codex usa).
+- Uma cordinha pode ter a própria cor: clique nela e escolha uma embaixo dos cards.
+
+### Fixes
+
+- A barra de prompt rápido cresce assim que uma linha longa quebra, não só depois do Enter.
+- Clicar nos pontinhos no meio do balão da cordinha corta a conexão, como a tesoura.
+- Ctrl+V com um terminal selecionado cola no terminal em vez de criar uma nota (também depois do histórico do Windows+V).
+
 ## 0.1.124 (2026-12-01)
 
 ### Fixes

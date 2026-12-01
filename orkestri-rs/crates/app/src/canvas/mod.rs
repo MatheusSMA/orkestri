@@ -160,6 +160,15 @@ pub(crate) fn links_of(ws: &Value) -> Vec<(String, String, String)> {
     out
 }
 
+/// Own (owner request 2026-12-01, BUGS #462): a link's own colour, when one was chosen in its pill.
+pub(crate) fn link_color(ws: &Value, link: &str) -> Option<egui::Color32> {
+    ["connections", "noteConnections", "noteToNoteConnections", "portalConnections", "portalToPortalConnections", "cellConnections", "terminalLinks"].iter()
+        .flat_map(|l| ws[*l].as_array().into_iter().flatten())
+        .find(|l| l["id"] == link)
+        .and_then(|l| l["color"].as_str())
+        .and_then(crate::draw::css_color)
+}
+
 struct Hanging {
     rope: rope::Rope,
     quiet: u32,
@@ -1456,6 +1465,14 @@ impl Canvas {
         let down = ctx.input(|i| i.focused) && crate::desktop_host::os::paste_keys_down();
         let pressed = (down && !self.paste_down) || injected;
         self.paste_down = down;
+        // Own (owner report 2026-12-01, BUGS #464): with one terminal selected, a paste is that terminal's even when its
+        // screen had lost the keyboard (after Win+V's clipboard history, a paste made a note): the screen takes the keyboard
+        // now and reads the same paste as it is drawn, later in this frame.
+        let terminal = (self.selected.len() == 1).then(|| scene.node(&self.selected[0])).flatten().filter(|n| kind_of(n) == "terminal").and_then(|n| n["content"]["terminal"]["id"].as_str());
+        if let Some(t) = terminal && (pressed || events.iter().any(|e| matches!(e, Event::Paste(_) | Event::PasteImage(_)))) {
+            ctx.memory_mut(|m| m.request_focus(crate::terminal_view::focus_id(t)));
+            return;
+        }
         let at = ctx.pointer_latest_pos().filter(|p| scene.rect.contains(*p)).map(|p| self.to_canvas(scene.rect, p)).unwrap_or(self.view_centre(scene.rect));
         for event in events {
             match event {

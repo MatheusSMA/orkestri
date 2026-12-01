@@ -178,6 +178,7 @@ fn table() -> Vec<Method> {
         // Own (owner report 52): a terminal linked to anything on the canvas: a card id, a group or drawing id, or a region.
         w("connection.createTerminalLink", vec![Id, Id, Json(2000)]),
         w("connection.delete", vec![Id, Id]),
+        w("connection.setColor", vec![Id, Id, n(text(7))]),
         w("drawing.create", vec![Id, Json(262144)]),
         w("drawing.patch", vec![Id, Id, Json(65536)]),
         w("drawing.deleteMany", vec![Id, list(Id, 500)]),
@@ -353,7 +354,7 @@ mod tests {
             ("group.update", json!([U, U2, { "name": "Pesquisa" }])), ("group.restore", json!([U, { "groups": [], "members": {} }])), ("band.addMembers", json!([U, U2, [U], false])),
             ("band.removeMember", json!([U, U2, U, null])), ("band.moveMember", json!([U, U2, U, 0])), ("band.moveMemberTo", json!([U, U2, U, U2])),
             ("connection.createTerminalConnection", json!([U, U2, U])), ("connection.createNoteConnection", json!([U, U2, U])), ("connection.createNoteToNoteConnection", json!([U, U2, U])),
-            ("connection.createPortalConnection", json!([U, U2, U])), ("connection.createPortalToPortalConnection", json!([U, U2, U])), ("connection.createCellConnection", json!([U, U2, U])), ("connection.createTerminalLink", json!([U, U2, { "x": 0, "y": 0, "width": 10, "height": 10 }])), ("connection.delete", json!([U, U2])),
+            ("connection.createPortalConnection", json!([U, U2, U])), ("connection.createPortalToPortalConnection", json!([U, U2, U])), ("connection.createCellConnection", json!([U, U2, U])), ("connection.createTerminalLink", json!([U, U2, { "x": 0, "y": 0, "width": 10, "height": 10 }])), ("connection.delete", json!([U, U2])), ("connection.setColor", json!([U, U2, "#FF3B30"])),
             ("terminal.write", json!([U2, "echo ok\r"])), ("terminal.getScrollback", json!([U2])), ("terminal.kill", json!([U2])), ("terminal.processList", json!([U2])),
             ("terminal.processStop", json!([U2, 4321, "134000000000000000"])), ("terminal.sessionState", json!([U2])), ("terminal.resize", json!([U2, 120, 30])), ("terminal.start", json!([U, U2])),
             ("terminal.unload", json!([U, U2])), ("terminal.reload", json!([U, U2])),
@@ -398,7 +399,7 @@ mod tests {
     #[test]
     fn the_table_holds_the_methods_and_events() {
         // The inventory of the old app is a file outside this crate; the table itself is the reference here.
-        assert_eq!(methods().len(), 172); // workspace.moveNodes (BUGS #454); workspace.fromNodes (BUGS #423); the 157 entries of contract.cjs, pathForFile among them, workspace.setIcon, node.raise, connection.createTerminalLink and updates.peek; simple: workspace.setSimpleView; notebook: connection.createCellConnection; the six of the workspace menu (BUGS #121); workspace.setWsl (BUGS #138)
+        assert_eq!(methods().len(), 173); // connection.setColor (BUGS #462); workspace.moveNodes (BUGS #454); workspace.fromNodes (BUGS #423); the 157 entries of contract.cjs, pathForFile among them, workspace.setIcon, node.raise, connection.createTerminalLink and updates.peek; simple: workspace.setSimpleView; notebook: connection.createCellConnection; the six of the workspace menu (BUGS #121); workspace.setWsl (BUGS #138)
         for event in ["terminal.onExit", "terminal.onMemory", "workspace.onChanged", "preferences.onChanged", "terminal.onData", "terminal.onSessionState", "core.transferActive", "core.asksInFlight", "note.onChanged", "agentUsage.onState"] {
             assert!(EVENTS.contains(&event), "{event}");
         }
@@ -494,6 +495,6 @@ mod tests {
         let mut mutating: Vec<&str> = methods().iter().filter(|m| m.mutates).map(|m| m.name).collect();
         mutating.sort();
         assert_eq!(mutating, ["agent.assignRole", "band.addMembers", "band.create", "band.dissolve", "band.move", "band.moveMember", "band.moveMemberTo", "band.removeMember", "band.resize", "band.select", "band.update", "connection.createCellConnection", "connection.createNoteConnection", "connection.createNoteToNoteConnection",
-            "connection.createPortalConnection", "connection.createPortalToPortalConnection", "connection.createTerminalConnection", "connection.createTerminalLink", "connection.delete", "drawing.create", "drawing.deleteMany", "drawing.patch", "floor.create", "floor.delete", "floor.deleteIsolated", "floor.land", "floor.rename", "floor.setStatus", "floor.switch", "group.create", "group.dissolve", "group.restore", "group.update", "ide.choose", "node.create", "node.deleteMany", "node.duplicate", "node.patch", "node.raise", "node.setFlags", "node.setFrame", "note.moveFile", "note.rename", "note.saveInApp", "note.write", "noteStack.create", "noteStack.drop", "noteStack.front", "noteStack.insert", "noteStack.rename", "noteStack.reorder", "noteStack.spill", "noteStack.unstack", "partitura.apply", "partitura.create", "partitura.update", "terminal.reload", "terminal.unload", "workspace.fromNodes", "workspace.moveNodes", "workspace.rename", "workspace.setIcon", "workspace.setPinned", "workspace.setUnloaded", "workspace.setWsl", "workspace.update"]);
+            "connection.createPortalConnection", "connection.createPortalToPortalConnection", "connection.createTerminalConnection", "connection.createTerminalLink", "connection.delete", "connection.setColor", "drawing.create", "drawing.deleteMany", "drawing.patch", "floor.create", "floor.delete", "floor.deleteIsolated", "floor.land", "floor.rename", "floor.setStatus", "floor.switch", "group.create", "group.dissolve", "group.restore", "group.update", "ide.choose", "node.create", "node.deleteMany", "node.duplicate", "node.patch", "node.raise", "node.setFlags", "node.setFrame", "note.moveFile", "note.rename", "note.saveInApp", "note.write", "noteStack.create", "noteStack.drop", "noteStack.front", "noteStack.insert", "noteStack.rename", "noteStack.reorder", "noteStack.spill", "noteStack.unstack", "partitura.apply", "partitura.create", "partitura.update", "terminal.reload", "terminal.unload", "workspace.fromNodes", "workspace.moveNodes", "workspace.rename", "workspace.setIcon", "workspace.setPinned", "workspace.setUnloaded", "workspace.setWsl", "workspace.update"]);
     }
 }
