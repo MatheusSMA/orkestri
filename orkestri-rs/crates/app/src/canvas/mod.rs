@@ -1243,7 +1243,9 @@ impl Canvas {
         if typing {
             return;
         }
-        if matches!(key, Key::Delete | Key::Backspace) {
+        // Own (owner request 2026-12-01, BUGS #448): only Delete; a Backspace meant for a selected terminal's text
+        // deleted the card.
+        if key == Key::Delete {
             self.delete_selected(app, scene);
         }
     }
