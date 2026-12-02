@@ -130,6 +130,72 @@ pub fn query(text: &str, cursor: usize) -> Option<(usize, String)> {
     (starts_word && !word.chars().any(char::is_whitespace)).then_some((at, word))
 }
 
+/// Own (owner request 2026-12-02, BUGS #495): `/handoff ` or `/pickup ` typed up to `cursor` (alone in the composer)
+/// and the task word after it (`@` left out): the command and the word, for the saved handoffs' menu.
+pub fn handoff_query(text: &str, cursor: usize) -> Option<(&'static str, String)> {
+    let typed: String = text.chars().take(cursor).collect();
+    if typed.chars().count() != text.chars().count() { return None; }
+    let typed = typed.trim_start();
+    let (command, rest) = ["handoff", "pickup"].iter().find_map(|c| typed.strip_prefix('/')?.strip_prefix(c)?.strip_prefix(' ').map(|r| (*c, r)))?;
+    (!rest.contains(char::is_whitespace)).then(|| (command, rest.trim_start_matches('@').to_owned()))
+}
+
+/// The handoff skill's script (`~/.claude/skills/handoff/handoff.sh`), when the person has it.
+fn handoff_script() -> Option<PathBuf> {
+    Some(home()?.join(".claude/skills/handoff/handoff.sh")).filter(|p| p.is_file())
+}
+
+type Saved = std::collections::HashMap<String, (std::time::Instant, Option<Vec<(String, String)>>)>;
+static SAVED: std::sync::Mutex<Option<Saved>> = std::sync::Mutex::new(None);
+
+/// BUGS #495: the live tasks saved for the project of `folder` (name without `@`, title), as `handoff.sh tasks` lists
+/// them, newest first; read in the background (none while it runs), again 30 s after. None without the script.
+pub fn handoffs(folder: &str) -> Option<Vec<(String, String)>> {
+    let script = handoff_script()?;
+    let mut all = SAVED.lock().unwrap();
+    let all = all.get_or_insert_with(Default::default);
+    if all.get(folder).is_none_or(|(when, _)| when.elapsed().as_secs() >= 30) {
+        let stale = all.get(folder).and_then(|(_, list)| list.clone());
+        all.insert(folder.to_owned(), (std::time::Instant::now(), stale));
+        let folder = folder.to_owned();
+        std::thread::spawn(move || {
+            use ork_os::NoWindow;
+            let bash = if cfg!(windows) { "C:/Program Files/Git/bin/bash.exe" } else { "bash" };
+            // The person's own home and Claude folder: Orkestri may run with a profile's.
+            let home = home().unwrap_or_default();
+            let out = std::process::Command::new(bash).arg(&script).arg(&folder).arg("tasks").env("HOME", &home).env("USERPROFILE", &home).env("CLAUDE_CONFIG_DIR", home.join(".claude")).no_window().output();
+            let list = out.ok().map(|o| tasks_listed(&String::from_utf8_lossy(&o.stdout)));
+            if let Some(all) = SAVED.lock().unwrap().as_mut() { all.insert(folder, (std::time::Instant::now(), list)); }
+        });
+    }
+    Some(all.get(folder).and_then(|(_, list)| list.clone()).unwrap_or_default())
+}
+
+/// `@task | title | date` lines, the archived ones left out.
+fn tasks_listed(out: &str) -> Vec<(String, String)> {
+    out.lines().filter(|l| l.starts_with('@') && !l.trim_end().ends_with("| archived")).map(|l| {
+        let mut parts = l.split(" | ");
+        let name = parts.next().unwrap_or_default().trim_start_matches('@').to_owned();
+        (name, parts.next().unwrap_or_default().to_owned())
+    }).collect()
+}
+
+/// A typed task name as handoff.sh takes it: lower case, a-z0-9._- (the picker plugin's own fold).
+pub fn slug(typed: &str) -> String {
+    let mut out = String::new();
+    for c in typed.to_lowercase().chars().map(plain_letter) {
+        if c.is_ascii_alphanumeric() || "._-".contains(c) { out.push(c) } else if !out.ends_with('-') { out.push('-') }
+    }
+    out.trim_matches(|c| "-._".contains(c)).to_owned()
+}
+
+/// A letter without its accent (the Latin ones a name is typed with).
+fn plain_letter(c: char) -> char {
+    const FROM: &str = "àáâãäåçèéêëìíîïñòóôõöùúûüýÿ";
+    const TO: &str = "aaaaaaceeeeiiiinooooouuuuyy";
+    FROM.chars().position(|f| f == c).and_then(|i| TO.chars().nth(i)).unwrap_or(c)
+}
+
 /// The skills whose name holds `word` (any case), those starting with it first.
 pub fn matching<'a>(skills: &'a [Skill], word: &str) -> Vec<(usize, &'a Skill)> {
     let w = word.to_lowercase();
@@ -148,6 +214,14 @@ mod tests {
         assert_eq!(front("no front matter"), (None, String::new()));
         assert_eq!(typed("claude", "handoff"), "/handoff ");
         assert_eq!(typed("codex", "handoff"), "$handoff ");
+        // BUGS #495: the saved handoffs' menu after `/handoff ` and `/pickup `.
+        assert_eq!(handoff_query("/pickup ", 8), Some(("pickup", String::new())));
+        assert_eq!(handoff_query("/handoff @ref", 13), Some(("handoff", "ref".into())));
+        assert_eq!(handoff_query("/handoff a b", 12), None);
+        assert_eq!(handoff_query("/handoff", 8), None);
+        assert_eq!(handoff_query("/pickup x", 3), None);
+        assert_eq!(tasks_listed("@a | Título | 2026-12-02 19:00\n@b | Velha | 2026-11-01 | archived\n(no tasks)\n"), [("a".to_owned(), "Título".to_owned())]);
+        assert_eq!(slug("Nova Tarefa: Ação!"), "nova-tarefa-acao");
         assert_eq!(query("/han", 4), Some((0, "han".into())));
         assert_eq!(query("see a/b", 7), None, "a slash inside a word is no skill");
         assert_eq!(query("x /grill now", 12), None);

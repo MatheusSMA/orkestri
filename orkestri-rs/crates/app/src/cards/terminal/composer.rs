@@ -377,6 +377,9 @@ pub(super) fn mentioned(app: &mut App, ctx: &egui::Context, workspace: &str, ter
 #[allow(clippy::too_many_arguments)]
 pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targets: &[Target], focused: bool, composer: Rect, workspace: &str, node_id: &str) -> Option<String> {
     let cursor = egui::TextEdit::load_state(ui.ctx(), field_id).and_then(|s| s.cursor.char_range()).map(|r| r.primary.index.0);
+    if let Some(asked) = cursor.filter(|_| focused).and_then(|c| super::skills::handoff_query(text, c)) {
+        return handoffs(app, ui, text, asked, composer, workspace, node_id);
+    }
     if let Some(slashed) = cursor.filter(|_| focused).and_then(|c| super::skills::query(text, c)) {
         return slash(app, ui, field_id, text, slashed, cursor, composer, workspace, node_id);
     }
@@ -458,7 +461,8 @@ pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targ
 /// Own (owner request 2026-12-01, BUGS #465): the `/` menu of an agent terminal's composer: its agent's skills (as
 /// Claude Code's own `/` lists them), the one taken typed as that agent runs it (Claude `/name`, Codex `$name`).
 #[allow(clippy::too_many_arguments)]
-fn slash(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, (at, word): (usize, String), cursor: Option<usize>, composer: Rect, workspace: &str, node_id: &str) -> Option<String> {
+/// The agent of terminal card `node_id` ("claude", "codex" or "") and its folder.
+fn agent_and_folder(app: &App, workspace: &str, node_id: &str) -> (&'static str, String) {
     let ws = app.store.state.workspaces.iter().find(|w| w["id"] == workspace);
     let terminal = ws.and_then(|w| w["nodes"].as_array()?.iter().find(|n| n["id"] == node_id)).map(|n| &n["content"]["terminal"]);
     let program = terminal.map(|t| match (super::dialog::program_of(t["command"].as_str().unwrap_or_default()).as_str(), t["agentType"].as_str()) {
@@ -467,6 +471,68 @@ fn slash(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, (at, word):
         _ => "",
     }).unwrap_or_default();
     let folder = terminal.and_then(|t| t["workingDirectory"].as_str()).filter(|f| !f.is_empty()).or(ws.and_then(|w| w["workingDirectory"].as_str())).unwrap_or_default().to_owned();
+    (program, folder)
+}
+
+/// Own (owner request 2026-12-02, BUGS #495): after `/handoff ` or `/pickup `, the handoffs saved for the terminal's
+/// project as a menu over the composer (the handoff picker plugin draws its own in the terminal, which the chat view
+/// does not show). A row puts `/pickup @task` in the field; `/handoff` also offers a new task named as typed.
+fn handoffs(app: &mut App, ui: &mut egui::Ui, text: &str, (command, word): (&'static str, String), composer: Rect, workspace: &str, node_id: &str) -> Option<String> {
+    let (program, folder) = agent_and_folder(app, workspace, node_id);
+    let at = text.len() - text.trim_start().len();
+    let c = &mut app.terminals.composer;
+    if program != "claude" || c.closed == Some(at) {
+        c.mention = None;
+        return None;
+    }
+    let saved = super::skills::handoffs(&folder)?;
+    if saved.is_empty() {
+        ui.ctx().request_repaint_after(std::time::Duration::from_millis(300)); // read in the background
+    }
+    let w = word.to_lowercase();
+    let mut names: Vec<(String, String)> = saved.into_iter().filter(|(name, title)| name.contains(&w) || title.to_lowercase().contains(&w)).collect();
+    let typed = super::skills::slug(&word);
+    if command == "handoff" && !typed.is_empty() && !names.iter().any(|(n, _)| *n == typed) {
+        names.insert(0, (typed.clone(), (if app.texts.english { "New task" } else { "Nova task" }).to_owned()));
+    }
+    if names.is_empty() {
+        c.mention = None;
+        return None;
+    }
+    let list: Vec<Row> = names.iter().enumerate().map(|(i, (name, title))| {
+        let label = if title.is_empty() { format!("@{name}") } else { format!("@{name}  ·  {title}") };
+        Row { label, glyph: if command == "pickup" { "clock" } else { "save" }, color: None, act: Some(Act::Skill(i)) }
+    }).collect();
+    let acting: Vec<usize> = (0..list.len()).collect();
+    let lit = match c.mention { Some((a, l)) if a == at => l.min(acting.len() - 1), _ => 0 };
+    let height = menu_height(&list).min(INSET * 2.0 + ROW_H * 10.0);
+    let window = ui.ctx().content_rect();
+    let above = composer.top() - 6.0 - height < window.top() + 4.0 && window.bottom() - composer.bottom() > composer.top() - window.top();
+    let top = if above { composer.bottom() + 6.0 } else { (composer.top() - 6.0 - height).max(window.top() + 4.0) };
+    let rect = Rect::from_min_size(Pos2::new(composer.left(), top), Vec2::new(composer.width(), height));
+    let (down, up, take, away) = ui.input_mut(|i| {
+        let mut k = |key| i.consume_key(egui::Modifiers::NONE, key);
+        (k(Key::ArrowDown), k(Key::ArrowUp), k(Key::Enter) | k(Key::Tab), k(Key::Escape))
+    });
+    let lit = if down { (lit + 1) % acting.len() } else if up { (lit + acting.len() - 1) % acting.len() } else { lit };
+    let pressed_out = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p) && !composer.contains(p)));
+    let (lit, pressed) = menu(app, ui, Id::NULL.with(("ork-handoff-menu", node_id)), rect, &list, &acting, lit);
+    let chosen = pressed.or(take.then(|| list[lit].act.unwrap()));
+    app.terminals.composer.mention = Some((at, lit));
+    if away || pressed_out {
+        app.terminals.composer.mention = None;
+        app.terminals.composer.closed = Some(at);
+        return None;
+    }
+    let Some(Act::Skill(i)) = chosen else { return None };
+    app.terminals.composer.mention = None;
+    app.terminals.composer.closed = Some(at);
+    app.terminals.focus_composer = true;
+    Some(format!("/{command} @{}", names[i].0))
+}
+
+fn slash(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, (at, word): (usize, String), cursor: Option<usize>, composer: Rect, workspace: &str, node_id: &str) -> Option<String> {
+    let (program, folder) = agent_and_folder(app, workspace, node_id);
     let key = format!("{program}|{folder}");
     let c = &mut app.terminals.composer;
     if program.is_empty() || c.closed == Some(at) {

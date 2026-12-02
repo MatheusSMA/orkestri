@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.137 (2026-12-02)
+
+### New
+
+- Depois de /handoff ou /pickup a barra de mensagem lista os handoffs salvos, também no modo resumido.
+
 ## 0.1.136 (2026-12-02)
 
 ### New
