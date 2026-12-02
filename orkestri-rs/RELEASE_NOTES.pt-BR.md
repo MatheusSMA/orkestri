@@ -10,6 +10,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### New
 
+- Um shell, subagente ou monitor clicado na aba de tarefas mostra o que ele escreveu no lugar do próprio terminal, o quanto couber; um clique em qualquer lugar fecha.
 - Um portal novo já vem com o agente de usuário e o compartilhamento de login do último portal que você criou.
 - Um clique no nome de um grupo abre as cores dele logo acima; um clique pinta o grupo.
 - Na visualização de chat, as várias perguntas que o Claude Code faz de uma vez aparecem como bolinhas que se preenchem conforme cada uma é respondida; uma bolinha ou as setas ao lado levam até aquela pergunta.

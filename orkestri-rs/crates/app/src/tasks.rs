@@ -275,33 +275,48 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, terminal: &str, r: Rect, z: f32) {
             ui.painter().circle_filled(Pos2::new(panel.right() - 14.0 * z, y + 10.0 * z), 3.5 * z, t.accent.gamma_multiply(0.4 + 0.6 * pulse));
         }
         y += 40.0 * z;
-        if opened.as_deref() == Some(task.id.as_str()) {
-            let text = match &task.file { Some(f) => tail(f), None => task.output.clone() };
-            let mut lines = last_lines(&text, 12);
-            if lines.is_empty() {
-                let none = if task.kind == "agent" { pick("O subagente responde quando terminar.", "The sub-agent answers when it ends.") } else { pick("Nada escrito ainda.", "Nothing written yet.") };
-                lines.push(none.to_owned());
-            }
-            let lh = 13.0 * z;
-            let file_row = if task.file.is_some() { 22.0 * z } else { 0.0 };
-            let boxed = Rect::from_min_size(Pos2::new(panel.left() + 10.0 * z, y - 2.0 * z), Vec2::new(panel.width() - 20.0 * z, lines.len() as f32 * lh + 12.0 * z + file_row));
-            ui.painter().rect_filled(boxed, 6.0 * z, t.fg.gamma_multiply(0.05));
-            for (i, line) in lines.iter().enumerate() {
-                draw::text(ui, boxed.left() + 6.0 * z, boxed.top() + 6.0 * z + i as f32 * lh, lh, line, mono(10.0 * z), t.fg_muted, Align2::LEFT_TOP, Some(boxed.width() - 12.0 * z));
-            }
-            if let Some(f) = &task.file {
-                let button = Rect::from_min_size(Pos2::new(boxed.left() + 6.0 * z, boxed.bottom() - file_row), Vec2::new(boxed.width() - 12.0 * z, 18.0 * z));
-                let b = ui.interact(button, Id::NULL.with(("ork-tasks-file", terminal, &task.id)), Sense::click()).on_hover_text(f.as_str());
-                draw::text(ui, button.left(), button.top() + 2.0 * z, 14.0 * z, pick("Abrir arquivo de saída", "Open the output file"), sans(10.5 * z, 500.0), if b.hovered() { t.fg } else { t.accent }, Align2::LEFT_TOP, None);
-                if b.clicked() {
-                    let _ = crate::desktop_host::open_as_person(f);
-                }
-            }
-            if on {
-                ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
-            }
-            y = boxed.bottom() + 8.0 * z;
+    }
+    // Own (owner request 2026-12-02, BUGS #485): the task pressed shows what it wrote over the terminal itself (its
+    // screen's place, under the card's header), as much as fits; a press anywhere but its file's button closes it.
+    if let Some(task) = opened.as_deref().and_then(|o| list.iter().find(|t| t.id == o)) {
+        let on = running(task, now);
+        let sheet = Rect::from_min_max(Pos2::new(r.left(), r.top() + 28.0 * z), Pos2::new(r.right(), r.bottom() - 16.25 * z));
+        ui.painter().rect_filled(sheet, 0.0, t.terminal_paper);
+        let (glyph, kind) = match task.kind { "agent" => ("bot", sub), "shell" => ("square-terminal", shell), _ => ("eye", monitor) };
+        crate::ui::glyph(app, ui, glyph, Pos2::new(sheet.left() + 12.0 * z, sheet.top() + 11.0 * z), 13.0 * z, t.accent);
+        draw::text(ui, sheet.left() + 32.0 * z, sheet.top() + 9.0 * z, 16.0 * z, &format!("{kind} · {}", task.title), sans(12.0 * z, 600.0), t.fg, Align2::LEFT_TOP, Some(sheet.width() - 44.0 * z));
+        ui.painter().hline(sheet.x_range().shrink(10.0 * z), sheet.top() + 34.0 * z, Stroke::new(z, t.border));
+        let lh = 15.0 * z;
+        let file_row = if task.file.is_some() { 26.0 * z } else { 0.0 };
+        let room = ((sheet.height() - 46.0 * z - file_row) / lh).max(1.0) as usize;
+        let text = match &task.file { Some(f) => tail(f), None => task.output.clone() };
+        let mut lines = last_lines(&text, room);
+        if lines.is_empty() {
+            let none = if task.kind == "agent" { pick("O subagente responde quando terminar.", "The sub-agent answers when it ends.") } else { pick("Nada escrito ainda.", "Nothing written yet.") };
+            lines.push(none.to_owned());
         }
+        for (i, line) in lines.iter().enumerate() {
+            draw::text(ui, sheet.left() + 12.0 * z, sheet.top() + 42.0 * z + i as f32 * lh, lh, line, mono(12.0 * z), t.fg, Align2::LEFT_TOP, Some(sheet.width() - 24.0 * z));
+        }
+        let mut on_file = false;
+        if let Some(f) = &task.file {
+            let button = Rect::from_min_size(Pos2::new(sheet.left() + 12.0 * z, sheet.bottom() - 22.0 * z), Vec2::new(sheet.width() - 24.0 * z, 18.0 * z));
+            let b = ui.interact(button, Id::NULL.with(("ork-tasks-file", terminal, &task.id)), Sense::click()).on_hover_text(f.as_str());
+            on_file = b.hovered();
+            draw::text(ui, button.left(), button.top() + 2.0 * z, 14.0 * z, pick("Abrir arquivo de saída", "Open the output file"), sans(10.5 * z, 500.0), if b.hovered() { t.fg } else { t.accent }, Align2::LEFT_TOP, None);
+            if b.clicked() {
+                let _ = crate::desktop_host::open_as_person(f);
+            }
+        }
+        ui.interact(sheet, Id::NULL.with(("ork-tasks-sheet", terminal)), Sense::click());
+        if on {
+            ui.ctx().request_repaint_after(std::time::Duration::from_secs(1));
+        }
+        let pressed = ui.input(|i| i.pointer.primary_pressed().then(|| i.pointer.interact_pos()).flatten());
+        if pressed.is_some_and(|p| !on_file && !panel.contains(p)) {
+            opened = None;
+        }
+        DRAWN.lock().unwrap().push(sheet);
     }
     ui.data_mut(|d| d.insert_temp(opened_id, opened));
     if close.clicked() {

@@ -24,6 +24,7 @@ outside a bullet list, or an extension bullet without its id.
 
 ### New
 
+- A shell, sub-agent or monitor pressed in the tasks tab shows what it wrote in the terminal's own place, as much as fits; a click anywhere closes it.
 - A new portal starts with the user agent and the login sharing of the last portal you made.
 - A click on a group's name opens its colours above it; one click paints the group.
 - In the chat view, Claude Code's questions asked several at once show as dots that fill as each one is answered; a dot or the arrows beside them go to that question.
