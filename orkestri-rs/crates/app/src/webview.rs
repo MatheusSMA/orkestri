@@ -206,6 +206,50 @@ fn own_window(uri: &str, sized: bool) -> bool {
     sized && (web(uri) || uri == "about:blank")
 }
 
+/// Own (owner report 2026-12-02, BUGS #473): the window of its own a popup opens in comes up in front. The browser
+/// process makes it, not the one the person works in, so Windows left it behind Orkestri (or minimized with it):
+/// "continue with Google" seemed to open nothing. The first new captioned window of browser `pid` in the next 5 s is
+/// made Orkestri's own (always above it, minimized with it, like a dialog), restored and brought to the front.
+fn bring_up(pid: u32) {
+    use windows_sys::Win32::Foundation::{HWND, LPARAM};
+    use windows_sys::Win32::UI::WindowsAndMessaging as wm;
+    fn shown(pid: u32) -> Vec<isize> {
+        unsafe extern "system" fn each(h: HWND, all: LPARAM) -> i32 {
+            let all = unsafe { &mut *(all as *mut (u32, Vec<isize>)) };
+            let mut owner = 0u32;
+            unsafe { wm::GetWindowThreadProcessId(h, &mut owner) };
+            let style = unsafe { wm::GetWindowLongW(h, wm::GWL_STYLE) } as u32;
+            if owner == all.0 && unsafe { wm::IsWindowVisible(h) } != 0 && style & wm::WS_CAPTION == wm::WS_CAPTION {
+                all.1.push(h as isize);
+            }
+            1
+        }
+        let mut all = (pid, Vec::new());
+        unsafe { wm::EnumWindows(Some(each), &mut all as *mut _ as LPARAM) };
+        all.1
+    }
+    unsafe { wm::AllowSetForegroundWindow(pid) };
+    let before = shown(pid);
+    std::thread::spawn(move || {
+        for _ in 0..50 {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            if let Some(h) = shown(pid).into_iter().find(|h| !before.contains(h)) {
+                let h = h as HWND;
+                let app = crate::bridge::WINDOW.load(std::sync::atomic::Ordering::Relaxed);
+                unsafe {
+                    if app != 0 {
+                        wm::SetWindowLongPtrW(h, wm::GWLP_HWNDPARENT, app);
+                    }
+                    wm::ShowWindow(h, if wm::IsIconic(h) != 0 { wm::SW_RESTORE } else { wm::SW_SHOW });
+                    wm::SetWindowPos(h, wm::HWND_TOP, 0, 0, 0, 0, wm::SWP_NOMOVE | wm::SWP_NOSIZE);
+                    wm::SetForegroundWindow(h);
+                }
+                return;
+            }
+        }
+    });
+}
+
 /// The site of an address as the card names it: its scheme, host and port.
 fn origin(uri: &str) -> String {
     match uri.split_once("://") {
@@ -1864,6 +1908,11 @@ fn harden(webview: &ICoreWebView2, agent: Option<&str>, live: &Rc<RefCell<Live>>
                 let mut sized = windows::core::BOOL::default();
                 args.WindowFeatures()?.HasSize(&mut sized)?;
                 if own_window(&uri, sized.as_bool()) {
+                    if let Some(sender) = &sender {
+                        let mut pid = 0u32;
+                        sender.BrowserProcessId(&mut pid)?;
+                        bring_up(pid);
+                    }
                     return Ok(()); // not handled: WebView2 opens it in a window of its own, with its opener
                 }
                 args.SetHandled(true)?;

@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.129 (2026-12-02)
+
+### Fixes
+
+- A janela de login que um portal abre ("Continuar com o Google" e parecidas) agora aparece na frente do Orkestri, em vez de abrir escondida atrás dele.
+
 ## 0.1.128 (2026-12-01)
 
 ### Fixes

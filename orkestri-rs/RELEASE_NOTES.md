@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.129 (2026-12-02)
+
+### Fixes
+
+- A sign-in window a portal opens ("Continue with Google" and the like) now comes up in front of Orkestri instead of opening hidden behind it.
+
 ## 0.1.128 (2026-12-01)
 
 ### Fixes
