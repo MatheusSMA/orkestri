@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.135 (2026-12-02)
+
+### New
+
+- Kanban and checklist cards have a dynamic mode (the card grows and shrinks with its content) and a fixed one (the content scrolls), switched in their tool bar.
+
 ## 0.1.134 (2026-12-02)
 
 ### Fixes

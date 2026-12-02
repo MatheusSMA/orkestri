@@ -62,6 +62,34 @@ fn patch(app: &mut App, workspace: &str, node: &Value, fields: Value) {
     let _ = app.store.change("node.patch", workspace, vec![node["id"].clone(), json!({ "content": { "kind": kind, "patch": fields } })]);
 }
 
+/// Own (owner request 2026-12-02, BUGS #492): a kanban or checklist is dynamic (`grow`: the card takes the height its
+/// content needs) or fixed (its content scrolls); a kanban is dynamic unless set, a checklist fixed.
+fn grows(card: &Card) -> bool {
+    let kind = card.node["content"]["kind"].as_str().unwrap_or_default();
+    card.node["content"][kind]["grow"].as_bool().unwrap_or(kind == "tasks")
+}
+
+/// The card's frame as stored, `{ x, y, width, height }` or `[[x, y], [width, height]]`.
+fn frame(card: &Card) -> (f64, f64, f64, f64) {
+    let (f, n) = (&card.node["frame"], |v: &Value| v.as_f64().unwrap_or(0.0));
+    if f.is_array() { (n(&f[0][0]), n(&f[0][1]), n(&f[1][0]), n(&f[1][1])) } else { (n(&f["x"]), n(&f["y"]), n(&f["width"]), n(&f["height"])) }
+}
+
+/// Whether the card is drawn at its frame (the canvas), not in the simple view or focus, whose rect is not its frame.
+fn on_canvas(card: &Card) -> bool {
+    (card.rect.height() - frame(card).3 as f32 * card.zoom).abs() < 1.0
+}
+
+/// A dynamic card's height changed by `extra` screen px (what its content lacks, or has over when negative), on the
+/// canvas only.
+fn fit(app: &mut App, card: &Card, extra: f32, z: f32) {
+    let (x, y, width, height) = frame(card);
+    let want = (height + (extra / z) as f64).max(120.0).ceil();
+    if on_canvas(card) && (want - height).abs() >= 1.0 {
+        let _ = app.store.change("node.setFrame", card.workspace_id, vec![card.node["id"].clone(), json!({ "x": x, "y": y, "width": width, "height": want })]);
+    }
+}
+
 pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     let (t, z, r) = (app.theme, card.zoom, card.rect);
     let kind = card.node["content"]["kind"].as_str().unwrap_or_default();
@@ -310,6 +338,8 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
     let mut was: std::collections::HashMap<String, Glide> = ui.data(|d| d.get_temp(glide_id)).unwrap_or_default();
     let mut glides = std::collections::HashMap::new();
     let mut need = top;
+    // BUGS #492: fixed (or not on the canvas), each column's tasks scroll under its head, by the wheel over it.
+    let scrolls = !grows(card) || !on_canvas(card);
     for (i, column) in columns.clone().iter().enumerate() {
         let c = Rect::from_min_size(Pos2::new(body.left() + 16.0 * z + i as f32 * (width + gap), top), Vec2::new(width, body.bottom() - top - 12.0 * z));
         let over = dragging.is_some() && pointer.is_some_and(|p| c.contains(p));
@@ -357,7 +387,17 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
         let count = Rect::from_min_size(Pos2::new(c.right() - 40.0 * z, c.top() + 14.0 * z), Vec2::new(28.0 * z, 24.0 * z));
         draw::fill(ui, count, 8.0 * z, t.fg.gamma_multiply(0.08));
         ui.painter().text(count.center(), Align2::CENTER_CENTER, mine.len().to_string(), egui::FontId::monospace(11.0 * z), t.fg_muted);
-        let mut y = c.top() + 52.0 * z;
+        let lane = Rect::from_min_max(Pos2::new(c.left(), c.top() + 44.0 * z), c.max);
+        let scroll_id = Id::NULL.with(("tasks-scroll", &node, &cid));
+        let mut offset = if scrolls { ui.data(|d| d.get_temp::<f32>(scroll_id)).unwrap_or(0.0) } else { 0.0 };
+        if scrolls && pointer.is_some_and(|p| lane.contains(p)) {
+            offset -= ui.input(|i| i.smooth_scroll_delta.y);
+        }
+        let first = c.top() + 52.0 * z;
+        let mut y = first - offset;
+        let mut lane_ui = ui.new_child(egui::UiBuilder::new().max_rect(lane));
+        lane_ui.set_clip_rect(if scrolls { lane.intersect(ui.clip_rect()) } else { ui.clip_rect() });
+        let ui = &mut lane_ui;
         if mine.is_empty() {
             let empty = Rect::from_min_size(Pos2::new(c.left() + 14.0 * z, y), Vec2::new(c.width() - 28.0 * z, 96.0 * z));
             ui.painter().extend(egui::Shape::dashed_line(&[empty.left_top(), empty.right_top(), empty.right_bottom(), empty.left_bottom(), empty.left_top()], Stroke::new(z, t.border), 3.0 * z, 3.0 * z));
@@ -418,6 +458,18 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
                 }
             }
         }
+        if scrolls {
+            // Kept within what the tasks take, a thin bar at the right while some are out of sight.
+            let (content, room) = (y + offset - first, lane.bottom() - 8.0 * z - first);
+            let most = (content - room).max(0.0);
+            let offset = offset.clamp(0.0, most);
+            ui.data_mut(|d| d.insert_temp(scroll_id, offset));
+            if most > 0.0 {
+                let h = (lane.height() * room / content).max(24.0 * z);
+                let thumb = Rect::from_min_size(Pos2::new(c.right() - 6.0 * z, lane.top() + (lane.height() - h) * offset / most), Vec2::new(3.0 * z, h));
+                draw::fill(ui, thumb, 2.0 * z, t.fg.gamma_multiply(0.25));
+            }
+        }
         if over && ui.input(|i| i.pointer.any_released()) {
             dropped = dragging.clone().map(|d| (d, id.clone()));
         }
@@ -438,13 +490,9 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
     }
     ui.data_mut(|d| d.insert_temp(glide_id, glides));
     // Own (owner report 2026-12-02, BUGS #476): the card grows with its tasks, so the columns' background stays under
-    // them (on the canvas only: in the simple view or focus the card's rect is not its frame).
-    // A frame is { x, y, width, height } or, as stored, [[x, y], [width, height]].
-    let (f, n) = (&card.node["frame"], |v: &Value| v.as_f64().unwrap_or(0.0));
-    let (x, y, width, height) = if f.is_array() { (n(&f[0][0]), n(&f[0][1]), n(&f[1][0]), n(&f[1][1])) } else { (n(&f["x"]), n(&f["y"]), n(&f["width"]), n(&f["height"])) };
-    let short = need + 12.0 * z - (body.bottom() - 12.0 * z);
-    if short > 0.5 * z && (card.rect.height() - height as f32 * z).abs() < 1.0 {
-        let _ = app.store.change("node.setFrame", card.workspace_id, vec![json!(node), json!({ "x": x, "y": y, "width": width, "height": (height + (short / z) as f64).ceil() })]);
+    // them; BUGS #492: in the dynamic mode only (the default), and it shrinks too.
+    if !scrolls {
+        fit(app, card, need + 24.0 * z - body.bottom(), z);
     }
     if ui.input(|i| i.pointer.any_released()) {
         ui.data_mut(|d| { d.remove::<String>(drag); d.remove::<Vec2>(drag.with("grab")); });
@@ -542,7 +590,7 @@ fn checklist(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: 
     let mut unpinned: Option<(String, usize)> = None;
     let mut child = ui.new_child(egui::UiBuilder::new().max_rect(list));
     child.set_clip_rect(list.intersect(ui.clip_rect()));
-    egui::ScrollArea::vertical().id_salt(("check-list", &node)).auto_shrink([false, false]).show(&mut child, |ui| {
+    let scrolled = egui::ScrollArea::vertical().id_salt(("check-list", &node)).auto_shrink([false, false]).show(&mut child, |ui| {
         ui.spacing_mut().item_spacing = Vec2::ZERO;
         let width = list.width() - 6.0 * z;
         for item in items.iter_mut() {
@@ -647,6 +695,9 @@ fn checklist(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: 
             }
         }
     });
+    if grows(card) {
+        fit(app, card, scrolled.content_size.y - scrolled.inner_rect.height(), z);
+    }
     if stop_editing {
         ui.data_mut(|d| d.remove::<String>(editing_id));
     }
@@ -1708,7 +1759,8 @@ pub fn toolbar(app: &mut App, ui: &mut Ui, card: &Card, slot: &mut super::Toolba
     // Own (BUGS #281): the calendar's text size in its bar too.
     let calendar = (card.node["content"]["kind"] == "calendar").then(|| card.node["content"]["calendar"]["fontSize"].as_i64().unwrap_or(11));
     let mut change = None;
-    tools::pill(app, ui, slot, |app, ui, bar: &mut Bar| tools_of(app, ui, &node, &links, connecting, styled.then_some(&f), calendar, &mut change, bar));
+    let grow = matches!(card.node["content"]["kind"].as_str(), Some("tasks" | "checklist")).then(|| grows(card));
+    tools::pill(app, ui, slot, |app, ui, bar: &mut Bar| tools_of(app, ui, &node, &links, connecting, styled.then_some(&f), calendar, grow, &mut change, bar));
 
     slot.links = links;
     // Own (owner request 2026-11-25, BUGS #246, #270): the checklist's text size and colour are in its bar itself.
@@ -1717,9 +1769,19 @@ pub fn toolbar(app: &mut App, ui: &mut Ui, card: &Card, slot: &mut super::Toolba
     }
 }
 
-fn tools_of(app: &mut App, ui: &mut Ui, node: &str, links: &[Link], connecting: bool, styled: Option<&Value>, calendar: Option<i64>, change: &mut Option<Value>, bar: &mut Bar) -> Option<Ask> {
+#[allow(clippy::too_many_arguments)]
+fn tools_of(app: &mut App, ui: &mut Ui, node: &str, links: &[Link], connecting: bool, styled: Option<&Value>, calendar: Option<i64>, grow: Option<bool>, change: &mut Option<Value>, bar: &mut Bar) -> Option<Ask> {
     let mut ask = bar.link_tools(app, ui, node, links, connecting);
     bar.separator(app, ui);
+    // Own (owner request 2026-12-02, BUGS #492): dynamic (grows with what it holds) or fixed (scrolls).
+    if let Some(on) = grow {
+        let label = if on { pick(app, "Dinâmico: cresce com o conteúdo (clique para fixar o tamanho e rolar)", "Dynamic: grows with its content (click to fix the size and scroll)") }
+            else { pick(app, "Fixo: o conteúdo rola (clique para crescer com ele)", "Fixed: the content scrolls (click to grow with it)") };
+        if bar.tool(app, ui, "chevrons-up-down", label, on, false).is_some_and(|r| r.clicked()) {
+            *change = Some(json!({ "grow": !on }));
+        }
+        bar.separator(app, ui);
+    }
     if let Some(size) = calendar {
         let limits = crate::cards::number_drag::Limits { step: 1, min: 9, max: 24 };
         if let Some(size) = bar.size(app, ui, Id::NULL.with(("calendar-size", node)), size, limits) {
