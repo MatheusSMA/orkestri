@@ -66,8 +66,11 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     }
     draw::text(ui, f.left + chevron + 6.0 + space, top, 16.25, &label, font, th.fg_muted, Align2::LEFT_TOP, None);
     if thanks {
-        let top = f.item(16.25);
-        draw::text(ui, f.left, top, 16.25, a("thanksBody"), sans(13.0, 400.0), th.fg, Align2::LEFT_TOP, None);
+        // Own (owner request 2026-12-02): the people first, a line each part.
+        for line in a("thanksBody").lines() {
+            let top = f.item(16.25);
+            draw::text(ui, f.left, top, 16.25, line, sans(13.0, 400.0), th.fg, Align2::LEFT_TOP, None);
+        }
     }
     f.end();
     section(app, ui, f, Some(a("welcome")));

@@ -8,6 +8,10 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.129 (2026-12-02)
 
+### New
+
+- Configurações › Sobre › Agradecimentos agora agradece a Humphry Torres, Daniel Fernandes e Marcos Gabriel.
+
 ### Fixes
 
 - A janela de login que um portal abre ("Continuar com o Google" e parecidas) agora aparece na frente do Orkestri, em vez de abrir escondida atrás dele.

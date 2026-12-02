@@ -22,6 +22,10 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.129 (2026-12-02)
 
+### New
+
+- Settings › About › Acknowledgements now thanks Humphry Torres, Daniel Fernandes and Marcos Gabriel.
+
 ### Fixes
 
 - A sign-in window a portal opens ("Continue with Google" and the like) now comes up in front of Orkestri instead of opening hidden behind it.
