@@ -10,6 +10,9 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### Fixes
 
+- No celular, a conversa não fica mais parada no que mostrava antes de o PC reiniciar.
+- O celular lista os subagentes e shells em segundo plano do agente embaixo da conversa; toque em um para ver as últimas linhas.
+- Importar e Abrir nos apps Craft (FigCraft e os outros) abrem nas suas pastas em vez de dar erro.
 - No celular, a mensagem que você manda fica na conversa até o terminal mostrar, mesmo com o agente ainda ocupado.
 
 ## 0.1.132 (2026-12-02)

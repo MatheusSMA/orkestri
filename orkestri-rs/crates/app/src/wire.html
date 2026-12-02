@@ -657,7 +657,10 @@ function keyed(box, items, key, html, fresh) {
 }
 
 async function api(path, body) {
-  const r = await fetch(path, body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  // Own (owner report 2026-12-02, BUGS #488): a request left hanging (the PC restarted under it) never ended, and its
+  // poll (`once`) never ran again: the conversation stayed as it was. The PC answers within 10 s, so 20 s is given up.
+  const r = await fetch(path, Object.assign(body === undefined ? { cache: "no-store" } : { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) },
+    window.AbortSignal && AbortSignal.timeout ? { signal: AbortSignal.timeout(20000) } : {}));
   if (r.status === 401) { toPair(); throw new Error("code"); }
   if (r.status === 409) { toPair(); $("#pairErr").textContent = FULL; throw new Error("code"); }
   if (!r.ok) throw new Error(await r.text());
@@ -895,6 +898,8 @@ function renderChat() {
   const answered = S.answered[id];
   if (s.menu) items.push({ k: "ask", key: "ask:" + s.menu.question.join("|") + s.menu.choices.map((c) => c.label).join("|"), menu: s.menu });
   else if (answered && Date.now() - answered.at < 30000) items.push({ k: "answer", key: "answer:" + answered.at, text: "Você respondeu: " + answered.label });
+  // Own (owner request 2026-12-02, BUGS #489): its sub-agents and background shells, each opened to its last lines.
+  for (const tk of s.tasks || []) items.push({ k: "task", key: "task:" + tk.id + (tk.running ? ":on" : ":off"), task: tk });
   if (s.working && !s.menu) items.push({ k: "working", key: "working", text: list.length && list[list.length - 1].k === "me" ? "pensando" : `${t ? t.name : "O agente"} está trabalhando` });
   const first = !$("#msgs").children.length;
   keyed($("#msgs"), items, (m) => m.key, (m) => {
@@ -914,6 +919,11 @@ function renderChat() {
       const q = m.menu.question.filter((l) => l.trim()), title = q.length ? q[q.length - 1] : "Escolha uma opção", code = q.slice(-5, -1).join("\n");
       return `<div class="ask"><span class="k">Pergunta</span><span class="q">${esc(title)}</span>${code ? `<code class="mono">${esc(code)}</code>` : ""}` +
         m.menu.choices.map((c, i) => `<button class="choice ${i === m.menu.at ? "on" : ""} ${S.typing && S.typing.term === S.term && S.typing.pick === i ? "on" : ""}" data-act="${WORDS.test(c.label) ? "chooseWords" : "choose"}" data-pick="${i}"><b>${i + 1}.</b><span>${esc(c.label)}${c.detail ? `<small>${esc(c.detail)}</small>` : ""}</span></button>`).join("") + `</div>`;
+    }
+    if (m.k === "task") {
+      const tk = m.task, color = tk.running ? "#f0b44c" : "#4fd08a", open = openedTools.has(m.key) && tk.lines.length;
+      const kind = tk.kind === "agent" ? "Subagente" : tk.kind === "monitor" ? "Monitor" : "Shell";
+      return `<button class="tool mono ${open ? "open" : ""}" data-act="tool" data-key="${esc(m.key)}"><span class="r">${ICON.chev(color)}<span class="t">${esc(kind)} · ${esc(tk.title)}</span><span style="color:${color}">${tk.running ? esc(tk.elapsed || "rodando") : "ok"}</span></span>${open ? `<pre>${esc(tk.lines.join("\n"))}</pre>` : ""}</button>`;
     }
     if (m.k === "answer") return `<div class="answered">${ICON.check("#4fd08a")}${esc(m.text)}</div>`;
     return `<div class="working"><i></i><i></i><i></i><span>${esc(m.text)}</span></div>`;

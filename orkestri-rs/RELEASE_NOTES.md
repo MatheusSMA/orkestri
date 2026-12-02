@@ -24,6 +24,9 @@ outside a bullet list, or an extension bullet without its id.
 
 ### Fixes
 
+- On the phone, the conversation no longer freezes on what it showed before the PC restarted.
+- The phone lists an agent's sub-agents and background shells under the conversation; tap one to see its last lines.
+- Import and Open in the Craft apps (FigCraft and the others) open on your own folders instead of failing.
 - On the phone, a message you send stays in the conversation until the terminal shows it, even while the agent is still busy.
 
 ## 0.1.132 (2026-12-02)

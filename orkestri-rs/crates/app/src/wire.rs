@@ -472,7 +472,8 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             // Own (BUGS #330): the question it waits on, as buttons.
             let menu = menu_of(app, &id).map(|m| json!({ "question": m.question, "at": m.at,
                 "choices": m.choices.iter().map(|c| json!({ "label": c.0, "detail": c.1 })).collect::<Vec<_>>() }));
-            ok(json!({ "lines": lines[start..], "working": working, "menu": menu }))
+            // Own (BUGS #489): its sub-agents and background shells, as the desktop's tasks tab lists them.
+            ok(json!({ "lines": lines[start..], "working": working, "menu": menu, "tasks": crate::tasks::for_phone(&id) }))
         }
         "/api/choose" => {
             let (id, pick) = (job.body["id"].as_str().unwrap_or_default(), job.body["pick"].as_u64().unwrap_or(u64::MAX) as usize);

@@ -148,6 +148,20 @@ fn running(t: &Task, now: i64) -> bool {
     t.ended.is_none() && (t.at == 0 || now - t.at < STALE_MS)
 }
 
+/// Own (owner request 2026-12-02, BUGS #489): terminal `terminal`'s tasks as the phone lists them under its
+/// conversation: what runs first, newest on top, each with its last 40 lines.
+pub fn for_phone(terminal: &str) -> serde_json::Value {
+    let list = TASKS.lock().unwrap().as_ref().and_then(|a| a.get(terminal).cloned()).unwrap_or_default();
+    let now = now_ms();
+    let mut shown: Vec<&Task> = list.iter().rev().filter(|t| running(t, now)).collect();
+    shown.extend(list.iter().rev().filter(|t| !running(t, now)).take(5));
+    serde_json::Value::Array(shown.into_iter().map(|t| {
+        let text = match &t.file { Some(f) => tail(f), None => t.output.clone() };
+        serde_json::json!({ "id": t.id, "kind": t.kind, "title": t.title, "running": running(t, now), "ended": t.ended,
+            "elapsed": if t.at > 0 { elapsed(now - t.at) } else { String::new() }, "lines": last_lines(&text, 40) })
+    }).collect())
+}
+
 /// The rects drawn last frame, taken.
 pub fn drawn() -> Vec<Rect> {
     std::mem::take(&mut *DRAWN.lock().unwrap())
