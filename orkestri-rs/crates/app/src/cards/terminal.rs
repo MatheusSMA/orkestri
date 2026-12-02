@@ -1310,21 +1310,76 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
 fn question(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, id: &str, menu: &terminal_view::Menu, paint: bool) -> f32 {
     let t = app.theme;
     let w = rect.width() / z - 8.0 - 24.0;
-    let text = menu.question.join("\n");
+    // Own (owner request 2026-12-02, BUGS #480): Claude Code's row of questions ("← ☐ Um  ☐ Dois  ✓ Submit →") drawn as
+    // dots, filled once answered; a dot pressed, or an arrow, goes to that question (the left and right keys).
+    let tab_line = menu.question.iter().position(|l| question_tabs(l).is_some());
+    let tabs = tab_line.and_then(|i| question_tabs(&menu.question[i])).unwrap_or_default();
+    let lines: Vec<&str> = menu.question.iter().enumerate().filter(|(i, _)| Some(*i) != tab_line).map(|(_, l)| l.as_str()).collect();
+    let first = lines.iter().map(|l| l.trim()).find(|l| !l.is_empty()).unwrap_or_default();
+    let current = tabs.iter().position(|(name, _)| !name.is_empty() && first.starts_with(name.as_str())).unwrap_or(tabs.len().saturating_sub(1));
+    let dots = if tabs.is_empty() { 0.0 } else { 28.0 };
+    let text = lines.join("\n").trim_matches('\n').to_owned();
     let lh = 16.0;
     let galley = (!text.is_empty()).then(|| wrapped(ui, &text, sans(12.0 * z, 400.0), t.fg, lh * z, (w - 24.0) * z));
     let rows = galley.as_ref().map_or(0, |g| g.rows.len().min(12)) as f32;
     let button = |c: &(String, String)| if c.1.is_empty() { 30.0 } else { 44.0 };
-    let h = 12.0 + rows * lh + if rows > 0.0 { 8.0 } else { 0.0 } + menu.choices.iter().map(|c| button(c) + 6.0).sum::<f32>() + 6.0;
+    // Own (owner report 2026-12-02, BUGS #481): a choice that takes words ("Type something.") opens a field under it;
+    // Enter sends the words with that choice (pressed alone, it left Claude Code waiting on words the chat never asked).
+    let typing_id = Id::NULL.with(("chat-typing", id));
+    let typing: Option<usize> = ui.data(|d| d.get_temp(typing_id)).filter(|i| *i < menu.choices.len());
+    let field = if typing.is_some() { 36.0 } else { 0.0 };
+    let h = field + 12.0 + dots + rows * lh + if rows > 0.0 { 8.0 } else { 0.0 } + menu.choices.iter().map(|c| button(c) + 6.0).sum::<f32>() + 6.0;
     if !paint {
         return h + 10.0;
     }
     let panel = Rect::from_min_size(Pos2::new(rect.left() + 12.0 * z, rect.bottom() - (h + 10.0) * z), Vec2::new(w, h) * z);
     draw::rounded(ui, panel, 12.0 * z, t.bg, Stroke::new(z, t.accent));
     let mut y = panel.top() + 12.0 * z;
+    if !tabs.is_empty() {
+        let mid = y + 10.0 * z;
+        let mut x = panel.left() + 12.0 * z;
+        let mut goto = None;
+        let arrow = |ui: &mut egui::Ui, glyphs: &mut crate::glyph::Glyphs, x: f32, glyph: &str, salt: &str| {
+            let r = Rect::from_center_size(Pos2::new(x + 10.0 * z, mid), Vec2::splat(20.0 * z));
+            let hit = ui.interact(r, Id::NULL.with(("chat-tab-arrow", id, salt)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if hit.hovered() { draw::fill(ui, r, 6.0 * z, t.bg_hover); }
+            paint_glyph(glyphs, ui, glyph, r.center() - Vec2::splat(6.5 * z), 13.0 * z, 2.0, t.fg_muted);
+            hit.clicked()
+        };
+        if arrow(ui, &mut app.glyphs, x, "chevron-left", "l") && current > 0 { goto = Some(current - 1); }
+        x += 26.0 * z;
+        for (i, (name, answered)) in tabs.iter().enumerate() {
+            let c = Pos2::new(x + 8.0 * z, mid);
+            let r = Rect::from_center_size(c, Vec2::splat(16.0 * z));
+            let submit = i + 1 == tabs.len() && name.is_empty();
+            let tip = if submit { if app.texts.english { "Submit" } else { "Enviar" } } else { name.as_str() };
+            let hit = ui.interact(r, Id::NULL.with(("chat-tab", id, i)), Sense::click()).on_hover_text(tip).on_hover_cursor(egui::CursorIcon::PointingHand);
+            if i == current { ui.painter().circle_stroke(c, 7.5 * z, Stroke::new(1.5 * z, t.accent)); }
+            if submit {
+                paint_glyph(&mut app.glyphs, ui, "check", c - Vec2::splat(5.5 * z), 11.0 * z, 2.0, if hit.hovered() { t.accent } else { t.fg_muted });
+            } else if *answered {
+                ui.painter().circle_filled(c, 4.5 * z, t.accent);
+            } else {
+                ui.painter().circle_stroke(c, 4.5 * z, Stroke::new(1.2 * z, if hit.hovered() { t.accent } else { t.fg_muted }));
+            }
+            if hit.clicked() { goto = Some(i); }
+            x += 20.0 * z;
+        }
+        if arrow(ui, &mut app.glyphs, x, "chevron-right", "r") && current + 1 < tabs.len() { goto = Some(current + 1); }
+        x += 28.0 * z;
+        if let Some(name) = tabs.get(current).map(|t| t.0.as_str()).filter(|n| !n.is_empty()) {
+            draw::text(ui, x, mid - 8.0 * z, 16.0 * z, name, sans(11.5 * z, 600.0), t.fg_muted, Align2::LEFT_TOP, Some(panel.right() - x - 12.0 * z));
+        }
+        if let (Some(to), Some(m)) = (goto.filter(|to| *to != current), &app.terminals.manager) {
+            let (m, id, key) = (m.clone(), id.to_owned(), if to > current { "\x1b[C" } else { "\x1b[D" });
+            let times = to.abs_diff(current);
+            std::thread::spawn(move || for _ in 0..times { let _ = m.write(&id, key); std::thread::sleep(std::time::Duration::from_millis(50)); });
+        }
+        y += dots * z;
+    }
     if let Some(galley) = galley {
         ui.scope(|ui| {
-            ui.set_clip_rect(Rect::from_min_size(panel.min, Vec2::new(panel.width(), (12.0 + rows * lh) * z)).intersect(ui.clip_rect()));
+            ui.set_clip_rect(Rect::from_min_max(panel.min, Pos2::new(panel.right(), y + rows * lh * z)).intersect(ui.clip_rect()));
             paint_wrapped(ui, galley, panel.left() + 12.0 * z, y, lh * z, 12.0 * z, false, t.fg);
         });
         y += (rows * lh + 8.0) * z;
@@ -1340,12 +1395,51 @@ fn question(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, id: &str, menu
         if !choice.1.is_empty() {
             draw::text(ui, b.left() + 28.0 * z, b.top() + 23.0 * z, 14.0 * z, &choice.1, sans(10.5 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some(b.width() - 38.0 * z));
         }
+        let words = choice.0.trim_end_matches('.').to_lowercase();
+        let takes_words = matches!(words.as_str(), "type something" | "digite algo" | "other" | "outro");
         if hit.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && let Some(m) = &manager {
-            terminal_view::choose(m, id, menu.at, i, None);
+            if takes_words {
+                ui.data_mut(|d| { d.insert_temp(typing_id, i); d.insert_temp(typing_id.with("focus"), true); });
+            } else {
+                terminal_view::choose(m, id, menu.at, i, None);
+            }
         }
         y += (button(choice) + 6.0) * z;
+        if typing == Some(i) {
+            let r = Rect::from_min_size(Pos2::new(panel.left() + 12.0 * z, y), Vec2::new(w - 24.0, 30.0) * z);
+            draw::rounded(ui, r, 8.0 * z, t.bg, Stroke::new(z, t.accent));
+            let fid = typing_id.with("field");
+            let mut text: String = ui.data(|d| d.get_temp(fid)).unwrap_or_default();
+            let edit = egui::TextEdit::singleline(&mut text).id(fid).frame(egui::Frame::NONE).margin(egui::Margin::ZERO)
+                .font(egui::FontId::new(12.0 * z, draw::sans(12.0, 400.0).family())).text_color(t.fg).hint_text(if app.texts.english { "Your answer, Enter to send" } else { "Sua resposta, Enter para enviar" });
+            let out = ui.put(r.shrink2(Vec2::new(10.0, 7.0) * z), edit);
+            if ui.data_mut(|d| d.remove_temp::<bool>(typing_id.with("focus"))).is_some() { out.request_focus(); }
+            let (enter, escape) = ui.input(|k| (k.key_pressed(egui::Key::Enter), k.key_pressed(egui::Key::Escape)));
+            if out.lost_focus() && enter && !text.trim().is_empty() && let Some(m) = &manager {
+                terminal_view::choose(m, id, menu.at, i, Some(std::mem::take(&mut text)));
+                ui.data_mut(|d| d.remove::<usize>(typing_id));
+            } else if escape {
+                ui.data_mut(|d| d.remove::<usize>(typing_id));
+            }
+            ui.data_mut(|d| d.insert_temp(fid, text));
+            y += 36.0 * z;
+        }
     }
     h + 10.0
+}
+
+/// Claude Code's row of questions, "← ☐ Um  ☒ Dois  ✓ Submit →": each question's name and whether it is answered; the
+/// last, Submit, with no name.
+fn question_tabs(line: &str) -> Option<Vec<(String, bool)>> {
+    let inner = line.trim().strip_prefix('←')?.strip_suffix('→')?;
+    let marks = ['☐', '□', '☒', '☑', '■', '✔', '✓'];
+    let mut tabs: Vec<(String, bool)> = vec![];
+    for c in inner.chars() {
+        if marks.contains(&c) { tabs.push((String::new(), !matches!(c, '☐' | '□'))); } else if let Some(t) = tabs.last_mut() { t.0.push(c); }
+    }
+    for t in &mut tabs { t.0 = t.0.trim().to_owned(); }
+    if let Some(last) = tabs.last_mut().filter(|t| matches!(t.0.as_str(), "Submit" | "Enviar")) { last.0.clear(); }
+    (tabs.len() > 1).then_some(tabs)
 }
 
 /// Own (BUGS #192): the composer's microphone and speaker. The first press of the microphone without the voice models
@@ -1986,6 +2080,13 @@ fn sends(i: &mut egui::InputState) -> bool {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn question_tabs_read_claude_codes_row() {
+        let tabs = super::question_tabs("  ← ☐ Sala secreta  ☒ Duplicado  ☐ Rigel  ✓ Submit →").unwrap();
+        assert_eq!(tabs, vec![("Sala secreta".into(), false), ("Duplicado".into(), true), ("Rigel".into(), false), (String::new(), true)]);
+        assert_eq!(super::question_tabs("← back"), None);
+    }
+
     use super::*;
 
     // Owner report 2026-11-24: the person's bubble in the main theme read pink on pink; its words are white on a deep

@@ -22,8 +22,13 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.131 (2026-12-02)
 
+### New
+
+- In the chat view, Claude Code's questions asked several at once show as dots that fill as each one is answered; a dot or the arrows beside them go to that question.
+
 ### Fixes
 
+- "Type something." in a question of the chat view opens a field for your answer, instead of freezing and losing the question.
 - The chat view of a terminal shows what you wrote in the terminal view before switching to it.
 - When the agent of a chat stops with an error or its terminal ends, the chat stops showing it as working and shows the last lines the agent left on its screen.
 - The task board grows with its tasks, so the columns' background stays under every card, and a task moved to another column glides there, tilting on the way, as on the site's video.
