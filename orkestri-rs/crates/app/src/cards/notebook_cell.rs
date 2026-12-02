@@ -166,7 +166,10 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         size = stepped(size, notches);
         set_font_size(app, size);
     }
-    let code_h = code_height(lines, size, body.height() / z) * z;
+    // Own (owner request 2026-12-02, BUGS #494): a dynamic cell shows all its code and all its outputs, the card taking
+    // the height they need; a fixed one gives its code up to 60 % and scrolls.
+    let grow = super::grows(card, false);
+    let code_h = code_height(lines, size, if grow { f32::INFINITY } else { body.height() / z }) * z;
     let code = Rect::from_min_size(body.min, Vec2::new(body.width(), code_h.min(body.height())));
     ui.painter().with_clip_rect(ui.clip_rect()).rect_filled(code, 0.0, t.bg_elevated);
     if focused && ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Enter)) {
@@ -196,6 +199,9 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     // The outputs, under a rule; what the kernel says when there is nothing else to show.
     let out = Rect::from_min_max(Pos2::new(r.left(), code.bottom()), r.max);
     if out.height() < 2.0 * z {
+        if grow {
+            super::fit(app, card, code_h + 40.0 * z - body.height());
+        }
         return add_button(app, ui, card, &id);
     }
     ui.painter().with_clip_rect(ui.clip_rect()).hline(out.x_range(), out.top(), egui::Stroke::new(z, t.border));
@@ -216,7 +222,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     child.style_mut().spacing.item_spacing = Vec2::new(0.0, (4.0 * z).round());
     child.style_mut().spacing.scroll.floating = true;
     let width = (inner.width() - 2.0 * PAD * z).max(10.0);
-    egui::ScrollArea::vertical().id_salt(("cell-out-scroll", id.as_str())).auto_shrink([false, false]).stick_to_bottom(true).show(&mut child, |ui| {
+    let scrolled = egui::ScrollArea::vertical().id_salt(("cell-out-scroll", id.as_str())).auto_shrink([false, false]).stick_to_bottom(true).show(&mut child, |ui| {
         ui.add_space((PAD * z - 4.0 * z).round());
         let block = |ui: &mut Ui, text: &str, ink: Color32, paper: Option<Color32>| {
             let mut job = LayoutJob::simple(cells::clip(text, SHOWN), egui::FontId::monospace(size * z), ink, width);
@@ -247,6 +253,9 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         }
         ui.add_space((PAD * z).round());
     });
+    if grow {
+        super::fit(app, card, code_h - code.height() + scrolled.content_size.y - scrolled.inner_rect.height());
+    }
     add_button(app, ui, card, &id);
 }
 
@@ -394,6 +403,12 @@ fn tools_of(app: &mut App, ui: &mut Ui, card: &Card, links: &[Link], connecting:
     let limits = crate::cards::number_drag::Limits { step: 1, min: 8, max: 32 };
     if let Some(v) = bar.size(app, ui, Id::NULL.with("notebook-size"), size.round() as i64, limits) {
         set_font_size(app, v as f32);
+    }
+    bar.separator(app, ui);
+    // Own (owner request 2026-12-02, BUGS #494): dynamic (grows with its code and outputs) or fixed (scrolls).
+    let on = super::grows(card, false);
+    if bar.grow(app, ui, on) {
+        super::set_grows(app, card.workspace_id, card.node, !on);
     }
     bar.separator(app, ui);
     if clicked(bar.tool(app, ui, "file-output", x.get("notebook.export"), false, false)) {

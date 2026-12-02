@@ -22,6 +22,10 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.136 (2026-12-02)
 
+### New
+
+- Notes and notebook cells have the dynamic mode too: the card grows with the text, the code and the outputs.
+
 ### Fixes
 
 - A terminal's tasks tab lists the sub-agents Claude Code runs in the background, and those of an agent started by hand in a plain terminal.

@@ -140,6 +140,10 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     ui.painter().add(egui::Shape::convex_polygon(vec![corner - Vec2::new(12.0 * at.z, 0.0), corner, corner + Vec2::new(0.0, 12.0 * at.z)], fold, egui::Stroke::NONE));
     let body_rect = Rect::from_min_max(at.p(0.0, HEADER), card.rect.max);
     body(app, ui, card.workspace_id, card.node, body_rect, card.zoom);
+    // Own (owner request 2026-12-02, BUGS #494): a dynamic note takes the height its text needs.
+    if super::grows(card, false) && let Some(over) = app.editors.open.get(&node).filter(|e| e.loaded).map(|e| e.over) {
+        super::fit(app, card, over);
+    }
     take_files(app, ui, &node);
 }
 
@@ -539,6 +543,12 @@ pub fn toolbar_of(app: &mut App, ui: &mut Ui, workspace: &str, node: &Value, lin
     }
     bar.separator(app, ui);
     let mut ask = bar.link_tools(app, ui, &node_id, links, connecting);
+    bar.separator(app, ui);
+    // Own (owner request 2026-12-02, BUGS #494): dynamic (grows with its text) or fixed (scrolls).
+    let on = note["grow"].as_bool().unwrap_or(false);
+    if bar.grow(app, ui, on) {
+        super::set_grows(app, workspace, node, !on);
+    }
     bar.separator(app, ui);
     if bar.trash(app, ui, pick(app, "Excluir nota", "Delete note")).is_some_and(|r| r.clicked()) {
         ask = Some(Ask::Delete);

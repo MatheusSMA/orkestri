@@ -34,6 +34,8 @@ pub struct Editor {
     pub closing: Option<(String, String)>,
     /// Painted this frame: an editor not painted is a closed card.
     seen: bool,
+    /// Own (BUGS #494): how much taller (screen px) its text is than the field it was last shown in (negative: shorter).
+    pub over: f32,
     /// The selection a tool left (chars): `show` gives the keyboard back to the text with it.
     caret: Option<Range<usize>>,
     /// The selection (chars) the field had the last time it held the keyboard: what a tool works on.
@@ -671,6 +673,7 @@ pub fn show(app: &mut App, ui: &mut Ui, key: &str, rect: Rect, zoom: f32, look: 
             .lock_focus(true)
             .layouter(&mut layouter);
         let out = edit.show(ui);
+        editor.over = out.galley.size().y + 2.0 * pad - rect.height();
         if ui.memory(|m| m.has_focus(id))
             && let Some(r) = out.cursor_range
         {

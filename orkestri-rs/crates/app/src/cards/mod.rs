@@ -55,6 +55,40 @@ pub struct Card<'a> {
 pub fn shows_x(app: &App) -> bool {
     app.store.state.preferences["cardCloseButtons"] != "trash"
 }
+/// Own (owner request 2026-12-02, BUGS #492, #494): a card that is dynamic (`grow`: it takes the height its content
+/// needs) or fixed (its content scrolls), `default` unless set.
+pub fn grows(card: &Card, default: bool) -> bool {
+    let kind = card.node["content"]["kind"].as_str().unwrap_or_default();
+    card.node["content"][kind]["grow"].as_bool().unwrap_or(default)
+}
+
+/// Its mode set (the tool bar's `Bar::grow`).
+pub fn set_grows(app: &mut App, workspace: &str, node: &Value, on: bool) {
+    let kind = node["content"]["kind"].as_str().unwrap_or_default();
+    let _ = app.store.change("node.patch", workspace, vec![node["id"].clone(), serde_json::json!({ "content": { "kind": kind, "patch": { "grow": on } } })]);
+}
+
+/// The card's frame as stored, `{ x, y, width, height }` or `[[x, y], [width, height]]`.
+fn frame(card: &Card) -> (f64, f64, f64, f64) {
+    let (f, n) = (&card.node["frame"], |v: &Value| v.as_f64().unwrap_or(0.0));
+    if f.is_array() { (n(&f[0][0]), n(&f[0][1]), n(&f[1][0]), n(&f[1][1])) } else { (n(&f["x"]), n(&f["y"]), n(&f["width"]), n(&f["height"])) }
+}
+
+/// Whether the card is drawn at its frame (the canvas), not in the simple view or focus, whose rect is not its frame.
+pub fn on_canvas(card: &Card) -> bool {
+    (card.rect.height() - frame(card).3 as f32 * card.zoom).abs() < 1.0
+}
+
+/// A dynamic card's height changed by `extra` screen px (what its content lacks, or has over when negative), on the
+/// canvas only.
+pub fn fit(app: &mut App, card: &Card, extra: f32) {
+    let (x, y, width, height) = frame(card);
+    let want = (height + (extra / card.zoom) as f64).max(120.0).ceil();
+    if on_canvas(card) && (want - height).abs() >= 1.0 {
+        let _ = app.store.change("node.setFrame", card.workspace_id, vec![card.node["id"].clone(), serde_json::json!({ "x": x, "y": y, "width": width, "height": want })]);
+    }
+}
+
 pub fn shows_trash(app: &App) -> bool {
     app.store.state.preferences["cardCloseButtons"] != "x"
 }

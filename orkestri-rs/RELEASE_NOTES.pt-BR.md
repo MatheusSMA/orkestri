@@ -8,6 +8,10 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.136 (2026-12-02)
 
+### New
+
+- Notas e células de notebook também têm o modo dinâmico: o card cresce com o texto, o código e as saídas.
+
 ### Fixes
 
 - A aba de tarefas do terminal mostra os subagentes que o Claude Code roda em segundo plano, e os de um agente aberto à mão num terminal comum.

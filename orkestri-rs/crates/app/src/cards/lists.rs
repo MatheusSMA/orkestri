@@ -62,32 +62,9 @@ fn patch(app: &mut App, workspace: &str, node: &Value, fields: Value) {
     let _ = app.store.change("node.patch", workspace, vec![node["id"].clone(), json!({ "content": { "kind": kind, "patch": fields } })]);
 }
 
-/// Own (owner request 2026-12-02, BUGS #492): a kanban or checklist is dynamic (`grow`: the card takes the height its
-/// content needs) or fixed (its content scrolls); a kanban is dynamic unless set, a checklist fixed.
+/// BUGS #492: a kanban is dynamic unless set, a checklist fixed.
 fn grows(card: &Card) -> bool {
-    let kind = card.node["content"]["kind"].as_str().unwrap_or_default();
-    card.node["content"][kind]["grow"].as_bool().unwrap_or(kind == "tasks")
-}
-
-/// The card's frame as stored, `{ x, y, width, height }` or `[[x, y], [width, height]]`.
-fn frame(card: &Card) -> (f64, f64, f64, f64) {
-    let (f, n) = (&card.node["frame"], |v: &Value| v.as_f64().unwrap_or(0.0));
-    if f.is_array() { (n(&f[0][0]), n(&f[0][1]), n(&f[1][0]), n(&f[1][1])) } else { (n(&f["x"]), n(&f["y"]), n(&f["width"]), n(&f["height"])) }
-}
-
-/// Whether the card is drawn at its frame (the canvas), not in the simple view or focus, whose rect is not its frame.
-fn on_canvas(card: &Card) -> bool {
-    (card.rect.height() - frame(card).3 as f32 * card.zoom).abs() < 1.0
-}
-
-/// A dynamic card's height changed by `extra` screen px (what its content lacks, or has over when negative), on the
-/// canvas only.
-fn fit(app: &mut App, card: &Card, extra: f32, z: f32) {
-    let (x, y, width, height) = frame(card);
-    let want = (height + (extra / z) as f64).max(120.0).ceil();
-    if on_canvas(card) && (want - height).abs() >= 1.0 {
-        let _ = app.store.change("node.setFrame", card.workspace_id, vec![card.node["id"].clone(), json!({ "x": x, "y": y, "width": width, "height": want })]);
-    }
+    super::grows(card, card.node["content"]["kind"] == "tasks")
 }
 
 pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
@@ -339,7 +316,7 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
     let mut glides = std::collections::HashMap::new();
     let mut need = top;
     // BUGS #492: fixed (or not on the canvas), each column's tasks scroll under its head, by the wheel over it.
-    let scrolls = !grows(card) || !on_canvas(card);
+    let scrolls = !grows(card) || !super::on_canvas(card);
     for (i, column) in columns.clone().iter().enumerate() {
         let c = Rect::from_min_size(Pos2::new(body.left() + 16.0 * z + i as f32 * (width + gap), top), Vec2::new(width, body.bottom() - top - 12.0 * z));
         let over = dragging.is_some() && pointer.is_some_and(|p| c.contains(p));
@@ -492,7 +469,7 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
     // Own (owner report 2026-12-02, BUGS #476): the card grows with its tasks, so the columns' background stays under
     // them; BUGS #492: in the dynamic mode only (the default), and it shrinks too.
     if !scrolls {
-        fit(app, card, need + 24.0 * z - body.bottom(), z);
+        super::fit(app, card, need + 24.0 * z - body.bottom());
     }
     if ui.input(|i| i.pointer.any_released()) {
         ui.data_mut(|d| { d.remove::<String>(drag); d.remove::<Vec2>(drag.with("grab")); });
@@ -696,7 +673,7 @@ fn checklist(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: 
         }
     });
     if grows(card) {
-        fit(app, card, scrolled.content_size.y - scrolled.inner_rect.height(), z);
+        super::fit(app, card, scrolled.content_size.y - scrolled.inner_rect.height());
     }
     if stop_editing {
         ui.data_mut(|d| d.remove::<String>(editing_id));
@@ -1775,9 +1752,7 @@ fn tools_of(app: &mut App, ui: &mut Ui, node: &str, links: &[Link], connecting: 
     bar.separator(app, ui);
     // Own (owner request 2026-12-02, BUGS #492): dynamic (grows with what it holds) or fixed (scrolls).
     if let Some(on) = grow {
-        let label = if on { pick(app, "Dinâmico: cresce com o conteúdo (clique para fixar o tamanho e rolar)", "Dynamic: grows with its content (click to fix the size and scroll)") }
-            else { pick(app, "Fixo: o conteúdo rola (clique para crescer com ele)", "Fixed: the content scrolls (click to grow with it)") };
-        if bar.tool(app, ui, "chevrons-up-down", label, on, false).is_some_and(|r| r.clicked()) {
+        if bar.grow(app, ui, on) {
             *change = Some(json!({ "grow": !on }));
         }
         bar.separator(app, ui);

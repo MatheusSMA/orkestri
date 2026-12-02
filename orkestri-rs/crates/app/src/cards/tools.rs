@@ -91,6 +91,14 @@ impl Bar {
         self.tool(app, ui, "trash-2", label, false, false)
     }
 
+    /// Own (owner request 2026-12-02, BUGS #492, #494): the dynamic / fixed mode of a card (`super::grows`), pressed
+    /// while dynamic. Answers whether it was clicked.
+    pub fn grow(&mut self, app: &mut App, ui: &mut Ui, on: bool) -> bool {
+        let label = if on { pick(app, "Dinâmico: cresce com o conteúdo (clique para fixar o tamanho e rolar)", "Dynamic: grows with its content (click to fix the size and scroll)") }
+            else { pick(app, "Fixo: o conteúdo rola (clique para crescer com ele)", "Fixed: the content scrolls (click to grow with it)") };
+        self.tool(app, ui, "chevrons-up-down", label, on, false).is_some_and(|r| r.clicked())
+    }
+
     /// A tool that shows a text instead of a glyph ("Aa" of the note font tool: 13 px, line 1).
     pub fn text_tool(&mut self, app: &mut App, ui: &mut Ui, text: &str, label: &str) -> Option<egui::Response> {
         let rect = self.next(TOOL);
