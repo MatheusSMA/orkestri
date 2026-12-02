@@ -611,11 +611,60 @@ impl Canvas {
             }
             if r.double_clicked() {
                 self.group_naming = Some((gid, group["name"].as_str().unwrap_or_default().to_owned()));
+                w.data_mut(|d| d.remove::<String>(Id::NULL.with("ork-group-colors")));
+            } else if r.clicked() {
+                // Own (owner request 2026-12-02, BUGS #482): a press on the pill opens its colours above it (again: closes).
+                let key = Id::NULL.with("ork-group-colors");
+                let open = w.data(|d| d.get_temp::<String>(key)).is_some_and(|g| g == gid);
+                w.data_mut(|d| if open { d.remove::<String>(key); } else { d.insert_temp(key, gid.clone()); });
             }
         }
+        self.group_colors(app, w, scene, &pills);
 
         self.pills = pills;
         self.regions(app, w, scene, own);
+    }
+
+    /// Own (owner request 2026-12-02, BUGS #482): the colours of the group whose pill was pressed, in a row above the pill
+    /// (no colour first, then the menu's Cor); one pressed paints the group; a press elsewhere or Escape closes it.
+    fn group_colors(&mut self, app: &mut App, w: &mut egui::Ui, scene: &Scene, pills: &[(String, Rect, Vec<String>)]) {
+        let key = Id::NULL.with("ork-group-colors");
+        let Some(gid) = w.data(|d| d.get_temp::<String>(key)) else { return };
+        let (Some((_, pill, _)), Some(group)) = (pills.iter().find(|p| p.0 == gid), scene.ws["groups"].as_array().into_iter().flatten().find(|g| g["id"] == gid.as_str())) else {
+            w.data_mut(|d| d.remove::<String>(key));
+            return;
+        };
+        let t = app.theme;
+        let colors: Vec<Option<String>> = std::iter::once(None).chain(menus::pairs(app, "groupColors").into_iter().map(|(c, _)| Some(c))).collect();
+        let row = Rect::from_min_size(Pos2::new(pill.left(), pill.top() - 36.0), Vec2::new(colors.len() as f32 * 24.0 + 8.0, 30.0));
+        let fg = w.new_child(UiBuilder::new().layer_id(egui::LayerId::new(egui::Order::Foreground, key)).max_rect(w.ctx().content_rect()));
+        draw::outer_shadow(&fg, row.shrink(1.0), 15.0, 4.0, 6.0, 0x1a);
+        draw::rounded(&fg, row, 15.0, t.bg_elevated, Stroke::new(1.0, t.border));
+        let current = group["colorHex"].as_str().map(str::to_owned);
+        let mut chosen = None;
+        for (i, c) in colors.iter().enumerate() {
+            let center = Pos2::new(row.left() + 16.0 + i as f32 * 24.0, row.center().y);
+            let hit = fg.interact(Rect::from_center_size(center, Vec2::splat(22.0)), key.with(i), Sense::click()).on_hover_cursor(CursorIcon::PointingHand);
+            let on = c.as_deref().map(str::to_ascii_uppercase) == current.as_deref().map(str::to_ascii_uppercase);
+            if on || hit.hovered() {
+                fg.painter().circle_stroke(center, 10.5, Stroke::new(1.5, if on { t.accent } else { t.fg_muted }));
+            }
+            match c.as_deref().and_then(draw::css_color) {
+                Some(color) => { fg.painter().circle_filled(center, 8.0, color); }
+                None => {
+                    fg.painter().circle_stroke(center, 7.5, Stroke::new(1.0, t.fg_muted));
+                    fg.painter().line_segment([center + Vec2::new(-5.0, 5.0), center + Vec2::new(5.0, -5.0)], Stroke::new(1.0, t.fg_muted));
+                }
+            }
+            if hit.clicked() { chosen = Some(c.clone()); }
+        }
+        let away = w.input(|i| i.key_pressed(egui::Key::Escape) || i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !row.contains(p) && !pill.contains(p)));
+        if let Some(c) = chosen {
+            self.regroup(app, &scene.id, "group.update", vec![json!(gid), json!({ "colorHex": c })]);
+            w.data_mut(|d| d.remove::<String>(key));
+        } else if away {
+            w.data_mut(|d| d.remove::<String>(key));
+        }
     }
 
     /// Own (owner report 52): the regions terminals are linked to: a dashed box in the accent, its name in a pill over its

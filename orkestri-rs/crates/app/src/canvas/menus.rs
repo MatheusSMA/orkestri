@@ -42,7 +42,7 @@ pub fn has_card_menu(kind: &str) -> bool {
 }
 
 /// The pairs of a text that is a list ([value, label]): noteColors, groupColors, portalReadouts, portalScopes.
-fn pairs(app: &App, key: &str) -> Vec<(String, String)> {
+pub(super) fn pairs(app: &App, key: &str) -> Vec<(String, String)> {
     static ALL: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
     let all = ALL.get_or_init(|| serde_json::from_str(include_str!("../texts.json")).unwrap_or_default());
     all[if app.texts.english { "en" } else { "pt" }][key].as_array().into_iter().flatten()

@@ -10,6 +10,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### New
 
+- Um clique no nome de um grupo abre as cores dele logo acima; um clique pinta o grupo.
 - Na visualização de chat, as várias perguntas que o Claude Code faz de uma vez aparecem como bolinhas que se preenchem conforme cada uma é respondida; uma bolinha ou as setas ao lado levam até aquela pergunta.
 
 ### Fixes

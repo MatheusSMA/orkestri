@@ -24,6 +24,7 @@ outside a bullet list, or an extension bullet without its id.
 
 ### New
 
+- A click on a group's name opens its colours above it; one click paints the group.
 - In the chat view, Claude Code's questions asked several at once show as dots that fill as each one is answered; a dot or the arrows beside them go to that question.
 
 ### Fixes
