@@ -1085,11 +1085,10 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
             watches.retain(|id, _| service.manager().is_running(id));
             let shown: Vec<(String, u32, Value)> = CoreDesktop::workspaces(&*w).iter().flat_map(|row| {
                 let ws = row["workspace"]["id"].as_str().unwrap_or_default().to_owned();
-                // Own (BUGS #395): with the token meter on, every agent terminal is read (its chat only when shown).
-                let meter = crate::meter::on();
-                // Own (BUGS #468): an agent's terminal is read for the tasks it leaves running, too.
-                let agent = |t: &Value| matches!(t["agentType"].as_str(), Some("claudeCode" | "codex")) || matches!(crate::cards::terminal::dialog::program_of(t["command"].as_str().unwrap_or_default()).as_str(), "claude" | "codex");
-                let terminals = row["workspace"]["nodes"].as_array().into_iter().flatten().map(|n| &n["content"]["terminal"]["_0"]).filter(|t| meter || agent(t) || t["prefersChatMode"] == true || t["id"].as_str().is_some_and(crate::voice::speaking)); // Own (BUGS #224): a speaker follows it too
+                // Own (BUGS #395, #468, #224): an agent's terminal is read for the meter, the tasks it leaves running and its
+                // chat. BUGS #493: every terminal, its process tree telling whether an agent runs in it: one typed into a
+                // plain shell (`claude` in PowerShell) has no agentType and was never read, so its tasks never showed.
+                let terminals = row["workspace"]["nodes"].as_array().into_iter().flatten().map(|n| &n["content"]["terminal"]["_0"]);
                 terminals.filter_map(|t| Some((ws.clone(), service.manager().pid(t["id"].as_str()?)?, t.clone()))).collect::<Vec<_>>()
             }).collect();
             // A chat switched off forgets its watch: switched on again it reads the conversation as it is then.

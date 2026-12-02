@@ -118,6 +118,9 @@ fn apply(list: &mut Vec<Task>, said: &[Heard]) {
                     t.file = output_file(text).or(t.file.take());
                     t.task_id = task_ref(text).or(t.task_id.take());
                     t.output = text.clone();
+                    // BUGS #493: Claude Code starts a sub-agent in the background unless told otherwise; its call's answer
+                    // only says it was launched, and the end comes as a notification.
+                    t.background |= text.starts_with("Async agent launched");
                     if !t.background {
                         t.ended.get_or_insert_with(|| "completed".into());
                     }
@@ -362,6 +365,12 @@ mod tests {
         assert_eq!(ended, [Some("completed"), None, None]);
         apply(&mut list, &[Heard::Finished { id: "s".into(), status: "killed".into() }]);
         assert_eq!(list[1].ended.as_deref(), Some("killed"));
+        // BUGS #493: a sub-agent Claude Code put in the background runs on after its call's answer.
+        apply(&mut list, &[task("b", "agent", false), Heard::Output { id: "b".into(), text: "Async agent launched successfully.
+agentId: x1".into() }]);
+        assert!(list[3].background && list[3].ended.is_none() && list[3].task_id.as_deref() == Some("x1"));
+        apply(&mut list, &[Heard::Finished { id: "b".into(), status: "completed".into() }]);
+        assert_eq!(list[3].ended.as_deref(), Some("completed"));
         // BUGS #470: the file a shell's answer names is kept for its live output.
         assert_eq!(output_file("Command running in background with ID: b1. Output is being written to: C:\\T\\tasks\\b1.output"), Some("C:\\T\\tasks\\b1.output".into()));
         assert_eq!(output_file("<output-file>/tmp/tasks/b2.output</output-file>"), Some("/tmp/tasks/b2.output".into()));

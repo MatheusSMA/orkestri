@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.136 (2026-12-02)
+
+### Fixes
+
+- A terminal's tasks tab lists the sub-agents Claude Code runs in the background, and those of an agent started by hand in a plain terminal.
+
 ## 0.1.135 (2026-12-02)
 
 ### New

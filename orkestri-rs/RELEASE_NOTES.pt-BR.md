@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.136 (2026-12-02)
+
+### Fixes
+
+- A aba de tarefas do terminal mostra os subagentes que o Claude Code roda em segundo plano, e os de um agente aberto à mão num terminal comum.
+
 ## 0.1.135 (2026-12-02)
 
 ### New
