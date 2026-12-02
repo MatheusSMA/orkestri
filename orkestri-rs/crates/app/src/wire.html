@@ -111,6 +111,9 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
   .tool .r svg { transition: transform .2s var(--ease); flex-shrink: 0; }
   .tool.open > .r svg { transform: rotate(90deg); }
   .tool.group > .r { border: 0; background: transparent; color: inherit; width: 100%; font: inherit; text-align: left; }
+  #tasksWrap:not(:empty) { padding-top: 0; margin-top: -4px; }
+  .tool.group .r .r { border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
+  .stopTask { flex-shrink: 0; height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid #e23d6f; background: transparent; color: #ff8fb0; font: 600 12px system-ui, sans-serif; }
   .tool.group .sub { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px 22px; }
   .tool .t { flex-grow: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .tool pre { margin: 0; padding: 0 12px 10px 34px; white-space: pre-wrap; word-break: break-word; font: 11.5px/1.5 'Geist Mono', Consolas, monospace; color: #b9a4c4; max-height: 50vh; overflow-y: auto; }
@@ -390,7 +393,7 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
 
     <section id="s-chat" class="screen" hidden>
       <div id="linked" class="scroll"></div>
-      <div class="list scroll" id="chatScroll"><div class="wrap" id="msgs"></div><div class="wrap" hidden id="rawWrap"><pre id="rawText" class="mono"></pre></div></div>
+      <div class="list scroll" id="chatScroll"><div class="wrap" id="msgs"></div><div class="wrap" hidden id="rawWrap"><pre id="rawText" class="mono"></pre></div><div class="wrap" id="tasksWrap"></div></div>
       <button id="freshBtn" class="fresh" data-act="fresh" hidden>Nova resposta ↓</button>
       <div id="attached" class="scroll"></div>
       <div class="foot"><div class="pill">
@@ -882,6 +885,7 @@ function renderChat() {
   $("#rawWrap").hidden = !S.raw; $("#msgs").hidden = S.raw;
   if (!s) return;
   const sc = $("#chatScroll"), atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 60;
+  renderTasks(s);
   if (S.raw) { $("#rawText").textContent = s.lines.join("\n"); if (atEnd) sc.scrollTop = sc.scrollHeight; return; }
   const list = blocks(s.lines).map((b) => ({ k: b.kind === "user" ? "me" : b.kind, text: b.kind === "tool" ? b.title : b.body.join("\n"), body: b.body }));
   // What was sent from here shows until the screen has it. Own (owner report 2026-12-02, BUGS #487): an agent still busy
@@ -898,8 +902,6 @@ function renderChat() {
   const answered = S.answered[id];
   if (s.menu) items.push({ k: "ask", key: "ask:" + s.menu.question.join("|") + s.menu.choices.map((c) => c.label).join("|"), menu: s.menu });
   else if (answered && Date.now() - answered.at < 30000) items.push({ k: "answer", key: "answer:" + answered.at, text: "Você respondeu: " + answered.label });
-  // Own (owner request 2026-12-02, BUGS #489): its sub-agents and background shells, each opened to its last lines.
-  for (const tk of s.tasks || []) items.push({ k: "task", key: "task:" + tk.id + (tk.running ? ":on" : ":off"), task: tk });
   if (s.working && !s.menu) items.push({ k: "working", key: "working", text: list.length && list[list.length - 1].k === "me" ? "pensando" : `${t ? t.name : "O agente"} está trabalhando` });
   const first = !$("#msgs").children.length;
   keyed($("#msgs"), items, (m) => m.key, (m) => {
@@ -920,11 +922,6 @@ function renderChat() {
       return `<div class="ask"><span class="k">Pergunta</span><span class="q">${esc(title)}</span>${code ? `<code class="mono">${esc(code)}</code>` : ""}` +
         m.menu.choices.map((c, i) => `<button class="choice ${i === m.menu.at ? "on" : ""} ${S.typing && S.typing.term === S.term && S.typing.pick === i ? "on" : ""}" data-act="${WORDS.test(c.label) ? "chooseWords" : "choose"}" data-pick="${i}"><b>${i + 1}.</b><span>${esc(c.label)}${c.detail ? `<small>${esc(c.detail)}</small>` : ""}</span></button>`).join("") + `</div>`;
     }
-    if (m.k === "task") {
-      const tk = m.task, color = tk.running ? "#f0b44c" : "#4fd08a", open = openedTools.has(m.key) && tk.lines.length;
-      const kind = tk.kind === "agent" ? "Subagente" : tk.kind === "monitor" ? "Monitor" : "Shell";
-      return `<button class="tool mono ${open ? "open" : ""}" data-act="tool" data-key="${esc(m.key)}"><span class="r">${ICON.chev(color)}<span class="t">${esc(kind)} · ${esc(tk.title)}</span><span style="color:${color}">${tk.running ? esc(tk.elapsed || "rodando") : "ok"}</span></span>${open ? `<pre>${esc(tk.lines.join("\n"))}</pre>` : ""}</button>`;
-    }
     if (m.k === "answer") return `<div class="answered">${ICON.check("#4fd08a")}${esc(m.text)}</div>`;
     return `<div class="working"><i></i><i></i><i></i><span>${esc(m.text)}</span></div>`;
   }, (n, old) => !old && !first && anim(n, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 280 }));
@@ -934,6 +931,22 @@ function renderChat() {
   seen[id] = lastKey;
   if (atEnd || first) { sc.scrollTop = sc.scrollHeight; $("#freshBtn").hidden = true; }
   sc.onscroll ||= () => { if (sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 60) $("#freshBtn").hidden = true; };
+}
+/// Own (owner request 2026-12-02, BUGS #489, #491): the terminal's sub-agents and background shells under the
+/// conversation and under the screen (Tela) alike, each opened to its last lines, a running one with Parar.
+function renderTasks(s) {
+  keyed($("#tasksWrap"), s.tasks || [], (tk) => "task:" + tk.id, (tk) => {
+    const key = "task:" + tk.id, color = tk.running ? "#f0b44c" : "#4fd08a", open = openedTools.has(key) && tk.lines.length;
+    const kind = tk.kind === "agent" ? "Subagente" : tk.kind === "monitor" ? "Monitor" : "Shell";
+    const state = tk.ended === "stopping" ? "parando…" : tk.running ? tk.elapsed || "rodando" : "ok";
+    return `<div class="tool mono group ${open ? "open" : ""}"><span class="r" style="padding:0 8px 0 0"><button class="r" style="padding:9px 0 9px 12px;flex-grow:1;min-width:0" data-act="tool" data-key="${esc(key)}">${ICON.chev(color)}<span class="t">${esc(kind)} · ${esc(tk.title)}</span><span style="color:${color};white-space:nowrap">${esc(state)}</span></button>` +
+      (tk.running && tk.ended !== "stopping" ? `<button class="stopTask" data-act="stopTask" data-id="${esc(tk.id)}">Parar</button>` : "") + `</span>${open ? `<pre>${esc(tk.lines.join("\n"))}</pre>` : ""}</div>`;
+  });
+}
+async function stopTask(task) {
+  buzz("click");
+  try { await api("/api/task-stop", { id: S.term, task }); toast("Pedido para parar enviado."); } catch (e) { toast("Não foi: " + e.message); }
+  setTimeout(() => poll(true), 400);
 }
 /// Own (owner request 2026-11-27, BUGS #336): what is typed as the desktop composer's parts: text, each "@name" picked
 /// from the linked cards as its mention, each attachment by its path on the PC (a picture as a picture).
@@ -1951,6 +1964,7 @@ const ACT = {
   tab: (t) => tab(t.dataset.tab), back, raw: () => { S.raw = !S.raw; renderBar(); renderChat(); },
   pickWs: (t) => { if (S.ws !== t.dataset.id) { pickWs(t.dataset.id); buzz(6); } },
   openTerm: (t) => openTerm(t.dataset.id), openCard: (t) => openCard(t.dataset.id),
+  stopTask: (t) => stopTask(t.dataset.id),
   tool: (t) => { const k = t.dataset.key; openedTools.has(k) ? openedTools.delete(k) : openedTools.add(k); renderChat(); },
   choose: async (t) => {
     const pick = +t.dataset.pick, m = S.scr && S.scr.menu;

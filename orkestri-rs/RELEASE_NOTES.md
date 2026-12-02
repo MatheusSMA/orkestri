@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.134 (2026-12-02)
+
+### Fixes
+
+- On the phone, sub-agents and background shells also show under the screen (Tela), and a running one can be stopped.
+
 ## 0.1.133 (2026-12-02)
 
 ### Fixes

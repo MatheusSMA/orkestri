@@ -475,6 +475,11 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             // Own (BUGS #489): its sub-agents and background shells, as the desktop's tasks tab lists them.
             ok(json!({ "lines": lines[start..], "working": working, "menu": menu, "tasks": crate::tasks::for_phone(&id) }))
         }
+        // Own (owner request 2026-12-02, BUGS #491): a sub-agent or background shell stopped from the phone.
+        "/api/task-stop" => {
+            let (id, task) = (job.body["id"].as_str().unwrap_or_default(), job.body["task"].as_str().unwrap_or_default());
+            if crate::tasks::stop_by_id(app, id, task) { ok(json!({ "ok": true })) } else { (404, "text/plain", b"no such task".to_vec()) }
+        }
         "/api/choose" => {
             let (id, pick) = (job.body["id"].as_str().unwrap_or_default(), job.body["pick"].as_u64().unwrap_or(u64::MAX) as usize);
             match (menu_of(app, id), app.terminals.manager.as_ref()) {

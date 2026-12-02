@@ -162,6 +162,13 @@ pub fn for_phone(terminal: &str) -> serde_json::Value {
     }).collect())
 }
 
+/// Own (owner request 2026-12-02, BUGS #491): task `id` of terminal `terminal` stopped from the phone (its Parar), as
+/// the tab's square stops it. False when it is not there.
+pub fn stop_by_id(app: &mut App, terminal: &str, id: &str) -> bool {
+    let task = TASKS.lock().unwrap().as_ref().and_then(|a| a.get(terminal)).and_then(|l| l.iter().find(|t| t.id == id).cloned());
+    task.map(|t| stop(app, terminal, &t)).is_some()
+}
+
 /// The rects drawn last frame, taken.
 pub fn drawn() -> Vec<Rect> {
     std::mem::take(&mut *DRAWN.lock().unwrap())
