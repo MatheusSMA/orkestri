@@ -1113,7 +1113,9 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let chat = app.terminals.chats.get(&id).and_then(|c| c.value.clone()).unwrap_or(Value::Null);
     let messages = chat["messages"].as_array().cloned().unwrap_or_default();
     let name = terminal["name"].as_str().unwrap_or_default();
-    let line = (chat["working"] == true).then(|| chat["progress"].as_str().filter(|p| !p.is_empty()).map(str::to_owned).unwrap_or_else(|| l.working.replace("{}", name)));
+    // Own (owner report 2026-12-02, BUGS #479): a terminal that ended waits on nothing.
+    let ended = app.terminals.manager.as_ref().is_some_and(|m| !m.is_running(&id));
+    let line = (chat["working"] == true && !ended).then(|| chat["progress"].as_str().filter(|p| !p.is_empty()).map(str::to_owned).unwrap_or_else(|| l.working.replace("{}", name)));
     ui.interact(rect, Id::NULL.with(("terminal-chat", &id)), Sense::click());
     // Own (owner report 2026-11-26, BUGS #330): the question the agent waits on, read off its screen (the transcript
     // holds no permission prompt), answered here with a press.

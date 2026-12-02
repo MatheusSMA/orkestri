@@ -1065,7 +1065,7 @@ pub fn start(w: &Arc<Wiring>) {
 fn watch_chats(w: std::sync::Weak<Wiring>) {
     use ork_desktop::transcript::{self, Agent, Tail};
     use std::time::SystemTime;
-    struct Watch { agent: (u32, String), tail: Option<Tail>, told: Option<bool>, looked: Option<std::time::Instant> }
+    struct Watch { agent: (u32, String), tail: Option<Tail>, told: Option<bool>, looked: Option<std::time::Instant>, chat: bool }
     let _ = std::thread::Builder::new().name("orkestri-chat-watch".into()).spawn(move || {
         // The agents' folders of the terminals: those of this run's environment, then the person's own.
         let folders = |var: &str, name: &str| {
@@ -1102,13 +1102,33 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
                 let found = trees.iter().find(|tree| tree.0 == pid).and_then(|tree| tree.2.iter().skip(1).find_map(|p| transcript::agent_of(&p.exe, p.pid, &claude_dirs).map(|kind| (kind, p))));
                 let Some((kind, process)) = found else {
                     crate::tasks::forget(&id);
-                    if watches.remove(&id).is_some() { w.store(move |i| i.chat_heard(&ws, &id, false, vec![])); }
+                    // Own (owner report 2026-12-02, BUGS #479): the agent left (an error, an exit): a chat that waited on it
+                    // is told, with the last lines of its screen, and stops waiting.
+                    if watches.remove(&id).is_some() {
+                        let lines: Vec<String> = crate::terminal_view::View::screen_text(&id, service.manager()).into_iter().map(|l| l.trim_end().to_owned()).filter(|l| !l.is_empty()).collect();
+                        let last = lines[lines.len().saturating_sub(12)..].join("
+");
+                        w.store(move |i| {
+                            let mut said = vec![];
+                            if i.chat_awaits(&id) && !last.is_empty() { said.push(transcript::Heard::Agent(format!("```
+{last}
+```"))); }
+                            said.push(transcript::Heard::Done);
+                            i.chat_heard(&ws, &id, false, said)
+                        });
+                    }
                     continue;
                 };
                 let taken: Vec<PathBuf> = watches.iter().filter(|(other, _)| **other != id).filter_map(|(_, w)| Some(w.tail.as_ref()?.path.clone())).collect();
                 let agent = (process.pid, process.creation_time.clone());
-                let watch = watches.entry(id.clone()).or_insert_with(|| Watch { agent: agent.clone(), tail: None, told: None, looked: None });
-                if watch.agent != agent { *watch = Watch { agent, tail: None, told: None, looked: None }; }
+                let watch = watches.entry(id.clone()).or_insert_with(|| Watch { agent: agent.clone(), tail: None, told: None, looked: None, chat: false });
+                if watch.agent != agent { *watch = Watch { agent, tail: None, told: None, looked: None, chat: false }; }
+                // Own (owner report 2026-12-02, BUGS #478): while the chat is not shown its transcript is read for the meter
+                // and the tasks only; the chat shown again reads it from its start, so what was said in the terminal is
+                // there (what the chat holds already is not kept twice).
+                let chat = t["prefersChatMode"] == true || crate::voice::speaking(&id);
+                if chat && !watch.chat { (watch.tail, watch.looked) = (None, None); }
+                watch.chat = chat;
                 let path = match kind {
                     Agent::Claude => transcript::claude_transcript(&claude_dirs, process.pid, &process.creation_time),
                     // Own (owner request 2026-11-24): looked for again every 5 s, so that a `/new` is followed.
@@ -1137,7 +1157,7 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
                         _ => {}
                     }
                 }
-                if !(t["prefersChatMode"] == true || crate::voice::speaking(&id)) {
+                if !chat {
                     continue;
                 }
                 // A Claude whose session file names no transcript of its own is read nowhere: it keeps the framed prompt.

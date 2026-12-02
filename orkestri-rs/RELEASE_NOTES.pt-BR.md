@@ -10,6 +10,8 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### Fixes
 
+- A visualização de chat de um terminal mostra o que você escreveu na visualização de terminal antes de trocar para ela.
+- Quando o agente de um chat para com um erro ou o terminal dele termina, o chat para de mostrar que ele está trabalhando e mostra as últimas linhas que o agente deixou na tela.
 - O quadro de tarefas cresce junto com as tarefas, então o fundo das colunas fica embaixo de todos os cartões, e uma tarefa levada para outra coluna desliza até lá, inclinando no caminho, como no vídeo do site.
 - Um espaço com um terminal ligado a um Fichário perdia todas as ligações: os agentes não conseguiam falar entre si nem ler suas notas e portais. As ligações voltam a funcionar, e a ligação com um Fichário alcança as notas dentro dele.
 

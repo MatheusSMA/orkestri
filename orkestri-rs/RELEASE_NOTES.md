@@ -24,6 +24,8 @@ outside a bullet list, or an extension bullet without its id.
 
 ### Fixes
 
+- The chat view of a terminal shows what you wrote in the terminal view before switching to it.
+- When the agent of a chat stops with an error or its terminal ends, the chat stops showing it as working and shows the last lines the agent left on its screen.
 - The task board grows with its tasks, so the columns' background stays under every card, and a task moved to another column glides there, tilting on the way, as on the site's video.
 - A workspace where a terminal was linked to a Fichário lost every link: agents could not ask each other or read their notes and portals. The links work again, and a link to a Fichário reaches the notes in it.
 
