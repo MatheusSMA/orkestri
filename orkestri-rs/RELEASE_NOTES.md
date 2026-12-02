@@ -24,11 +24,13 @@ outside a bullet list, or an extension bullet without its id.
 
 ### New
 
+- A new portal starts with the user agent and the login sharing of the last portal you made.
 - A click on a group's name opens its colours above it; one click paints the group.
 - In the chat view, Claude Code's questions asked several at once show as dots that fill as each one is answered; a dot or the arrows beside them go to that question.
 
 ### Fixes
 
+- The user agent's info says that a portal always runs on Edge's engine: Firefox or Safari change only how the site sees it.
 - "Type something." in a question of the chat view opens a field for your answer, instead of freezing and losing the question.
 - The chat view of a terminal shows what you wrote in the terminal view before switching to it.
 - When the agent of a chat stops with an error or its terminal ends, the chat stops showing it as working and shows the last lines the agent left on its screen.

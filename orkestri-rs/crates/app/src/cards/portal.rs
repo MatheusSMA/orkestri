@@ -693,7 +693,9 @@ pub fn form(app: &mut App, ui: &mut Ui, workspace: &str, node: Option<&Value>) -
     };
     let mut d = ui.data(|m| m.get_temp::<Draft>(state)).unwrap_or_else(|| {
         let p = portal.clone().unwrap_or_default();
-        let custom = p["customUserAgent"].as_str().unwrap_or_default().to_owned();
+        // Own (owner request 2026-12-02, BUGS #483): a new portal starts with the user agent of the last one made.
+        let last = app.store.state.preferences["portalDefaultUserAgent"].as_str().unwrap_or_default();
+        let custom = if portal.is_some() { p["customUserAgent"].as_str().unwrap_or_default() } else { last }.to_owned();
         let known = custom.is_empty() || AGENTS.iter().any(|(_, a)| *a == custom);
         Draft {
             name: p["name"].as_str().unwrap_or_default().to_owned(),
@@ -771,7 +773,9 @@ pub fn form(app: &mut App, ui: &mut Ui, workspace: &str, node: Option<&Value>) -
         }
         let about = Rect::from_min_size(Pos2::new(select.right() + 6.5, line), Vec2::splat(26.0));
         app.glyphs.paint(ui, "info", about.center() - Vec2::splat(6.5), 13.0, 2.0, t.fg_muted);
-        let _ = ui.interact(about, id.with("about"), Sense::hover()).on_hover_text(l("Sobre o agente de usuário", "About the user agent"));
+        let _ = ui.interact(about, id.with("about"), Sense::hover()).on_hover_text(l(
+            "O portal sempre abre no motor do Edge (Chromium). Firefox, Safari e os outros mudam só como o site vê o navegador: as páginas do próprio navegador, como a de erro, continuam sendo as do Edge.",
+            "The portal always runs on Edge's engine (Chromium). Firefox, Safari and the others change only how the site sees the browser: the browser's own pages, such as the error page, stay Edge's."));
         y = line + 26.0;
         if d.agent == CUSTOM {
             let custom = y + 4.875 + 1.625;
@@ -821,6 +825,8 @@ pub fn form(app: &mut App, ui: &mut Ui, workspace: &str, node: Option<&Value>) -
                     }
                 }
                 _ => {
+                    // Own (owner request 2026-12-02, BUGS #483): what this portal was made with is the next one's default.
+                    let _ = app.store.set_preferences(json!({ "portalDefaultScope": d.scope, "portalDefaultUserAgent": sent }));
                     let mut fields = json!({ "name": d.name.trim(), "url": url, "storageScope": d.scope });
                     if !sent.is_empty() {
                         fields["customUserAgent"] = json!(sent);

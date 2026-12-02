@@ -10,11 +10,13 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### New
 
+- Um portal novo já vem com o agente de usuário e o compartilhamento de login do último portal que você criou.
 - Um clique no nome de um grupo abre as cores dele logo acima; um clique pinta o grupo.
 - Na visualização de chat, as várias perguntas que o Claude Code faz de uma vez aparecem como bolinhas que se preenchem conforme cada uma é respondida; uma bolinha ou as setas ao lado levam até aquela pergunta.
 
 ### Fixes
 
+- A informação do agente de usuário avisa que o portal sempre roda no motor do Edge: Firefox ou Safari mudam só como o site o enxerga.
 - "Type something." numa pergunta da visualização de chat abre um campo para a sua resposta, em vez de travar e perder a pergunta.
 - A visualização de chat de um terminal mostra o que você escreveu na visualização de terminal antes de trocar para ela.
 - Quando o agente de um chat para com um erro ou o terminal dele termina, o chat para de mostrar que ele está trabalhando e mostra as últimas linhas que o agente deixou na tela.
