@@ -55,6 +55,28 @@ fn home() -> Option<PathBuf> {
     Some(crate::app_bridge::user_profile()).filter(|h| !h.is_empty()).map(PathBuf::from)
 }
 
+/// Own (owner report 2026-12-02, BUGS #474): Claude Code's own commands and bundled skills, which no folder holds.
+const CLAUDE_BUILT_IN: [(&str, &str); 18] = [
+    ("clear", "Start a new conversation with empty context"),
+    ("compact", "Summarize the conversation to free context"),
+    ("context", "Show what fills the context window"),
+    ("model", "Choose the model"),
+    ("effort", "Set the reasoning effort"),
+    ("resume", "Resume an earlier conversation"),
+    ("rewind", "Go back to an earlier point of the conversation"),
+    ("usage", "Show plan usage and limits"),
+    ("init", "Write a CLAUDE.md for this project"),
+    ("memory", "Edit Claude's memory files"),
+    ("review", "Review a pull request"),
+    ("code-review", "Review the current diff for bugs"),
+    ("security-review", "Review the pending changes for security issues"),
+    ("simplify", "Review the changed code for simplification and apply the fixes"),
+    ("loop", "Run a prompt or command on an interval"),
+    ("mcp", "Manage MCP servers"),
+    ("agents", "Manage sub-agents"),
+    ("help", "Show help and the commands"),
+];
+
 /// The skills of `program` ("claude" or "codex") for a terminal in `folder`, sorted, each name once.
 pub fn of(program: &str, folder: &str) -> Vec<Skill> {
     let mut out = vec![];
@@ -62,6 +84,7 @@ pub fn of(program: &str, folder: &str) -> Vec<Skill> {
     let Some(home) = home() else { return out };
     match program {
         "claude" => {
+            out.extend(CLAUDE_BUILT_IN.iter().map(|(name, about)| Skill { name: (*name).into(), about: (*about).into() }));
             skills_in(&home.join(".claude/skills"), "", &mut out);
             commands_in(&home.join(".claude/commands"), "", &mut out);
             if !folder.is_empty() {

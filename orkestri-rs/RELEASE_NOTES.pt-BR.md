@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.130 (2026-12-02)
+
+### Fixes
+
+- Um comando com barra (como /clear) enviado pelo campo de escrita de um terminal Maestro volta a rodar, em vez de chegar ao agente como texto, e o menu `/` também lista os comandos do próprio Claude Code (clear, compact, model, resume, code-review…).
+
 ## 0.1.129 (2026-12-02)
 
 ### New

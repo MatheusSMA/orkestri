@@ -1605,7 +1605,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
             // Own (owner report 2026-11-25, BUGS #295): a Maestro's prompt says so (`<orkestri-maestro />`): its agent opened
             // terminals through computer use instead of `orkestri recruit`, never told it could.
             let mut segments = composer::segments(text.trim_end(), &[targets.iter().map(|t| (t.name.clone(), t.kind)).collect(), composer::requests(app).to_vec()].concat(), &attached);
-            if card.node["content"]["terminal"]["isManager"] == true {
+            // Own (owner report 2026-12-02, BUGS #474): not after a slash command: "/clear<orkestri-maestro />" reached
+            // Claude Code as text, the command never ran.
+            if card.node["content"]["terminal"]["isManager"] == true && !text.trim_start().starts_with('/') {
                 segments.push(json!({ "kind": "maestro" }));
             }
             app.store.call("prompter.serialize", vec![json!(card.workspace_id), json!(segments)])

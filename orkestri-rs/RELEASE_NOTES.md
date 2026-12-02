@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.130 (2026-12-02)
+
+### Fixes
+
+- A slash command (like /clear) sent from a Maestro terminal's composer runs again instead of reaching the agent as text, and the composer's `/` menu also lists Claude Code's own commands (clear, compact, model, resume, code-review…).
+
 ## 0.1.129 (2026-12-02)
 
 ### New
