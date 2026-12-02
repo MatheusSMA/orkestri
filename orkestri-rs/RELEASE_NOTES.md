@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.131 (2026-12-02)
+
+### Fixes
+
+- A workspace where a terminal was linked to a Fichário lost every link: agents could not ask each other or read their notes and portals. The links work again, and a link to a Fichário reaches the notes in it.
+
 ## 0.1.130 (2026-12-02)
 
 ### Fixes

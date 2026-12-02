@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.131 (2026-12-02)
+
+### Fixes
+
+- Um espaço com um terminal ligado a um Fichário perdia todas as ligações: os agentes não conseguiam falar entre si nem ler suas notas e portais. As ligações voltam a funcionar, e a ligação com um Fichário alcança as notas dentro dele.
+
 ## 0.1.130 (2026-12-02)
 
 ### Fixes

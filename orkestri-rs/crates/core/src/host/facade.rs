@@ -129,7 +129,11 @@ pub fn graph_of(d: &dyn Desktop, w: &Value) -> Value {
         "terminals": list(w, "nodes").iter().filter_map(terminal_of).map(|t| json!({ "id": t["id"], "name": named(&terminals, &t["id"]) })).collect::<Vec<_>>(),
         "connections": list(w, "connections").iter().map(|l| json!([t(&l["terminalIdA"]), t(&l["terminalIdB"])])).collect::<Vec<_>>(),
         "notes": list(w, "nodes").iter().filter_map(|n| note_of(n).map(|note| json!({ "id": n["id"], "name": named(&notes, &n["id"]), "locked": note["isContentLocked"] == true }))).collect::<Vec<_>>(),
-        "noteLinks": list(w, "noteConnections").iter().map(|l| json!({ "terminalId": t(&l["terminalId"]), "noteId": l["noteNodeId"] })).collect::<Vec<_>>(),
+        // Own (owner report 2026-12-02, BUGS #475): a link to a Fichário reaches the notes in it.
+        "noteLinks": list(w, "noteConnections").iter().flat_map(|l| {
+            let stack = list(w, "nodes").iter().find(|n| n["id"] == l["noteNodeId"]).and_then(|n| n.pointer("/content/noteStack/_0/memberNodeIds")).and_then(Value::as_array).cloned();
+            stack.unwrap_or_else(|| vec![l["noteNodeId"].clone()]).into_iter().map(|id| json!({ "terminalId": t(&l["terminalId"]), "noteId": id })).collect::<Vec<_>>()
+        }).collect::<Vec<_>>(),
         // Own (owner request 2026-11-18): the portals linked to a terminal are part of its team, as team.cjs reads them.
         "portals": list(w, "nodes").iter().filter_map(|n| portal_of(n).map(|p| json!({ "id": n["id"], "name": named(&portals, &n["id"]), "summary": p["url"].as_str().unwrap_or_default() }))).collect::<Vec<_>>(),
         "portalLinks": list(w, "portalConnections").iter().map(|l| json!({ "terminalId": t(&l["terminalId"]), "portalId": l["portalNodeId"] })).collect::<Vec<_>>() })

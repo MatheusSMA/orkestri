@@ -28,10 +28,12 @@ fn index<'a>(rows: &'a [Value], fields: &[&str]) -> Result<Index<'a>, &'static s
 }
 fn links<'a>(terminals: &Index<'a>, rows: &'a [Value], field: &str, targets: &Index<'a>) -> Result<Links<'a>, &'static str> {
     let mut m: Links<'a> = terminals.iter().map(|t| (t.0, vec![])).collect();
+    // Own (owner report 2026-12-02, BUGS #475): a link to a card that is no note or portal of this canvas is skipped;
+    // it refused the whole graph, and with it every link of the workspace.
     for row in rows {
-        let t = row.get("terminalId").and_then(Value::as_str).filter(|t| get(terminals, t).is_some()).ok_or("invalid-content-link")?;
-        let x = row.get(field).and_then(Value::as_str).and_then(|x| targets.iter().find(|r| r.0 == x)).ok_or("invalid-content-link")?.0;
-        add(&mut m, t, x);
+        let t = row.get("terminalId").and_then(Value::as_str).filter(|t| get(terminals, t).is_some());
+        let x = row.get(field).and_then(Value::as_str).and_then(|x| targets.iter().find(|r| r.0 == x));
+        if let (Some(t), Some(x)) = (t, x) { add(&mut m, t, x.0); }
     }
     Ok(m)
 }
@@ -177,6 +179,16 @@ mod tests {
         p["callerId"] = json!("foreign");
         assert_eq!(reach(&p)["ok"], false);
         assert!(handle("unrelated", &p).is_none());
+    }
+
+    #[test]
+    fn a_link_to_no_note_keeps_the_rest() {
+        // BUGS #475: a link to a Fichário (no note) refused every link of the workspace.
+        let mut p = payload();
+        p["graph"]["notes"] = json!([{ "id": "n", "name": "Plan", "locked": false }]);
+        p["graph"]["noteLinks"] = json!([{ "terminalId": "a", "noteId": "stack" }, { "terminalId": "a", "noteId": "n" }]);
+        let r = reach(&p);
+        assert_eq!([&r["result"]["connectedTerminalIds"], &r["result"]["reachableNoteIds"]], [&json!(["b"]), &json!(["n"])]);
     }
 
     #[test]
