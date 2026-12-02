@@ -10,6 +10,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### Fixes
 
+- O quadro de tarefas cresce junto com as tarefas, então o fundo das colunas fica embaixo de todos os cartões, e uma tarefa levada para outra coluna desliza até lá, inclinando no caminho, como no vídeo do site.
 - Um espaço com um terminal ligado a um Fichário perdia todas as ligações: os agentes não conseguiam falar entre si nem ler suas notas e portais. As ligações voltam a funcionar, e a ligação com um Fichário alcança as notas dentro dele.
 
 ## 0.1.130 (2026-12-02)

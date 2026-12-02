@@ -303,6 +303,13 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
     let mut removed = None;
     let mut removed_column: Option<String> = None;
     let mut ghost = None;
+    // Own (owner request 2026-12-02, BUGS #477): a task that changes column or row glides there in 0.7 s, tilting on
+    // the way, as on the site's kanban video; where each one was drawn is kept per card.
+    let now = ui.input(|i| i.time);
+    let glide_id = Id::NULL.with(("tasks-glide", &node));
+    let mut was: std::collections::HashMap<String, Glide> = ui.data(|d| d.get_temp(glide_id)).unwrap_or_default();
+    let mut glides = std::collections::HashMap::new();
+    let mut need = top;
     for (i, column) in columns.clone().iter().enumerate() {
         let c = Rect::from_min_size(Pos2::new(body.left() + 16.0 * z + i as f32 * (width + gap), top), Vec2::new(width, body.bottom() - top - 12.0 * z));
         let over = dragging.is_some() && pointer.is_some_and(|p| c.contains(p));
@@ -355,17 +362,35 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
             let empty = Rect::from_min_size(Pos2::new(c.left() + 14.0 * z, y), Vec2::new(c.width() - 28.0 * z, 96.0 * z));
             ui.painter().extend(egui::Shape::dashed_line(&[empty.left_top(), empty.right_top(), empty.right_bottom(), empty.left_bottom(), empty.left_top()], Stroke::new(z, t.border), 3.0 * z, 3.0 * z));
             draw::text(ui, empty.center().x, empty.center().y - 9.0 * z, 18.0 * z, pick(app, "Arraste cartões para cá", "Drag cards here"), sans(12.0 * z, 400.0), t.fg_muted, Align2::CENTER_TOP, None);
+            need = need.max(empty.bottom());
         }
-        for task in mine {
+        for (row, task) in mine.into_iter().enumerate() {
             let tid = task["id"].as_str().unwrap_or_default().to_owned();
             let title = task["title"].as_str().unwrap_or_default();
             let wrap = c.width() - 28.0 * z - 36.0 * z;
             let galley = ui.fonts_mut(|fo| fo.layout(title.to_owned(), egui::FontId::new(13.0 * z, crate::editor::family(ui, crate::editor::SANS, 0).0), t.fg, wrap.max(10.0)));
             let item = Rect::from_min_size(Pos2::new(c.left() + 12.0 * z, y), Vec2::new(c.width() - 24.0 * z, galley.size().y + 20.0 * z));
             y = item.bottom() + 8.0 * z;
+            need = need.max(item.bottom());
+            let at = (item.min - body.min) / z;
+            let mut g = was.remove(&tid).unwrap_or(Glide { column: cid.clone(), row, at, from: None });
+            if g.column != cid || g.row != row {
+                (g.column, g.row, g.from) = (cid.clone(), row, Some((g.at, now)));
+            }
+            let u = g.from.map_or(1.0, |(_, start)| ((now - start) / 0.7) as f32).clamp(0.0, 1.0);
+            g.at = match g.from { Some((from, _)) if u < 1.0 => from + (at - from) * crate::ui::motion::ease(u), _ => at };
+            if u >= 1.0 { g.from = None; }
+            let gliding = g.from.is_some();
+            let shown = Rect::from_min_size(body.min + g.at * z, item.size());
+            glides.insert(tid.clone(), g);
             let response = ui.interact(item, Id::NULL.with(("task", &tid)), Sense::click_and_drag());
             let lifted = dragging.as_deref() == Some(tid.as_str());
-            if lifted {
+            if gliding && !lifted {
+                let bend = (u * std::f32::consts::PI).sin();
+                let painter = tools::page_painter(ui, Id::NULL.with(("tasks-glide", &node)));
+                tilted(&painter, shown, (4.0 * bend).to_radians(), 1.0 + 0.05 * bend, 9.0 * z, t.bg_elevated, Stroke::new(1.5 * z, t.accent), galley.clone(), Vec2::new(12.0, 10.0) * z, t.fg);
+                ui.ctx().request_repaint();
+            } else if lifted {
                 // Own (owner request 2026-11-25, BUGS #238): the card goes with the pointer; its place stays dashed.
                 ui.painter().extend(egui::Shape::dashed_line(&[item.left_top(), item.right_top(), item.right_bottom(), item.left_bottom(), item.left_top()], Stroke::new(z, t.accent.gamma_multiply(0.6)), 3.0 * z, 3.0 * z));
                 ghost = Some((item, galley.clone(), response.interact_pointer_pos().or(pointer).map(|p| p - item.min)));
@@ -408,6 +433,18 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
         painter.rect(at, 9.0 * z, t.bg_elevated, Stroke::new(1.5 * z, t.accent), egui::StrokeKind::Inside);
         painter.galley(at.min + Vec2::new(12.0, 10.0) * z, galley, t.fg);
         ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        // Dropped, it glides from where the pointer left it.
+        if let Some(g) = dragging.as_ref().and_then(|d| glides.get_mut(d)) { g.at = (at.min - body.min) / z; }
+    }
+    ui.data_mut(|d| d.insert_temp(glide_id, glides));
+    // Own (owner report 2026-12-02, BUGS #476): the card grows with its tasks, so the columns' background stays under
+    // them (on the canvas only: in the simple view or focus the card's rect is not its frame).
+    // A frame is { x, y, width, height } or, as stored, [[x, y], [width, height]].
+    let (f, n) = (&card.node["frame"], |v: &Value| v.as_f64().unwrap_or(0.0));
+    let (x, y, width, height) = if f.is_array() { (n(&f[0][0]), n(&f[0][1]), n(&f[1][0]), n(&f[1][1])) } else { (n(&f["x"]), n(&f["y"]), n(&f["width"]), n(&f["height"])) };
+    let short = need + 12.0 * z - (body.bottom() - 12.0 * z);
+    if short > 0.5 * z && (card.rect.height() - height as f32 * z).abs() < 1.0 {
+        let _ = app.store.change("node.setFrame", card.workspace_id, vec![json!(node), json!({ "x": x, "y": y, "width": width, "height": (height + (short / z) as f64).ceil() })]);
     }
     if ui.input(|i| i.pointer.any_released()) {
         ui.data_mut(|d| { d.remove::<String>(drag); d.remove::<Vec2>(drag.with("grab")); });
@@ -437,6 +474,24 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
     if changed {
         patch(app, card.workspace_id, card.node, json!({ "tasks": list }));
     }
+}
+
+/// Where a task of a kanban was last drawn (offset from the body, in card px), in which column and row, and the glide
+/// under way (from, start time).
+#[derive(Clone)]
+struct Glide { column: String, row: usize, at: Vec2, from: Option<(Vec2, f64)> }
+
+/// A task card at `r` turned by `angle` and grown by `scale` about its middle, its text at `text` from its corner.
+#[allow(clippy::too_many_arguments)]
+fn tilted(painter: &egui::Painter, r: Rect, angle: f32, scale: f32, radius: f32, fill: Color32, stroke: Stroke, galley: std::sync::Arc<egui::Galley>, text: Vec2, ink: Color32) {
+    use std::f32::consts::FRAC_PI_2;
+    let (c, rot) = (r.center(), egui::emath::Rot2::from_angle(angle));
+    let place = |p: Pos2| c + rot * ((p - c) * scale);
+    let k = radius.min(r.width() / 2.0).min(r.height() / 2.0);
+    let corners = [(r.right_bottom() + Vec2::new(-k, -k), 0.0), (r.left_bottom() + Vec2::new(k, -k), FRAC_PI_2), (r.left_top() + Vec2::new(k, k), 2.0 * FRAC_PI_2), (r.right_top() + Vec2::new(-k, k), 3.0 * FRAC_PI_2)];
+    let points = corners.iter().flat_map(|&(o, a0)| (0..=6).map(move |j| { let a = a0 + j as f32 / 6.0 * FRAC_PI_2; o + Vec2::new(a.cos(), a.sin()) * k })).map(place).collect();
+    painter.add(egui::Shape::convex_polygon(points, fill, stroke));
+    painter.add(egui::epaint::TextShape::new(place(r.min + text), galley, ink).with_angle(angle));
 }
 
 // ---- checklist -----------------------------------------------------------------------------------------------------
