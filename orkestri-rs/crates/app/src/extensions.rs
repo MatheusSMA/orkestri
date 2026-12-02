@@ -219,6 +219,12 @@ pub(crate) fn start_window(app: &mut App, key: &str, node: &str) {
         env.extend(crate::bridge::core_env());
         env.extend([("ORKESTRI_TERMINAL_ID".to_owned(), node.to_owned()), ("ORKESTRI_WORKSPACE_ID".to_owned(), workspace.to_owned()), ("ORKESTRI_FOLDER".to_owned(), folder.clone())]);
     }
+    // Own (owner report 2026-12-02, BUGS #490): a Craft app's own Open/Import box expanded `%USERPROFILE%\Desktop` with the
+    // profile's home ("...\profiles\orkestri-next\home\Desktop não está disponível"): it gets the person's home (as
+    // the app's own box, BUGS #150); its AppData and temp stay the profile's.
+    if spec["env"]["CRAFT_SUITE_DIR"].is_string() {
+        env.extend(crate::desktop_host::person_homes().into_iter().filter(|(k, _)| matches!(*k, "USERPROFILE" | "HOME" | "HOMEDRIVE" | "HOMEPATH")).map(|(k, v)| (k.to_owned(), v)));
+    }
     let (tell, answer) = std::sync::mpsc::channel();
     let waited = progress.clone();
     std::thread::spawn(move || {
