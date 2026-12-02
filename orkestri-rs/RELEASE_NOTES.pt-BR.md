@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.132 (2026-12-02)
+
+### New
+
+- Um arquivo ao lado do botão do modo simples: cards arrastados até a caixa são guardados juntos, em descanso (os terminais param); a caixa lista o que foi guardado, e um item arrastado para o canvas volta ali, acordado.
+
 ## 0.1.131 (2026-12-02)
 
 ### New

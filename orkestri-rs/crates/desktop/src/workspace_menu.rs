@@ -338,6 +338,47 @@ impl Inner {
     /// among them, go to the floor shown of the workspace `to` that already exists, at the right of what it holds; they
     /// leave this one as for a new workspace (BUGS #423).
     pub(crate) fn workspace_move_nodes(&mut self, g: &str, id: &str, node_ids: &[String], to: &str) -> R<Value> {
+        self.move_nodes_at(g, id, node_ids, to, None)
+    }
+
+    /// Own (owner request 2026-12-02, BUGS #486): the cards `node_ids` put away: a workspace of their own (as
+    /// fromNodes makes), resting, marked `archiveOf` this one, which lists it beside the simple view's switch and is
+    /// not in the sidebar. Answers this workspace, without them.
+    pub(crate) fn workspace_archive(&mut self, g: &str, id: &str, node_ids: &[String]) -> R<Value> {
+        let made = self.workspace_from_nodes(g, id, node_ids)?;
+        let aid = st(&made["id"]).to_string();
+        let rested = self.workspace_set_unloaded(st(&made["generation"]), &aid, true)?;
+        self.ws.mutate_raw(&aid, st(&rested["generation"]), |d| {
+            d["archiveOf"] = id.into();
+            d["isPinned"] = false.into();
+            Ok(())
+        })?;
+        Ok(shown(&self.ws.get(id)?))
+    }
+
+    /// Own (BUGS #486): what workspace `archive` put away comes back to this one, its top left at `at` (else at the
+    /// right of the cards here), awake; the archive is deleted.
+    pub(crate) fn workspace_unarchive(&mut self, g: &str, id: &str, archive: &str, at: Option<(f64, f64)>) -> R<Value> {
+        self.ws.assert_current(id, g)?;
+        let raw = self.ws.raw(archive)?["workspace"].clone();
+        if raw["archiveOf"].as_str().is_none() {
+            return Err(fail("not-an-archive", archive));
+        }
+        let generation = st(&self.ws.get(archive)?["generation"]).to_string();
+        let awake = self.ws.mutate_raw(archive, &generation, |d| {
+            mark_unloaded(d, false);
+            Ok(())
+        })?;
+        let ids: Vec<String> = nodes(&raw).iter().filter_map(|n| n["id"].as_str().map(str::to_string)).collect();
+        if !ids.is_empty() {
+            self.move_nodes_at(st(&awake["generation"]), archive, &ids, id, at)?;
+        }
+        self.workspace_delete(archive)?;
+        (self.o.start_stored)();
+        Ok(shown(&self.ws.get(id)?))
+    }
+
+    fn move_nodes_at(&mut self, g: &str, id: &str, node_ids: &[String], to: &str, at: Option<(f64, f64)>) -> R<Value> {
         if id == to {
             return Err(fail("same-workspace", to));
         }
@@ -371,8 +412,9 @@ impl Inner {
             let (x, y, r) = (frame(n, 0, 0), frame(n, 0, 1), frame(n, 0, 0) + frame(n, 1, 0));
             Some(b.map_or((x, y, r), |(bx, by, br)| (bx.min(x), by.min(y), br.max(r))))
         });
-        let (dx, dy) = match (bounds(nodes(&there)), bounds(nodes(&piece))) {
-            (Some((_, ty, tr)), Some((px, py, _))) => (tr + 80.0 - px, ty - py),
+        let (dx, dy) = match (at, bounds(nodes(&there)), bounds(nodes(&piece))) {
+            (Some((ax, ay)), _, Some((px, py, _))) => (ax - px, ay - py),
+            (None, Some((_, ty, tr)), Some((px, py, _))) => (tr + 80.0 - px, ty - py),
             _ => (0.0, 0.0),
         };
         let z = top_z(nodes(&there));

@@ -10,7 +10,7 @@ const TOLD: &[&str] = & ["workspace.create", "workspace.delete", "workspace.rena
     "connection.createTerminalConnection", "connection.createNoteConnection", "connection.createNoteToNoteConnection", "connection.createPortalConnection", "connection.createPortalToPortalConnection", "connection.createCellConnection", "connection.createTerminalLink", "connection.delete", "connection.setColor",
     "band.create", "band.select", "band.move", "band.resize", "band.dissolve", "band.update", "band.addMembers", "band.removeMember", "band.moveMember", "band.moveMemberTo", "noteStack.insert", "noteStack.drop", "noteStack.reorder",
     "group.create", "group.dissolve", "group.update", "group.restore", "noteStack.create", "noteStack.front", "noteStack.spill", "noteStack.unstack", "noteStack.rename", "floor.create", "floor.switch", "floor.rename",
-    "floor.delete", "floor.deleteIsolated", "floor.land", "floor.setStatus", "workspace.setIcon", "workspace.setPinned", "workspace.update", "workspace.setUnloaded", "workspace.setWsl", "workspace.duplicate", "workspace.fromNodes", "workspace.moveNodes", "workspace.import", "note.rename", "note.moveFile", "note.saveInApp", "drawing.create", "drawing.patch", "drawing.deleteMany", "partitura.apply"];
+    "floor.delete", "floor.deleteIsolated", "floor.land", "floor.setStatus", "workspace.setIcon", "workspace.setPinned", "workspace.update", "workspace.setUnloaded", "workspace.setWsl", "workspace.duplicate", "workspace.fromNodes", "workspace.moveNodes", "workspace.archive", "workspace.unarchive", "workspace.import", "note.rename", "note.moveFile", "note.saveInApp", "drawing.create", "drawing.patch", "drawing.deleteMany", "partitura.apply"];
 
 pub(crate) fn shown(r: &Value) -> Value {
     workspace_to_public(&r["workspace"], r["generation"].as_str().unwrap_or(""))
@@ -103,6 +103,8 @@ impl Inner {
             "workspace.duplicate" => self.workspace_duplicate(s(0)),
             "workspace.fromNodes" => self.workspace_from_nodes(g, s(0), &ids(1)),
             "workspace.moveNodes" => self.workspace_move_nodes(g, s(0), &ids(1), s(2)),
+            "workspace.archive" => self.workspace_archive(g, s(0), &ids(1)),
+            "workspace.unarchive" => self.workspace_unarchive(g, s(0), s(1), a[2].as_object().map(|p| (p["x"].as_f64().unwrap_or(0.0), p["y"].as_f64().unwrap_or(0.0)))),
             "workspace.export" => self.workspace_export(s(0)),
             "workspace.import" => self.workspace_import(),
             "node.create" => self.node_create(g, s(0), a[1].clone()),
@@ -630,7 +632,7 @@ impl Inner {
         Ok(result)
     }
 
-    fn workspace_delete(&mut self, id: &str) -> R<Value> {
+    pub(crate) fn workspace_delete(&mut self, id: &str) -> R<Value> {
         let workspace = self.ws.get(id)?["workspace"].clone(); // unknown workspace: refused here
         let mine: Vec<String> = nodes(&workspace).iter().filter_map(|n| n["content"]["terminal"]["_0"]["id"].as_str().map(str::to_string)).collect();
         let own: Vec<String> = portal::portals_of(&workspace).into_iter().filter(|(_, scope)| scope == "isolated").map(|(pid, _)| pid).collect();

@@ -991,6 +991,8 @@ pub fn main_controls(app: &mut App, ui: &mut egui::Ui, main: Rect, window: Rect)
     }
     // simple: the switch between the canvas and the simple view, left of Partituras.
     crate::simple::switch(app, ui, Rect::from_min_size(Pos2::new(window.right() - CAPTION_WIDTH - 12.0 - 32.5 * 2.0 - 6.5, window.top()), Vec2::splat(32.5)));
+    // Own (owner request 2026-12-02, BUGS #486): the archive's box, left of the switch.
+    crate::archive::button(app, ui, Rect::from_min_size(Pos2::new(window.right() - CAPTION_WIDTH - 12.0 - 32.5 * 3.0 - 6.5 * 2.0, window.top()), Vec2::splat(32.5)));
     if !app.modules.on("partituras") {
         return; // modules: no partituras pill
     }

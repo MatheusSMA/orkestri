@@ -1,6 +1,7 @@
 // Orkestri: the window (desktop/main.cjs) and what it shows (ui/src/App.jsx).
 // A window app in every build: a debug build too would open a console window on each start.
 #![windows_subsystem = "windows"]
+mod archive; // Own (BUGS #486)
 mod bridge;
 mod canvas;
 mod cards;
@@ -125,7 +126,8 @@ pub struct App {
 
 impl App {
     pub fn workspaces(&self) -> Vec<Workspace> {
-        self.store.state.workspaces.iter().map(Workspace::of).collect()
+        // Own (BUGS #486): an archive (`archiveOf`) is listed in its workspace's box, not as a workspace.
+        self.store.state.workspaces.iter().filter(|w| !w["archiveOf"].is_string()).map(Workspace::of).collect()
     }
     pub fn active_id(&self) -> Option<&str> {
         self.store.state.active_id.as_deref()

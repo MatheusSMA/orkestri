@@ -132,6 +132,8 @@ fn table() -> Vec<Method> {
         r("workspace.duplicate", vec![Id]),
         w("workspace.fromNodes", vec![Id, list(Id, 500)]), // Own (BUGS #423)
         w("workspace.moveNodes", vec![Id, list(Id, 500), Id]), // Own (BUGS #454)
+        w("workspace.archive", vec![Id, list(Id, 500)]), // Own (BUGS #486)
+        w("workspace.unarchive", vec![Id, Id, n(xy())]), // Own (BUGS #486)
         r("workspace.export", vec![Id]),
         r("workspace.import", vec![]),
         r("workspace.getActiveId", vec![]),
@@ -343,7 +345,7 @@ mod tests {
             ("workspace.rename", json!([U, "Renomeado"])), ("workspace.setIcon", json!([U, "picture:a.png"])), ("workspace.setCamera", json!([U, { "x": 12, "y": -8 }, 1.25])),
             ("workspace.setSimpleView", json!([U, { "mode": "simple", "tabs": [U2], "panes": [U2], "focus": 0 }])), // simple
             ("workspace.setPinned", json!([U, true])), ("workspace.update", json!([U, { "name": "Site", "icon": "globe", "color": "#ff3b30", "workingDirectory": "C:\\site" }])),
-            ("workspace.setUnloaded", json!([U, true])), ("workspace.setWsl", json!([U, "Ubuntu"])), ("workspace.duplicate", json!([U])), ("workspace.fromNodes", json!([U, [U2]])), ("workspace.moveNodes", json!([U, [U2], U2])), ("workspace.export", json!([U])), ("workspace.import", json!([])),
+            ("workspace.setUnloaded", json!([U, true])), ("workspace.setWsl", json!([U, "Ubuntu"])), ("workspace.duplicate", json!([U])), ("workspace.fromNodes", json!([U, [U2]])), ("workspace.moveNodes", json!([U, [U2], U2])), ("workspace.archive", json!([U, [U2]])), ("workspace.unarchive", json!([U, U2, { "x": 1, "y": 2 }])), ("workspace.export", json!([U])), ("workspace.import", json!([])),
             ("drawing.create", json!([U, { "tool": "rectangle" }])), ("drawing.patch", json!([U, U2, { "color": "#FF3B30" }])), ("drawing.deleteMany", json!([U, [U2]])),
             ("node.create", json!([U, node()])), ("node.patch", json!([U, U2, { "content": { "kind": "terminal", "patch": { "isManager": true } } }])), ("node.deleteMany", json!([U, [U2]])),
             ("node.duplicate", json!([U, U2, { "x": 10, "y": 20 }])), ("node.setFrame", json!([U, U2, { "x": 40, "y": 40, "width": 640, "height": 420 }])), ("node.setFlags", json!([U, U2, { "isLocked": true }])), ("node.raise", json!([U, U2])),
@@ -399,7 +401,7 @@ mod tests {
     #[test]
     fn the_table_holds_the_methods_and_events() {
         // The inventory of the old app is a file outside this crate; the table itself is the reference here.
-        assert_eq!(methods().len(), 173); // connection.setColor (BUGS #462); workspace.moveNodes (BUGS #454); workspace.fromNodes (BUGS #423); the 157 entries of contract.cjs, pathForFile among them, workspace.setIcon, node.raise, connection.createTerminalLink and updates.peek; simple: workspace.setSimpleView; notebook: connection.createCellConnection; the six of the workspace menu (BUGS #121); workspace.setWsl (BUGS #138)
+        assert_eq!(methods().len(), 175); // workspace.archive and workspace.unarchive (BUGS #486); connection.setColor (BUGS #462); workspace.moveNodes (BUGS #454); workspace.fromNodes (BUGS #423); the 157 entries of contract.cjs, pathForFile among them, workspace.setIcon, node.raise, connection.createTerminalLink and updates.peek; simple: workspace.setSimpleView; notebook: connection.createCellConnection; the six of the workspace menu (BUGS #121); workspace.setWsl (BUGS #138)
         for event in ["terminal.onExit", "terminal.onMemory", "workspace.onChanged", "preferences.onChanged", "terminal.onData", "terminal.onSessionState", "core.transferActive", "core.asksInFlight", "note.onChanged", "agentUsage.onState"] {
             assert!(EVENTS.contains(&event), "{event}");
         }
@@ -495,6 +497,6 @@ mod tests {
         let mut mutating: Vec<&str> = methods().iter().filter(|m| m.mutates).map(|m| m.name).collect();
         mutating.sort();
         assert_eq!(mutating, ["agent.assignRole", "band.addMembers", "band.create", "band.dissolve", "band.move", "band.moveMember", "band.moveMemberTo", "band.removeMember", "band.resize", "band.select", "band.update", "connection.createCellConnection", "connection.createNoteConnection", "connection.createNoteToNoteConnection",
-            "connection.createPortalConnection", "connection.createPortalToPortalConnection", "connection.createTerminalConnection", "connection.createTerminalLink", "connection.delete", "connection.setColor", "drawing.create", "drawing.deleteMany", "drawing.patch", "floor.create", "floor.delete", "floor.deleteIsolated", "floor.land", "floor.rename", "floor.setStatus", "floor.switch", "group.create", "group.dissolve", "group.restore", "group.update", "ide.choose", "node.create", "node.deleteMany", "node.duplicate", "node.patch", "node.raise", "node.setFlags", "node.setFrame", "note.moveFile", "note.rename", "note.saveInApp", "note.write", "noteStack.create", "noteStack.drop", "noteStack.front", "noteStack.insert", "noteStack.rename", "noteStack.reorder", "noteStack.spill", "noteStack.unstack", "partitura.apply", "partitura.create", "partitura.update", "terminal.reload", "terminal.unload", "workspace.fromNodes", "workspace.moveNodes", "workspace.rename", "workspace.setIcon", "workspace.setPinned", "workspace.setUnloaded", "workspace.setWsl", "workspace.update"]);
+            "connection.createPortalConnection", "connection.createPortalToPortalConnection", "connection.createTerminalConnection", "connection.createTerminalLink", "connection.delete", "connection.setColor", "drawing.create", "drawing.deleteMany", "drawing.patch", "floor.create", "floor.delete", "floor.deleteIsolated", "floor.land", "floor.rename", "floor.setStatus", "floor.switch", "group.create", "group.dissolve", "group.restore", "group.update", "ide.choose", "node.create", "node.deleteMany", "node.duplicate", "node.patch", "node.raise", "node.setFlags", "node.setFrame", "note.moveFile", "note.rename", "note.saveInApp", "note.write", "noteStack.create", "noteStack.drop", "noteStack.front", "noteStack.insert", "noteStack.rename", "noteStack.reorder", "noteStack.spill", "noteStack.unstack", "partitura.apply", "partitura.create", "partitura.update", "terminal.reload", "terminal.unload", "workspace.archive", "workspace.fromNodes", "workspace.moveNodes", "workspace.rename", "workspace.setIcon", "workspace.setPinned", "workspace.setUnloaded", "workspace.setWsl", "workspace.unarchive", "workspace.update"]);
     }
 }

@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.132 (2026-12-02)
+
+### New
+
+- An archive beside the simple view's switch: cards dragged onto its box are put away together, resting (their terminals stop); the box lists what was put away, and one dragged onto the canvas comes back there, awake.
+
 ## 0.1.131 (2026-12-02)
 
 ### New

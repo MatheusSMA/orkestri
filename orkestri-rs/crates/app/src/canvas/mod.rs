@@ -646,6 +646,11 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, main: Rect) {
         }
         c.reset(&ws);
     }
+    // Own (BUGS #486): a piece of the archive let go on the canvas comes back there.
+    if let Some((piece, p)) = crate::archive::take_dropped(now / 1000.0).filter(|d| main.contains(d.1)) {
+        let at = c.to_canvas(main, p);
+        crate::archive::unarchive(app, ws["id"].as_str().unwrap_or_default(), &piece, at);
+    }
     ui.ctx().options_mut(|o| o.zoom_with_keyboard = false); // Ctrl+= and Ctrl+- zoom the canvas, not the window
     // modules: what an off module had armed or open on the canvas is let go.
     c.modules = app.modules;
@@ -1130,6 +1135,14 @@ impl Canvas {
                     }
                     self.selected = next;
                 }
+            }
+            // Own (owner request 2026-12-02, BUGS #486): cards let go on the archive's box are put away.
+            Some(Gesture::Drag { resize: None, starts, moved: true, .. }) if button == PointerButton::Primary && crate::archive::over_box(p) => {
+                self.hold = None;
+                self.drop_on = None;
+                self.live.clear();
+                self.selected.clear();
+                crate::archive::archive(app, &scene.id, starts.iter().map(|s| s.0.clone()).collect());
             }
             Some(Gesture::Drag { node, resize, starts, moved, .. }) if button == PointerButton::Primary => self.drag_released(app, scene, &node, resize, &starts, moved),
             Some(Gesture::Rope { id }) => {
