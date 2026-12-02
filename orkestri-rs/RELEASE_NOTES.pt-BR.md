@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.133 (2026-12-02)
+
+### Fixes
+
+- No celular, a mensagem que você manda fica na conversa até o terminal mostrar, mesmo com o agente ainda ocupado.
+
 ## 0.1.132 (2026-12-02)
 
 ### New

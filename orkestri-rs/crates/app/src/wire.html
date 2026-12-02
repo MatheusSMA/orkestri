@@ -881,8 +881,13 @@ function renderChat() {
   const sc = $("#chatScroll"), atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 60;
   if (S.raw) { $("#rawText").textContent = s.lines.join("\n"); if (atEnd) sc.scrollTop = sc.scrollHeight; return; }
   const list = blocks(s.lines).map((b) => ({ k: b.kind === "user" ? "me" : b.kind, text: b.kind === "tool" ? b.title : b.body.join("\n"), body: b.body }));
-  // What was sent from here shows until the screen has it.
-  const sent = (S.sent[id] || []).filter((m) => Date.now() - m.at < 8000 && !list.some((b) => b.k === "me" && b.text.includes(m.text.slice(0, 40))));
+  // What was sent from here shows until the screen has it. Own (owner report 2026-12-02, BUGS #487): an agent still busy
+  // types it only when its turn ends, so it is kept (not 8 s) until seen, matched with the spaces and wraps squeezed out.
+  const flat = (s) => s.replace(/\s+/g, "");
+  const sent = (S.sent[id] || []).filter((m) => {
+    const key = (flat(m.text.split("@")[0]) || flat(m.text)).slice(0, 30);
+    return Date.now() - m.at < 600000 && !list.some((b) => b.k === "me" && flat(b.text).includes(key));
+  });
   S.sent[id] = sent;
   sent.forEach((m) => list.push({ k: "me", text: m.text, local: true }));
   const lastTool = list.map((b) => b.k).lastIndexOf("tool");
