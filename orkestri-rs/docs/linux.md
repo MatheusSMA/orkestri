@@ -49,10 +49,13 @@ Each feature calls a program the distribution provides; without it only that fea
 
 ## Building
 
-The Linux build runs in WSL (Ubuntu-24.04) from this Windows checkout:
+The Linux build runs in a Docker container on the build server, reached over ssh from this Windows checkout:
 
-- `bash tools/linux-sync.sh [cargo args]` copies the sources to `~/orkestri-rs` and runs cargo there (default: check
-  the workspace).
-- `bash tools/appimage.sh` builds the release and packs `dist/Orkestri-x86_64.AppImage`.
+- `bash tools/appimage-remote.sh` (Git Bash) sends the sources to the ssh host `orkestri-build` (`~/.ssh/config`, or
+  `ORK_LINUX_HOST`) under `~/11docker/containers/orkestri-build`, builds the image from `tools/linux-build.Dockerfile`
+  once, runs `tools/appimage.sh` in it (rustup, cargo's cache and the target kept in the volume `orkestri-root`) and
+  brings `dist/Orkestri-x86_64.AppImage` back.
 - `tools/release.ps1` runs it, signs the AppImage into `latest-linux.json` (`ork-release pack-file`) and publishes
   both with the Windows assets.
+- `bash tools/linux-sync.sh [cargo args]` still runs cargo in WSL (Ubuntu-24.04) on a copy in `~/orkestri-rs`, for a
+  quick check on this PC (default: check the workspace).
