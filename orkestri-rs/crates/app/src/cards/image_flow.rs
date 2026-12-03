@@ -110,25 +110,43 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     draw::fill(ui, badge, 8.0 * z, if ok { t.success.gamma_multiply(0.12) } else { t.warning.gamma_multiply(0.15) });
     draw::text(ui, left + 10.0 * z, y + 7.0 * z, 16.0 * z, &line, sans(11.5 * z, 600.0), t.fg, Align2::LEFT_TOP, Some(width - 20.0 * z));
     y += 42.0 * z;
-    // Direção criativa.
+    // Direção criativa. Own (owner request 2026-12-03, BUGS #501): optional, switched off by the box beside its title (an
+    // agent that has its own prompt only needs the delivery settings and gives its images back with `deliver`).
     let label = |ui: &Ui, y: f32, text: &str| draw::text(ui, left, y, 16.0 * z, text, sans(11.0 * z, 700.0), t.fg_muted, Align2::LEFT_TOP, None);
-    label(ui, y, pick(app, "DIREÇÃO CRIATIVA", "CREATIVE DIRECTION"));
+    let on = f["directionOff"] != true;
+    let switch = Rect::from_min_size(Pos2::new(left, y - 1.0 * z), Vec2::splat(16.0 * z));
+    let sw = ui.interact(switch.union(Rect::from_min_size(switch.min, Vec2::new(150.0 * z, 16.0 * z))), Id::NULL.with(("flow-direction-on", &node)), Sense::click())
+        .on_hover_text(pick(app, "Usar a direção criativa (desligada: o agente usa o prompt dele)", "Use the creative direction (off: the agent uses its own prompt)"));
+    draw::rounded(ui, switch, 4.0 * z, if on { t.accent } else { Color32::TRANSPARENT }, Stroke::new(1.5 * z, if on { t.accent } else { t.border }));
+    if on {
+        app.glyphs.paint(ui, "check", switch.center() - Vec2::splat(5.5 * z), 11.0 * z, 2.5, Color32::WHITE);
+    }
+    if sw.clicked() {
+        fields["directionOff"] = json!(on);
+    }
+    draw::text(ui, switch.right() + 6.0 * z, y, 16.0 * z, pick(app, "DIREÇÃO CRIATIVA", "CREATIVE DIRECTION"), sans(11.0 * z, 700.0), t.fg_muted, Align2::LEFT_TOP, None);
     y += 20.0 * z;
-    let area = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, 110.0 * z));
-    draw::rounded(ui, area, 8.0 * z, t.bg, Stroke::new(z, t.border));
     let mut direction = f["direction"].as_str().unwrap_or_default().to_owned();
-    if direction.is_empty() {
-        draw::text(ui, left + 8.0 * z, y + 8.0 * z, 16.0 * z, pick(app, "Descreva a imagem: assunto, estilo, cores, luz…", "Describe the image: subject, style, colours, light…"), sans(12.0 * z, 400.0), t.fg_muted.gamma_multiply(0.6), Align2::LEFT_TOP, Some(width - 16.0 * z));
+    if !on {
+        draw::text(ui, left, y, 16.0 * z, pick(app, "Desligada: o agente gera com o prompt dele e entrega aqui.", "Off: the agent makes them with its own prompt and delivers here."), sans(11.5 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some(width));
+        y += 30.0 * z;
     }
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area.shrink(8.0 * z)));
-    child.set_clip_rect(area.intersect(ui.clip_rect()));
-    let edit = egui::TextEdit::multiline(&mut direction).id(Id::NULL.with(("flow-direction", &node))).frame(egui::Frame::NONE).char_limit(32000)
-        .font(egui::FontId::new(12.0 * z, crate::editor::family(ui, crate::editor::SANS, 0).0)).text_color(t.fg).desired_width(width - 16.0 * z);
-    if egui::ScrollArea::vertical().id_salt(("flow-scroll", &node)).show(&mut child, |ui| ui.add(edit)).inner.changed() {
-        fields["direction"] = json!(direction);
+    let area = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, if on { 110.0 } else { 0.0 } * z));
+    if on {
+        draw::rounded(ui, area, 8.0 * z, t.bg, Stroke::new(z, t.border));
+        if direction.is_empty() {
+            draw::text(ui, left + 8.0 * z, y + 8.0 * z, 16.0 * z, pick(app, "Descreva a imagem: assunto, estilo, cores, luz…", "Describe the image: subject, style, colours, light…"), sans(12.0 * z, 400.0), t.fg_muted.gamma_multiply(0.6), Align2::LEFT_TOP, Some(width - 16.0 * z));
+        }
+        let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area.shrink(8.0 * z)));
+        child.set_clip_rect(area.intersect(ui.clip_rect()));
+        let edit = egui::TextEdit::multiline(&mut direction).id(Id::NULL.with(("flow-direction", &node))).frame(egui::Frame::NONE).char_limit(32000)
+            .font(egui::FontId::new(12.0 * z, crate::editor::family(ui, crate::editor::SANS, 0).0)).text_color(t.fg).desired_width(width - 16.0 * z);
+        if egui::ScrollArea::vertical().id_salt(("flow-scroll", &node)).show(&mut child, |ui| ui.add(edit)).inner.changed() {
+            fields["direction"] = json!(direction);
+        }
+        draw::text(ui, area.right(), area.bottom() + 2.0 * z, 14.0 * z, &format!("{}/32000", direction.chars().count()), mono(9.5 * z), t.fg_muted, Align2::RIGHT_TOP, None);
+        y = area.bottom() + 22.0 * z;
     }
-    draw::text(ui, area.right(), area.bottom() + 2.0 * z, 14.0 * z, &format!("{}/32000", direction.chars().count()), mono(9.5 * z), t.fg_muted, Align2::RIGHT_TOP, None);
-    y = area.bottom() + 22.0 * z;
     // Entrega: size, results, transparency.
     label(ui, y, pick(app, "ENTREGA", "DELIVERY"));
     y += 20.0 * z;
@@ -205,34 +223,36 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     } else if let Some(said) = run["said"].as_str() {
         draw::text(ui, left, y, 16.0 * z, said, sans(12.0 * z, 500.0), t.fg_muted, Align2::LEFT_TOP, Some(width));
     }
-    let go = Rect::from_min_size(Pos2::new(left, r.bottom() - 46.0 * z), Vec2::new(width, 34.0 * z));
-    let can = ok && !running && !direction.trim().is_empty() && !root.is_empty();
-    let gh = ui.interact(go, Id::NULL.with(("flow-go", &node)), if can { Sense::click() } else { Sense::hover() });
-    draw::fill(ui, go, 9.0 * z, if can { t.accent } else { t.fg.gamma_multiply(0.1) });
-    draw::text(ui, go.center().x, go.top() + 8.0 * z, 18.0 * z, if running { pick(app, "Gerando…", "Generating…") } else { pick(app, "Gerar", "Generate") }, sans(13.0 * z, 700.0), if can { Color32::WHITE } else { t.fg_muted }, Align2::CENTER_TOP, None);
-    // Own (owner report 2026-12-03, BUGS #500: "o codex tá usando o mouse para mexer no fluxo de imagem"): a linked agent
-    // presses Gerar through the connection, `orkestri card write "Card" '{"generate": true}'`, read back as `run`.
-    let asked = f["generate"] == true;
-    if asked {
-        fields["generate"] = Value::Null;
-        if !can && !running {
-            let why = if direction.trim().is_empty() { pick(app, "Escreva a direção criativa antes de gerar", "Write the creative direction before generating") } else { pick(app, "Sem executor ou pasta do workspace para gerar", "No executor or workspace folder to generate with") };
-            fields["run"] = json!({ "done": true, "said": why });
+    // Own (owner report 2026-12-03, BUGS #500, #501: "o codex tá usando o mouse para mexer no fluxo de imagem", "se ele sabe
+    // o prompt n precisa se remandar"): a linked agent makes the images with its own prompt to the card's settings and
+    // gives them back, `orkestri card write "Card" '{"deliver": ["<png>", …]}'`: those that are PNGs of the size asked go
+    // on the canvas beside the card, as a run's do, and `run` says how many.
+    if let Some(given) = f["deliver"].as_array() {
+        fields["deliver"] = Value::Null;
+        let given: Vec<String> = given.iter().filter_map(|p| p.as_str().map(str::to_owned)).collect();
+        let (good, bad): (Vec<String>, Vec<String>) = given.into_iter().partition(|p| valid(std::path::Path::new(p), &size));
+        if !good.is_empty() {
+            super::ask_attach(ui, &node, &good);
         }
+        let mut said = format!("{} {}", good.len(), pick(app, "imagem(ns) do agente, no canvas", "image(s) from the agent, on the canvas"));
+        if !bad.is_empty() {
+            said += &format!("; {} {}", bad.len(), pick(app, "recusada(s): não é PNG ou o tamanho não bate", "refused: not a PNG or not the size asked"));
+        }
+        fields["run"] = json!({ "paths": good, "refused": bad, "size": size, "done": true, "said": said });
     }
-    if gh.clicked() || (asked && can) {
+    let go = Rect::from_min_size(Pos2::new(left, r.bottom() - 46.0 * z), Vec2::new(width, 34.0 * z));
+    let can = on && ok && !running && !direction.trim().is_empty() && !root.is_empty();
+    let gh = on.then(|| ui.interact(go, Id::NULL.with(("flow-go", &node)), if can { Sense::click() } else { Sense::hover() }));
+    if on {
+        draw::fill(ui, go, 9.0 * z, if can { t.accent } else { t.fg.gamma_multiply(0.1) });
+        draw::text(ui, go.center().x, go.top() + 8.0 * z, 18.0 * z, if running { pick(app, "Gerando…", "Generating…") } else { pick(app, "Gerar", "Generate") }, sans(13.0 * z, 700.0), if can { Color32::WHITE } else { t.fg_muted }, Align2::CENTER_TOP, None);
+    }
+    if gh.is_some_and(|g| g.clicked()) {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let dir = std::path::Path::new(&root).join(folder.replace('/', "\\"));
         let _ = std::fs::create_dir_all(&dir);
         let paths: Vec<String> = (1..=count).map(|i| dir.join(format!("{prefix}-{stamp}-{i}.png")).to_string_lossy().into_owned()).collect();
         let text = job(&direction, &size, count as usize, transparent, &paths);
-        // Own (owner report 2026-12-03, BUGS #500: "ele gera e manda outra mensagem denovo para ele mesmo"): asked by an
-        // agent, nothing is typed: the job waits in `run.job` for it to read and do in the same turn.
-        if asked && !gh.clicked() {
-            fields["run"] = json!({ "paths": paths, "size": size, "started": stamp as f64, "done": false, "job": text });
-            patch(app, card.workspace_id, &node, fields);
-            return;
-        }
         let terminal = execs[0].0.clone();
         // Typed as a prompt (the same delivery the composer uses).
         let sent = app.store.call("prompter.deliver", vec![json!(terminal), json!(text), json!([{ "kind": "text", "text": text }])]);

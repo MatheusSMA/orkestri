@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.140 (2026-12-03)
+
+### New
+
+- Fluxo de imagens: a direção criativa é opcional (uma caixa ao lado do título desliga). O agente com o prompt dele lê o tamanho e as configurações do card, gera as imagens e entrega pro card, que põe no canvas: sem mensagem indo e voltando.
+
 ## 0.1.139 (2026-12-03)
 
 ### Fixes

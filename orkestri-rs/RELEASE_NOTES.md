@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.140 (2026-12-03)
+
+### New
+
+- Image flow: the creative direction is optional (a box beside its title turns it off). An agent with its own prompt reads the card's size and settings, makes the images and hands them to the card, which puts them on the canvas: no message back and forth.
+
 ## 0.1.139 (2026-12-03)
 
 ### Fixes
