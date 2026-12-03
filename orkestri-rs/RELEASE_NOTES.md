@@ -20,7 +20,7 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
-## 0.1.138 (2026-12-02)
+## 0.1.138 (2026-12-03)
 
 ### New
 
@@ -32,7 +32,8 @@ outside a bullet list, or an extension bullet without its id.
 
 ### Extensions
 
-- FigCraft and PhotoCraft 1.2.6: agents can open and export files in any folder (they were confined to the card's folder).
+- orkestri.figcraft: agents open and export files in any folder (they were confined to the card's folder).
+- orkestri.photocraft: agents open and export files in any folder (they were confined to the card's folder).
 
 ## 0.1.137 (2026-12-02)
 
