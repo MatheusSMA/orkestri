@@ -210,7 +210,17 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     let gh = ui.interact(go, Id::NULL.with(("flow-go", &node)), if can { Sense::click() } else { Sense::hover() });
     draw::fill(ui, go, 9.0 * z, if can { t.accent } else { t.fg.gamma_multiply(0.1) });
     draw::text(ui, go.center().x, go.top() + 8.0 * z, 18.0 * z, if running { pick(app, "Gerando…", "Generating…") } else { pick(app, "Gerar", "Generate") }, sans(13.0 * z, 700.0), if can { Color32::WHITE } else { t.fg_muted }, Align2::CENTER_TOP, None);
-    if gh.clicked() {
+    // Own (owner report 2026-12-03, BUGS #500: "o codex tá usando o mouse para mexer no fluxo de imagem"): a linked agent
+    // presses Gerar through the connection, `orkestri card write "Card" '{"generate": true}'`, read back as `run`.
+    let asked = f["generate"] == true;
+    if asked {
+        fields["generate"] = Value::Null;
+        if !can && !running {
+            let why = if direction.trim().is_empty() { pick(app, "Escreva a direção criativa antes de gerar", "Write the creative direction before generating") } else { pick(app, "Sem executor ou pasta do workspace para gerar", "No executor or workspace folder to generate with") };
+            fields["run"] = json!({ "done": true, "said": why });
+        }
+    }
+    if gh.clicked() || (asked && can) {
         let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
         let dir = std::path::Path::new(&root).join(folder.replace('/', "\\"));
         let _ = std::fs::create_dir_all(&dir);

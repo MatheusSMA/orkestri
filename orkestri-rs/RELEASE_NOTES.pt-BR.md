@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.139 (2026-12-03)
+
+### Fixes
+
+- Os agentes usam o card Fluxo de imagens pela conexão (o Gerar dele), em vez de clicar com o mouse.
+
 ## 0.1.138 (2026-12-03)
 
 ### New

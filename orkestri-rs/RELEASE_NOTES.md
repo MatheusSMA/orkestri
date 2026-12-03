@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.139 (2026-12-03)
+
+### Fixes
+
+- Agents run the Image flow card through their connection (its Generate), instead of clicking it with the mouse.
+
 ## 0.1.138 (2026-12-03)
 
 ### New
