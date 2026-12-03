@@ -226,6 +226,13 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         let _ = std::fs::create_dir_all(&dir);
         let paths: Vec<String> = (1..=count).map(|i| dir.join(format!("{prefix}-{stamp}-{i}.png")).to_string_lossy().into_owned()).collect();
         let text = job(&direction, &size, count as usize, transparent, &paths);
+        // Own (owner report 2026-12-03, BUGS #500: "ele gera e manda outra mensagem denovo para ele mesmo"): asked by an
+        // agent, nothing is typed: the job waits in `run.job` for it to read and do in the same turn.
+        if asked && !gh.clicked() {
+            fields["run"] = json!({ "paths": paths, "size": size, "started": stamp as f64, "done": false, "job": text });
+            patch(app, card.workspace_id, &node, fields);
+            return;
+        }
         let terminal = execs[0].0.clone();
         // Typed as a prompt (the same delivery the composer uses).
         let sent = app.store.call("prompter.deliver", vec![json!(terminal), json!(text), json!([{ "kind": "text", "text": text }])]);
