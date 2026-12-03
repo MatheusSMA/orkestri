@@ -385,4 +385,19 @@ agentId: x1".into() }]);
         apply(&mut list, &[Heard::Cleared]);
         assert!(list.is_empty());
     }
+
+    /// A real Claude Code transcript replayed through the tab: `ORK_TRANSCRIPT=<file.jsonl> cargo test ... -- --ignored
+    /// --nocapture replays_a_transcript`; prints each task as the tab has it.
+    #[test]
+    #[ignore]
+    fn replays_a_transcript() {
+        let text = std::fs::read_to_string(std::env::var("ORK_TRANSCRIPT").unwrap()).unwrap();
+        let mut list = vec![];
+        for line in text.lines().filter_map(|l| serde_json::from_str(l).ok()) {
+            apply(&mut list, &ork_desktop::transcript::claude(&line));
+        }
+        for t in &list {
+            println!("{} {} bg={} ended={:?} task_id={:?} {}", t.id, t.kind, t.background, t.ended, t.task_id, t.title);
+        }
+    }
 }

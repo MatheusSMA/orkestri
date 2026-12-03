@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.138 (2026-12-02)
+
+### Extensions
+
+- FigCraft e PhotoCraft 1.2.6: os agentes abrem e exportam arquivos em qualquer pasta (antes só na pasta do card).
+
 ## 0.1.137 (2026-12-02)
 
 ### New
