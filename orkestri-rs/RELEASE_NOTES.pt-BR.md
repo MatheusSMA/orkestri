@@ -8,6 +8,10 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.138 (2026-12-02)
 
+### New
+
+- Clicar num subagente na aba de tarefas do terminal mostra a conversa inteira dele (o que pediram, o que ele disse, as ferramentas que usou); outro clique volta pro terminal.
+
 ### Fixes
 
 - Mensagem de um agente pra outro não fica mais parada no campo do destino sem enviar: o Enter agora espera o destino receber o texto inteiro (mensagens longas pro Codex ficavam ali).

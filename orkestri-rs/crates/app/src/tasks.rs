@@ -7,6 +7,7 @@ use crate::draw::{self, mono, sans};
 use eframe::egui::{self, Align2, Id, Pos2, Rect, Sense, Stroke, Vec2};
 use ork_desktop::transcript::Heard;
 use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -99,8 +100,61 @@ fn now_ms() -> i64 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as i64)
 }
 
+/// Own (BUGS #499): the transcript each terminal's agent writes, by terminal id: its sub-agents' sit beside it.
+static SESSIONS: Mutex<Option<HashMap<String, PathBuf>>> = Mutex::new(None);
+
+/// Own (owner request 2026-12-03, BUGS #499: "ao clicar no subagente ... levar pra conversa dele"): the conversation of
+/// sub-agent `task` (its call id) of terminal `terminal`, as rows of (text, kind: 0 its words, 1 what it was asked,
+/// 2 a tool it ran). Claude Code writes it to `<session>/subagents/agent-<id>.jsonl`, named by the `toolUseId` of the
+/// `.meta.json` beside it. None when there is no such file.
+fn conversation(terminal: &str, task: &str) -> Option<Vec<(String, u8)>> {
+    // ponytail: the whole file parsed again when it grew, a sub-agent's is a few MB at most; a Tail if it ever lags.
+    static READ: Mutex<Option<HashMap<String, (u64, Vec<(String, u8)>)>>> = Mutex::new(None);
+    let session = SESSIONS.lock().unwrap().as_ref()?.get(terminal)?.clone();
+    let dir = session.with_extension("").join("subagents");
+    let meta = std::fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.to_string_lossy().ends_with(".meta.json") && std::fs::read(p).ok().and_then(|b| serde_json::from_slice::<serde_json::Value>(&b).ok()).is_some_and(|m| m["toolUseId"] == task)
+    })?;
+    let path = PathBuf::from(format!("{}.jsonl", meta.to_string_lossy().trim_end_matches(".meta.json")));
+    let len = std::fs::metadata(&path).ok()?.len();
+    let mut read = READ.lock().unwrap();
+    let read = read.get_or_insert_with(HashMap::new);
+    if let Some((_, rows)) = read.get(task).filter(|(at, _)| *at == len) {
+        return Some(rows.clone());
+    }
+    let mut rows = vec![];
+    for line in std::fs::read_to_string(&path).ok()?.lines() {
+        let Ok(mut line) = serde_json::from_str::<serde_json::Value>(line) else { continue };
+        // Every line of a sub-agent's file is on its side chain, which the main conversation's reading leaves out.
+        line["isSidechain"] = false.into();
+        for h in ork_desktop::transcript::claude(&line) {
+            match h {
+                Heard::Person(t) => rows.push((t, 1)),
+                Heard::Agent(t) => rows.push((t, 0)),
+                Heard::Tool { title, .. } => rows.push((title, 2)),
+                _ => {}
+            }
+        }
+    }
+    read.insert(task.to_owned(), (len, rows.clone()));
+    Some(rows)
+}
+
+/// `text` cut into lines of at most `n` characters, its own line breaks kept.
+fn wrap(text: &str, n: usize) -> Vec<String> {
+    let n = n.max(8);
+    text.lines().flat_map(|l| {
+        let chars: Vec<char> = l.chars().collect();
+        if chars.is_empty() { vec![String::new()] } else { chars.chunks(n).map(|c| c.iter().collect()).collect() }
+    }).collect()
+}
+
 /// What terminal `terminal`'s transcript said: its tasks begun and ended (a new conversation starts them over).
-pub fn heard(terminal: &str, said: &[Heard]) {
+/// `session` is the transcript read (BUGS #499).
+pub fn heard(terminal: &str, session: Option<&Path>, said: &[Heard]) {
+    if let Some(s) = session {
+        SESSIONS.lock().unwrap().get_or_insert_with(HashMap::new).insert(terminal.to_owned(), s.to_owned());
+    }
     let mut all = TASKS.lock().unwrap();
     let list = all.get_or_insert_with(HashMap::new).entry(terminal.to_owned()).or_default();
     apply(list, said);
@@ -313,14 +367,40 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, terminal: &str, r: Rect, z: f32) {
         let lh = 15.0 * z;
         let file_row = if task.file.is_some() { 26.0 * z } else { 0.0 };
         let room = ((sheet.height() - 46.0 * z - file_row) / lh).max(1.0) as usize;
-        let text = match &task.file { Some(f) => tail(f), None => task.output.clone() };
-        let mut lines = last_lines(&text, room);
+        // Own (BUGS #499): a sub-agent shows its whole conversation, its newest at the bottom, the wheel going back.
+        let convo = (task.kind == "agent").then(|| conversation(terminal, &task.id)).flatten().filter(|rows| !rows.is_empty());
+        let mut lines: Vec<(String, egui::Color32)> = match convo {
+            Some(rows) => {
+                let per = ((sheet.width() - 24.0 * z) / draw::width(ui, "M", mono(12.0 * z)).max(1.0)) as usize;
+                let mut all = vec![];
+                for (text, kind) in rows {
+                    let (lead, ink) = match kind { 1 => ("› ", t.accent), 2 => ("• ", t.fg_muted), _ => ("", t.fg) };
+                    all.extend(wrap(&format!("{lead}{text}"), per).into_iter().map(|l| (l, ink)));
+                    all.push((String::new(), t.fg));
+                }
+                let back_id = Id::NULL.with(("ork-tasks-back", terminal, &task.id));
+                let mut back: f32 = ui.data(|d| d.get_temp(back_id)).unwrap_or(0.0);
+                if ui.rect_contains_pointer(sheet) {
+                    back += ui.input(|i| i.smooth_scroll_delta.y) / lh;
+                }
+                back = back.clamp(0.0, all.len().saturating_sub(room) as f32);
+                ui.data_mut(|d| d.insert_temp(back_id, back));
+                let end = all.len() - back as usize;
+                all.drain(end..);
+                all.drain(..end.saturating_sub(room));
+                all
+            }
+            None => {
+                let text = match &task.file { Some(f) => tail(f), None => task.output.clone() };
+                last_lines(&text, room).into_iter().map(|l| (l, t.fg)).collect()
+            }
+        };
         if lines.is_empty() {
             let none = if task.kind == "agent" { pick("O subagente responde quando terminar.", "The sub-agent answers when it ends.") } else { pick("Nada escrito ainda.", "Nothing written yet.") };
-            lines.push(none.to_owned());
+            lines.push((none.to_owned(), t.fg));
         }
-        for (i, line) in lines.iter().enumerate() {
-            draw::text(ui, sheet.left() + 12.0 * z, sheet.top() + 42.0 * z + i as f32 * lh, lh, line, mono(12.0 * z), t.fg, Align2::LEFT_TOP, Some(sheet.width() - 24.0 * z));
+        for (i, (line, ink)) in lines.iter().enumerate() {
+            draw::text(ui, sheet.left() + 12.0 * z, sheet.top() + 42.0 * z + i as f32 * lh, lh, line, mono(12.0 * z), *ink, Align2::LEFT_TOP, Some(sheet.width() - 24.0 * z));
         }
         let mut on_file = false;
         if let Some(f) = &task.file {
@@ -396,8 +476,37 @@ agentId: x1".into() }]);
         for line in text.lines().filter_map(|l| serde_json::from_str(l).ok()) {
             apply(&mut list, &ork_desktop::transcript::claude(&line));
         }
+        let session = std::path::PathBuf::from(std::env::var("ORK_TRANSCRIPT").unwrap());
+        SESSIONS.lock().unwrap().get_or_insert_with(HashMap::new).insert("T".into(), session);
         for t in &list {
             println!("{} {} bg={} ended={:?} task_id={:?} {}", t.id, t.kind, t.background, t.ended, t.task_id, t.title);
+            // BUGS #499: the conversation the tab shows when the sub-agent is pressed.
+            for (text, kind) in conversation("T", &t.id).unwrap_or_default().iter().take(6) {
+                println!("  [{kind}] {}", text.chars().take(100).collect::<String>().replace('\n', " "));
+            }
         }
+    }
+
+    /// BUGS #499: a sub-agent's file is found by the call id in the `.meta.json` beside it, and read though every line of
+    /// it is on the side chain.
+    #[test]
+    fn a_sub_agent_shows_its_own_conversation() {
+        let dir = std::env::temp_dir().join(format!("ork-tasks-499-{}", std::process::id()));
+        let subs = dir.join("s1").join("subagents");
+        std::fs::create_dir_all(&subs).unwrap();
+        std::fs::write(subs.join("agent-x1.meta.json"), r#"{"agentType":"Explore","toolUseId":"toolu_1"}"#).unwrap();
+        let lines = [
+            r#"{"type":"user","isSidechain":true,"message":{"role":"user","content":"find the lane"}}"#,
+            r#"{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"Looking."},{"type":"tool_use","id":"t1","name":"Grep","input":{"pattern":"lane"}}]}}"#,
+            r#"{"type":"assistant","isSidechain":true,"message":{"content":[{"type":"text","text":"Found it."}],"stop_reason":"end_turn"}}"#,
+        ];
+        std::fs::write(subs.join("agent-x1.jsonl"), lines.join("\n")).unwrap();
+        heard("T499", Some(&dir.join("s1.jsonl")), &[]);
+        let rows = conversation("T499", "toolu_1").unwrap();
+        assert_eq!(rows.iter().map(|r| r.1).collect::<Vec<_>>(), [1, 0, 2, 0]);
+        assert_eq!((rows[0].0.as_str(), rows[3].0.as_str()), ("find the lane", "Found it."));
+        assert!(conversation("T499", "toolu_2").is_none(), "another call has no file");
+        assert_eq!(wrap("abcdefghij\n\nxy", 8), ["abcdefgh", "ij", "", "xy"]);
+        let _ = std::fs::remove_dir_all(dir);
     }
 }

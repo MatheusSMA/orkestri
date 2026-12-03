@@ -22,6 +22,10 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.138 (2026-12-02)
 
+### New
+
+- Pressing a sub-agent in a terminal's tasks tab shows its whole conversation (what it was asked, what it said, the tools it ran); press it again to go back to the terminal.
+
 ### Fixes
 
 - A message from one agent to another no longer stays in the target's field unsent: the Enter now waits until the target has taken in the whole text (long messages to Codex were left there).
