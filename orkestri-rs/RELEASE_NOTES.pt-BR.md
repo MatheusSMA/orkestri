@@ -8,6 +8,10 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.138 (2026-12-02)
 
+### Fixes
+
+- Mensagem de um agente pra outro não fica mais parada no campo do destino sem enviar: o Enter agora espera o destino receber o texto inteiro (mensagens longas pro Codex ficavam ali).
+
 ### Extensions
 
 - FigCraft e PhotoCraft 1.2.6: os agentes abrem e exportam arquivos em qualquer pasta (antes só na pasta do card).

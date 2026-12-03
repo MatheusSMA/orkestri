@@ -22,6 +22,10 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.138 (2026-12-02)
 
+### Fixes
+
+- A message from one agent to another no longer stays in the target's field unsent: the Enter now waits until the target has taken in the whole text (long messages to Codex were left there).
+
 ### Extensions
 
 - FigCraft and PhotoCraft 1.2.6: agents can open and export files in any folder (they were confined to the card's folder).

@@ -376,6 +376,8 @@ fn beside(w: &Value, terminal: &Value, size: (f64, f64)) -> Value {
 
 /// How long a message waits for its target's program to take input (an agent CLI may take a while to boot).
 pub const READY_LIMIT: std::time::Duration = std::time::Duration::from_secs(90);
+/// Own (BUGS #498): the longest a message's Enter waits for the target to show the text and go quiet.
+pub const ENTER_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub struct Facade { sup: Supervisor, d: Arc<dyn Desktop>, data_dir: String, management: Option<Arc<Management>>, deletions: Mutex<HashMap<String, Value>>, typing: Mutex<HashMap<String, Arc<Mutex<()>>>> }
 
@@ -1151,9 +1153,21 @@ impl Facade {
         let _typing = gate.lock().unwrap_or_else(|e| e.into_inner());
         let plan =self.sup.request("promptDeliveryPlan", json!({ "stage": "full", "text": text, "bracketed": self.d.bracketed_paste(&id), "local": true }))?;
         let mut enters = 0;
+        let before = self.d.visible_text(&id, 40);
         for step in list(&plan, "writes") {
-            if let Some(ms) = step["delayMs"].as_f64().filter(|m| *m > 0.0) { std::thread::sleep(std::time::Duration::from_millis(ms as u64)); }
             let data = step["data"].as_str().unwrap_or("");
+            if let Some(ms) = step["delayMs"].as_f64().filter(|m| *m > 0.0) {
+                let (start, min) = (std::time::Instant::now(), std::time::Duration::from_millis(ms as u64));
+                std::thread::sleep(min);
+                // Own (BUGS #498): an Enter read inside a paste's burst of keys is a new line (Codex on Windows), so it
+                // waits until the target shows the text and stays quiet for a moment; ENTER_LIMIT for a busy screen.
+                if data == "\r" {
+                    while start.elapsed() < ENTER_LIMIT && self.d.is_running(&id)
+                        && (self.d.visible_text(&id, 40) == before || self.d.quiet_ms(&id).is_some_and(|q| q < 250)) {
+                        std::thread::sleep(std::time::Duration::from_millis(50));
+                    }
+                }
+            }
             self.d.write(&id, data);
             if data == "\r" { enters += 1; }
         }
@@ -1910,6 +1924,7 @@ pub(crate) mod tests {
         std::thread::sleep(Duration::from_millis(150));
         assert!(fake.writes.lock().unwrap().is_empty(), "nothing is typed before the agent takes input");
         *fake.states.lock().unwrap() = Some((true, false, true));
+        shows_what_it_got(&fake);
         assert_eq!(typing.join().unwrap(), json!({ "delivered": true }));
         assert!(started.elapsed() < Duration::from_secs(3));
         assert_eq!(*fake.writes.lock().unwrap(), [(B.to_string(), "\x1b[200~Alpha:\nhi\x1b[201~".to_string()), (B.to_string(), "\r".to_string())]);
@@ -1918,5 +1933,39 @@ pub(crate) mod tests {
         assert_eq!(facade.query("visibleContent", &json!({ "terminalId": B })).unwrap().unwrap()["processRunning"], false);
         *fake.states.lock().unwrap() = Some((false, true, false));
         assert_eq!(facade.query("visibleContent", &json!({ "terminalId": B })).unwrap().unwrap()["processRunning"], true, "a terminal being made takes messages");
+    }
+
+    /// The target's screen shows the text once something was typed into it, as a program reading its input would.
+    fn shows_what_it_got(fake: &Arc<Fake>) {
+        let fake = fake.clone();
+        std::thread::spawn(move || {
+            while fake.writes.lock().unwrap().is_empty() { std::thread::sleep(Duration::from_millis(5)); }
+            fake.files.lock().unwrap().insert(format!("screen:{B}"), "> Alpha: hi".into());
+        });
+    }
+
+    // BUGS #498 (owner, 2026-12-03): a long message stayed in Codex's field, not sent. On Windows Codex reads a paste as
+    // a burst of keys and takes an Enter read within 120 ms of the last one for a new line; the Enter went at a fixed
+    // 750 ms, before Codex had read the 3.5 KB. The Enter waits until the target shows the text and is quiet again;
+    // a screen that never settles (an agent at work) gets it after ENTER_LIMIT.
+    #[test]
+    fn the_enter_waits_until_the_target_shows_the_message() {
+        let plan = |ty: &str, p: &Value| Ok(if ty == "promptDeliveryPlan" { crate::delivery::plan(p).unwrap() } else { json!({ "action": "done" }) });
+        let (facade, fake, _, _) = setup(plan, json!({}));
+        *fake.states.lock().unwrap() = Some((true, false, true));
+        fake.files.lock().unwrap().insert(format!("screen:{B}"), ">".into());
+        let f = facade.clone();
+        let typing = std::thread::spawn(move || f.query("deliverPrompt", &json!({ "terminalId": B, "text": "Alpha:\nhi" })).unwrap().unwrap());
+        std::thread::sleep(Duration::from_millis(1200));
+        assert_eq!(fake.writes.lock().unwrap().len(), 1, "no Enter while the screen does not show the text yet");
+        fake.files.lock().unwrap().insert(format!("screen:{B}"), "> Alpha: hi".into());
+        assert_eq!(typing.join().unwrap(), json!({ "delivered": true }));
+        assert_eq!(fake.writes.lock().unwrap().last().unwrap().1, "\r");
+        // Never shown: the Enter goes anyway at the limit, once.
+        fake.writes.lock().unwrap().clear();
+        let started = std::time::Instant::now();
+        assert_eq!(facade.query("deliverPrompt", &json!({ "terminalId": B, "text": "again" })).unwrap().unwrap(), json!({ "delivered": true }));
+        assert!((ENTER_LIMIT..ENTER_LIMIT + Duration::from_secs(1)).contains(&started.elapsed()));
+        assert_eq!(fake.writes.lock().unwrap().iter().filter(|w| w.1 == "\r").count(), 1);
     }
 }
