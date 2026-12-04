@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.144 (2026-12-04)
+
+### Fixes
+
+- Links in Settings and on the canvas cards open in your browser again, such as a GitHub @ in Acknowledgements.
+
 ## 0.1.143 (2026-12-04)
 
 ### New

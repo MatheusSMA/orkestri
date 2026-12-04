@@ -428,14 +428,6 @@ impl eframe::App for App {
                 self.glyphs.paint(ui, glyph, at, 20.0, 2.0, egui::Color32::WHITE);
             });
         }
-        let links: Vec<String> = ui.ctx().output_mut(|o| {
-            let mut links = vec![];
-            o.commands.retain(|c| match c { egui::OutputCommand::OpenUrl(u) => { links.push(u.url.clone()); false } _ => true });
-            links
-        });
-        for link in links {
-            let _ = desktop_host::open_as_person(&link);
-        }
         crashlog::at("settings::follow");
         settings::follow(self, ui);
         crashlog::at("extensions::frame");
@@ -529,6 +521,16 @@ impl eframe::App for App {
         wire::frame(self, ui);
         spotify::frame(self);
         notifications::clicked(self);
+        // BUGS #216's links, taken last (BUGS #507): eframe is built without its `links` feature, so a link asked for
+        // after this point (the canvas, the settings) was dropped at the frame's end and opened nothing.
+        let links: Vec<String> = ui.ctx().output_mut(|o| {
+            let mut links = vec![];
+            o.commands.retain(|c| match c { egui::OutputCommand::OpenUrl(u) => { links.push(u.url.clone()); false } _ => true });
+            links
+        });
+        for link in links {
+            let _ = desktop_host::open_as_person(&link);
+        }
         crashlog::frame_end();
     }
 }

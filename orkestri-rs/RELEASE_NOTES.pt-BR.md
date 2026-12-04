@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.144 (2026-12-04)
+
+### Fixes
+
+- Os links dos Ajustes e dos cards do canvas voltam a abrir no seu navegador, como o @ do GitHub nos Agradecimentos.
+
 ## 0.1.143 (2026-12-04)
 
 ### New
