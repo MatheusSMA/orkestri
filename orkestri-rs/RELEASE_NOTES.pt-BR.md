@@ -11,6 +11,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### New
 
 - Ajustes › Sobre › Agradecimentos: cada pessoa agora aparece com o avatar e o @ do GitHub, que abre o perfil.
+- Kanban: arraste uma coluna pelo topo para mudar de lugar, e clique na bolinha dela para trocar a cor.
 
 ## 0.1.142 (2026-12-04)
 

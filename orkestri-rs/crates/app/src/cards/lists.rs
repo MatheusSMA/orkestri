@@ -317,17 +317,62 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
     let mut need = top;
     // BUGS #492: fixed (or not on the canvas), each column's tasks scroll under its head, by the wheel over it.
     let scrolls = !grows(card) || !super::on_canvas(card);
+    // Own (owner request 2026-12-04, BUGS #506): a column's head drags it to another place, dropped on the column the
+    // pointer is over; its dot opens the colours.
+    let col_drag = Id::NULL.with(("tasks-col-drag", &node));
+    let moving: Option<String> = ui.data(|d| d.get_temp(col_drag));
+    let last = (columns.len() as isize - 1).max(0);
+    let target = moving.as_ref().and(pointer).map(|p| (((p.x - body.left() - 16.0 * z + gap / 2.0) / (width + gap)).floor() as isize).clamp(0, last) as usize);
+    let mut moved = None;
+    let painting = Id::NULL.with(("tasks-col-color", &node));
+    let mut palette = None;
     for (i, column) in columns.clone().iter().enumerate() {
         let c = Rect::from_min_size(Pos2::new(body.left() + 16.0 * z + i as f32 * (width + gap), top), Vec2::new(width, body.bottom() - top - 12.0 * z));
         let over = dragging.is_some() && pointer.is_some_and(|p| c.contains(p));
         draw::fill(ui, c, 12.0 * z, if over { t.accent.gamma_multiply(0.12) } else { t.fg.gamma_multiply(0.035) });
         let id = column["id"].clone();
+        let cid = column["id"].as_str().unwrap_or_default().to_owned();
+        if target == Some(i) && moving.as_deref() != Some(cid.as_str()) {
+            draw::rounded(ui, c, 12.0 * z, Color32::TRANSPARENT, Stroke::new(1.5 * z, t.accent));
+        }
+        let head = Rect::from_min_size(c.min, Vec2::new(c.width(), 44.0 * z));
+        let grip = ui.interact(head, Id::NULL.with(("tasks-col-head", &cid)), Sense::drag()).on_hover_cursor(egui::CursorIcon::Grab);
+        if grip.drag_started() {
+            ui.data_mut(|d| d.insert_temp(col_drag, cid.clone()));
+        }
+        if grip.drag_stopped() {
+            moved = target.filter(|&to| to != i).map(|to| (i, to));
+        }
+        let color = hex(column["color"].as_str().unwrap_or("#999"));
         let mine: Vec<&Value> = list.iter().filter(|x| x["column"] == id).collect();
-        ui.painter().circle_filled(Pos2::new(c.left() + 20.0 * z, c.top() + 26.0 * z), 5.0 * z, hex(column["color"].as_str().unwrap_or("#999")));
+        let dot = Pos2::new(c.left() + 20.0 * z, c.top() + 26.0 * z);
+        ui.painter().circle_filled(dot, 5.0 * z, color);
+        let dot_hit = ui.interact(Rect::from_center_size(dot, Vec2::splat(16.0 * z)), Id::NULL.with(("tasks-col-dot", &cid)), Sense::click()).on_hover_text(pick(app, "Mudar a cor", "Change the colour"));
+        if dot_hit.hovered() {
+            ui.painter().circle_stroke(dot, 7.5 * z, Stroke::new(z, t.fg_muted));
+        }
+        if dot_hit.clicked() {
+            let open = ui.data(|d| d.get_temp::<String>(painting)).as_deref() == Some(cid.as_str());
+            ui.data_mut(|d| if open { d.remove::<String>(painting); } else { d.insert_temp(painting, cid.clone()); });
+        }
+        if ui.data(|d| d.get_temp::<String>(painting)).as_deref() == Some(cid.as_str()) {
+            palette = Some((i, dot));
+        }
+        // Lifted, its head goes with the pointer.
+        if moving.as_deref() == Some(cid.as_str()) && let Some(p) = pointer {
+            let at = Rect::from_min_size(Pos2::new(p.x - c.width() / 2.0, c.top()), head.size());
+            let painter = tools::page_painter(ui, Id::NULL.with(("tasks-col-ghost", &node)));
+            tools::shadow(&painter, at, 12.0 * z, 6.0 * z, 18.0 * z, 0.0, Color32::from_black_alpha(90));
+            painter.rect(at, 12.0 * z, t.bg_elevated, Stroke::new(1.5 * z, t.accent), egui::StrokeKind::Inside);
+            painter.circle_filled(at.min + Vec2::new(20.0, 26.0) * z, 5.0 * z, color);
+            let label = column["title"].as_str().unwrap_or_default().to_uppercase();
+            let galley = draw::galley(ui, &label, sans(12.0 * z, 700.0), t.fg, Some(c.width() - 100.0 * z));
+            painter.galley(at.min + Vec2::new(32.0, 17.0) * z, galley, t.fg);
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
         // The column's name: a double click renames it (Enter keeps, Escape leaves); its X (while hovered, two or more
         // columns) removes it, its tasks going to the first column left.
         let name_rect = Rect::from_min_size(Pos2::new(c.left() + 32.0 * z, c.top() + 15.0 * z), Vec2::new((c.width() - 100.0 * z).max(10.0), 22.0 * z));
-        let cid = column["id"].as_str().unwrap_or_default().to_owned();
         if ui.data(|d| d.get_temp::<String>(renaming)).as_deref() == Some(cid.as_str()) {
             let fid = Id::NULL.with(("tasks-col-name", &node));
             draw::rounded(ui, name_rect.expand(2.0 * z), 5.0 * z, t.bg, Stroke::new(z, t.accent));
@@ -352,8 +397,7 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
                 ui.data_mut(|d| { d.insert_temp(renaming, cid.clone()); d.insert_temp(fid, before); d.insert_temp(renaming.with("focus"), true); });
             }
         }
-        let head = Rect::from_min_size(c.min, Vec2::new(c.width(), 44.0 * z));
-        if columns.len() > 1 && dragging.is_none() && pointer.is_some_and(|p| head.contains(p)) {
+        if columns.len() > 1 && dragging.is_none() && moving.is_none() && pointer.is_some_and(|p| head.contains(p)) {
             let x = Rect::from_min_size(Pos2::new(c.right() - 64.0 * z, c.top() + 16.0 * z), Vec2::splat(20.0 * z));
             let hit = ui.interact(x, Id::NULL.with(("tasks-col-x", &cid)), Sense::click()).on_hover_text(pick(app, "Excluir coluna (as tarefas vão para a primeira)", "Delete column (its tasks go to the first)"));
             app.glyphs.paint(ui, "x", x.center() - Vec2::splat(6.0 * z), 12.0 * z, 2.0, if hit.hovered() { t.destructive } else { t.fg_muted });
@@ -451,6 +495,36 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
             dropped = dragging.clone().map(|d| (d, id.clone()));
         }
     }
+    // The colours of a column: the eight of the events, two rows; the one it has ringed. A click outside or Escape closes.
+    if let Some((i, dot)) = palette {
+        let boxr = near(dot + Vec2::new(-10.0, 12.0) * z, Vec2::new(4.0 * 26.0 + 10.0, 2.0 * 26.0 + 10.0) * z, body.shrink(6.0 * z));
+        tools::shadow(ui.painter(), boxr, 10.0 * z, 6.0 * z, 18.0 * z, 0.0, Color32::from_black_alpha(80));
+        draw::rounded(ui, boxr, 10.0 * z, t.bg_elevated, Stroke::new(z, t.border));
+        let _ = ui.interact(boxr, Id::NULL.with(("tasks-col-palette", &node)), Sense::click_and_drag());
+        let current = columns[i]["color"].as_str().unwrap_or_default().to_owned();
+        for (k, color) in EVENT_COLORS.iter().enumerate() {
+            let r = Rect::from_min_size(boxr.min + Vec2::new(5.0 + (k % 4) as f32 * 26.0, 5.0 + (k / 4) as f32 * 26.0) * z, Vec2::splat(26.0 * z));
+            let hit = ui.interact(r, Id::NULL.with(("tasks-col-swatch", &node, k)), Sense::click());
+            ui.painter().circle_filled(r.center(), 7.0 * z, hex(color));
+            if hit.hovered() || current.eq_ignore_ascii_case(color) {
+                ui.painter().circle_stroke(r.center(), 10.0 * z, Stroke::new(1.5 * z, if hit.hovered() { t.fg } else { t.fg_muted }));
+            }
+            if hit.clicked() {
+                columns[i]["color"] = json!(color);
+                columns_changed = true;
+                ui.data_mut(|d| d.remove::<String>(painting));
+            }
+        }
+        let outside = ui.input(|inp| inp.pointer.any_pressed() && inp.pointer.press_origin().is_some_and(|p| !boxr.contains(p) && p.distance(dot) > 8.0 * z));
+        if outside || ui.input(|inp| inp.key_pressed(egui::Key::Escape)) {
+            ui.data_mut(|d| d.remove::<String>(painting));
+        }
+    }
+    if let Some((from, to)) = moved {
+        let column = columns.remove(from);
+        columns.insert(to, column);
+        columns_changed = true;
+    }
     // The lifted card over everything, where the pointer holds it (the grab point kept for the whole drag).
     if let (Some((item, galley, grab)), Some(p)) = (ghost, pointer) {
         let grab_id = drag.with("grab");
@@ -472,7 +546,7 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
         super::fit(app, card, need + 24.0 * z - body.bottom());
     }
     if ui.input(|i| i.pointer.any_released()) {
-        ui.data_mut(|d| { d.remove::<String>(drag); d.remove::<Vec2>(drag.with("grab")); });
+        ui.data_mut(|d| { d.remove::<String>(drag); d.remove::<Vec2>(drag.with("grab")); d.remove::<String>(col_drag); });
     }
     if let Some(cid) = removed_column {
         columns.retain(|c| c["id"] != cid.as_str());

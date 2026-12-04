@@ -25,6 +25,7 @@ outside a bullet list, or an extension bullet without its id.
 ### New
 
 - Settings › About › Acknowledgements: each person now has their avatar and their GitHub @, which opens the profile.
+- Kanban: drag a column by its head to move it, and click its dot to change its colour.
 
 ## 0.1.142 (2026-12-04)
 
