@@ -98,6 +98,19 @@ fn scope_select(app: &mut App, ui: &mut egui::Ui, f: &mut Flow, form: &mut Form,
     f.y += 26.0 + 10.0;
 }
 
+/// The edit form of a role, as its ✎ opens it.
+fn role_form(role: &Value) -> Form {
+    let scope = if role["workspaceId"].is_null() { "global" } else { "workspace" };
+    let text = |k: &str| role[k].as_str().unwrap_or_default().to_owned();
+    Form { id: Some(text("id")), name: text("name"), text: text("prompt"), scope, ..Default::default() }
+}
+
+/// Own (owner request 2026-12-04, BUGS #502): the tag of a terminal's role opens its instructions, ready to edit.
+pub fn edit_role(app: &mut App, role: &Value) {
+    super::open_at(app, "agents", "roles");
+    app.settings_ui.panel.part.form = Some(role_form(role));
+}
+
 fn roles(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     let a = texts(app, "agents");
     let th = app.theme;
@@ -193,8 +206,7 @@ fn roles(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
             }
         }
         if controls::icon_button(app, ui, edit, Face::Char("✎"), false, &tc(app, "agents.edit", &[name]), id.with("edit")) {
-            let scope = if role["workspaceId"].is_null() { "global" } else { "workspace" };
-            app.settings_ui.panel.part.form = Some(Form { id: Some(role_id.to_owned()), name: name.to_owned(), text: role["prompt"].as_str().unwrap_or_default().to_owned(), scope, ..Default::default() });
+            app.settings_ui.panel.part.form = Some(role_form(role));
         }
         if controls::icon_button(app, ui, remove, Face::Icon("x", 11.0), false, &tc(app, "agents.remove", &[name]), id.with("remove")) {
             next = Some(roles.iter().filter(|item| *item != role).cloned().collect());

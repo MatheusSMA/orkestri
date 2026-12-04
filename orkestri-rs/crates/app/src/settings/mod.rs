@@ -152,6 +152,8 @@ pub fn answer(app: &mut App, method: &'static str, args: Vec<Value>) -> Result<V
     got
 }
 
+pub use agents::edit_role;
+
 /// Opens the settings on `tab` with its second row on `sub`. Own (owner request 2026-11-18): the usage box's link.
 pub fn open_at(app: &mut App, tab: &'static str, sub: &'static str) {
     app.settings = Some(tab);

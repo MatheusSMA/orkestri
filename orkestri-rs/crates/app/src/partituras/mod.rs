@@ -395,9 +395,9 @@ fn score_box(app: &mut App, ui: &mut egui::Ui, l: &Labels, f: &mut Form) -> bool
             y = field.bottom() + 16.2;
             span(ui, y, l.description);
             let area = Rect::from_min_size(Pos2::new(x, y + 17.1 + 4.875), Vec2::new(w, 52.0));
-            let edit = egui::TextEdit::multiline(&mut f.description).id(id.with("description")).frame(egui::Frame::NONE).margin(egui::Margin::ZERO)
+            let edit = egui::TextEdit::multiline(&mut f.description).frame(egui::Frame::NONE).margin(egui::Margin::ZERO)
                 .font(egui::FontId::new(11.375, sans(11.375, 500.0).family())).text_color(t.fg).desired_width(w - 18.25).char_limit(4000);
-            let r = ui.put(area.shrink2(Vec2::new(9.125, 7.5)), edit);
+            let r = dialog::text_area(ui, area.shrink2(Vec2::new(9.125, 7.5)), id.with("description"), edit);
             edge(ui, area, dialog::focused(ui, &r));
             y = area.bottom() + 16.2;
             if score.is_none() {

@@ -733,8 +733,27 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
         let w = draw::text(ui, title_rect.left(), title_rect.top(), 13.0 * z, &title, sans(9.75 * z, 500.0), t.fg, Align2::LEFT_TOP, Some(title_rect.width()));
         let button = Rect::from_min_size(title_rect.min, Vec2::new(w, 13.0 * z));
         // Own (owner 2026-11-28, BUGS #390): a Maestro wears its crown after its name, as in the Lead.
-        if terminal["isManager"] == true && w + 16.0 * z < title_rect.width() {
+        let crown = terminal["isManager"] == true && w + 16.0 * z < title_rect.width();
+        if crown {
             paint_glyph(&mut app.glyphs, ui, "crown", Pos2::new(title_rect.left() + w + 5.0 * z, title_rect.top() + 0.5 * z), 11.0 * z, 2.0, MAESTRO_GOLD);
+        }
+        // Own (owner request 2026-12-04, BUGS #502): the terminal's responsibility, a tag in its colour after the name.
+        if let Some(role) = dialog::role_of(terminal, &preferences) {
+            let left = title_rect.left() + w + (if crown { 22.0 } else { 6.0 }) * z;
+            let font = sans(9.0 * z, 500.0);
+            let name = role["name"].as_str().unwrap_or_default();
+            let text_w = draw::width(ui, name, font).min(title_rect.right() - left - 25.0 * z);
+            if text_w > 12.0 * z {
+                let color = tint(role).unwrap_or(t.accent);
+                let tag = Rect::from_min_size(Pos2::new(left, title_rect.top() - 1.0 * z), Vec2::new(25.0 * z + text_w, 15.0 * z));
+                painter.rect_filled(tag, 7.5 * z, color.gamma_multiply(0.16));
+                paint_glyph(&mut app.glyphs, ui, dialog::symbol_glyph(&role["icon"]).unwrap_or("contact"), Pos2::new(tag.left() + 5.0 * z, tag.top() + 2.5 * z), 10.0 * z, 2.0, color);
+                draw::text(ui, tag.left() + 19.0 * z, tag.top() + 1.0 * z, 13.0 * z, name, font, color, Align2::LEFT_TOP, Some(text_w + 0.5 * z));
+                let hint = tools::pick(app, "Ver e editar a responsabilidade", "View and edit the role");
+                if ui.interact(tag, Id::NULL.with(("terminal-role", &node_id)), Sense::click()).on_hover_text(hint).clicked() {
+                    crate::settings::edit_role(app, role);
+                }
+            }
         }
         if ui.interact(button, Id::NULL.with(("terminal-title", &node_id)), Sense::click()).on_hover_text(l.rename).clicked() {
             app.terminals.renaming = Some((node_id.clone(), title.clone(), true));

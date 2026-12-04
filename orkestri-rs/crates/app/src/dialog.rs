@@ -259,6 +259,15 @@ pub fn input(ui: &mut egui::Ui, id: Id, rect: Rect, pad: f32, text: &mut String,
     r
 }
 
+/// A multi-line field kept inside `rect`: clipped to it, scrolling when its text is taller (a `<textarea>`). Answers
+/// the field's response.
+pub fn text_area(ui: &mut egui::Ui, rect: Rect, id: Id, edit: egui::TextEdit) -> egui::Response {
+    let mut child = ui.new_child(egui::UiBuilder::new().id_salt(id.with("area")).max_rect(rect));
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let edit = edit.id(id).min_size(Vec2::new(0.0, rect.height()));
+    egui::ScrollArea::vertical().id_salt(id.with("scroll")).max_height(rect.height()).auto_shrink([false, false]).show(&mut child, |ui| ui.add(edit)).inner
+}
+
 /// Selects the whole text of field `id` (an `onFocus={event => event.target.select()}`).
 pub fn select_all(ui: &egui::Ui, id: Id, text: &str) {
     let mut state = egui::text_edit::TextEditState::load(ui.ctx(), id).unwrap_or_default();

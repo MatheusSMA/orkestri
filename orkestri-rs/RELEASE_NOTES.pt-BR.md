@@ -6,6 +6,16 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.141 (2026-12-04)
+
+### New
+
+- O terminal com responsabilidade mostra ela no topo: uma pill com o ícone e a cor da responsabilidade ao lado do nome. Clique nela para ver as instruções e editar.
+
+### Fixes
+
+- Instruções longas em Nova Responsabilidade (e nas outras caixas de texto dos Ajustes, das Partituras e das rotinas) não vazam mais por cima do formulário: a caixa rola.
+
 ## 0.1.140 (2026-12-03)
 
 ### New

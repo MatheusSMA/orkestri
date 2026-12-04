@@ -104,8 +104,15 @@ fn icons() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
 fn symbols() -> impl Iterator<Item = &'static (&'static str, &'static str)> {
     SYMBOL_GLYPHS.iter()
 }
-fn symbol_glyph(icon: &Value) -> Option<&'static str> {
+pub fn symbol_glyph(icon: &Value) -> Option<&'static str> {
     symbols().find(|(id, _)| icon == *id).map(|(_, g)| *g)
+}
+
+/// The responsibility assigned to a terminal, as the preference `rolePresets` holds it.
+pub fn role_of<'a>(terminal: &Value, preferences: &'a Value) -> Option<&'a Value> {
+    let id = &terminal["assignedRoleId"];
+    if !id.is_string() { return None }
+    preferences["rolePresets"].as_array()?.iter().find(|r| same_id(&r["id"], id))
 }
 
 /// The glyph of a terminal's own icon, or None when it has none the app knows.
@@ -1192,9 +1199,10 @@ fn role_form(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, rect: Rect, l: &
     label(u, x, y, l.role_prompt);
     let area = Rect::from_min_size(Pos2::new(x, y + 23.45), Vec2::new(454.0, 78.0));
     draw::rounded(u.ui, area, 8.125, Color32::TRANSPARENT, Stroke::new(1.0, u.field_border()));
-    let edit = egui::TextEdit::multiline(&mut form.prompt).id(Id::NULL.with("role-prompt")).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).char_limit(100000)
+    let edit = egui::TextEdit::multiline(&mut form.prompt).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).char_limit(100000)
         .font(egui::FontId::proportional(11.375)).text_color(t.fg).desired_width(area.width() - 18.25);
-    u.ui.put(area.shrink2(Vec2::new(9.125, 4.25)), edit);
+    // Own (owner report 2026-12-04, BUGS #503): long instructions spilled over the fields below; the box scrolls.
+    crate::dialog::text_area(u.ui, area.shrink2(Vec2::new(9.125, 4.25)), Id::NULL.with("role-prompt"), edit);
     y += 18.5714 + 4.875 + 78.0 + 13.0;
     label(u, x, y, l.role_scope);
     let ws_id = workspace["id"].as_str().unwrap_or_default().to_owned();

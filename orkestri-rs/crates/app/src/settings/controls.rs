@@ -482,9 +482,9 @@ pub fn textarea(app: &App, ui: &mut egui::Ui, rect: Rect, text: &mut String, id:
     let focused = ui.memory(|m| m.has_focus(id));
     draw::rounded(ui, px(rect), 6.0, t.background, Stroke::new(1.0, if focused { t.accent } else { FIELD_BORDER }));
     let inner = rect.shrink2(Vec2::new(9.0, 4.25));
-    let edit = egui::TextEdit::multiline(text).id(id).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(FontId::monospace(12.0))
+    let edit = egui::TextEdit::multiline(text).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).font(FontId::monospace(12.0))
         .text_color(t.fg).desired_width(inner.width()).desired_rows(8).char_limit(limit);
-    ui.put(inner, edit)
+    crate::dialog::text_area(ui, inner, id, edit)
 }
 pub const TEXTAREA_H: f32 = 8.0 * 16.8 + 6.5 + 2.0;
 

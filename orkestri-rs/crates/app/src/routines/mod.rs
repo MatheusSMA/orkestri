@@ -479,9 +479,9 @@ fn routine_box(app: &mut App, ui: &mut egui::Ui, l: &Labels, f: &mut Form) -> bo
         y = sel.bottom() + 16.25;
         label(ui, y, if f.terminal.is_empty() { l.notes } else { l.command });
         let area = Rect::from_min_size(Pos2::new(x, y + 18.5714 + 4.875), Vec2::new(w, 64.0));
-        let edit = egui::TextEdit::multiline(&mut f.prompt).id(id.with("prompt")).frame(egui::Frame::NONE).margin(egui::Margin::ZERO)
+        let edit = egui::TextEdit::multiline(&mut f.prompt).frame(egui::Frame::NONE).margin(egui::Margin::ZERO)
             .font(egui::FontId::new(11.375, sans(11.375, 400.0).family())).text_color(t.fg).desired_width(w - 18.25).char_limit(100_000);
-        let r = ui.put(area.shrink2(Vec2::new(9.125, 7.5)), edit);
+        let r = dialog::text_area(ui, area.shrink2(Vec2::new(9.125, 7.5)), id.with("prompt"), edit);
         edge(ui, area, 8.125, dialog::focused(ui, &r));
         y = area.bottom() + 16.25;
 

@@ -20,6 +20,16 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.141 (2026-12-04)
+
+### New
+
+- A terminal with a role shows it in its header: a pill with the role's icon and colour beside the name. Click it to see the role's instructions and edit them.
+
+### Fixes
+
+- Long instructions in New Role (and in the other text boxes of Settings, Partituras and routines) no longer spill over the form: the box scrolls.
+
 ## 0.1.140 (2026-12-03)
 
 ### New
