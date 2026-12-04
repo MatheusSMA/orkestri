@@ -96,7 +96,25 @@ pub fn agent_input_rows(lines: &[String], program: &str) -> Option<(usize, usize
 /// permission prompt and AskUserQuestion, Codex's approval, a trust prompt): the lines over its numbered choices, each
 /// choice with the lines under it, and the one marked chosen (`❯` / `›`). The chat view and Wire show it as buttons.
 #[derive(Clone, Debug, PartialEq)]
-pub struct Menu { pub question: Vec<String>, pub choices: Vec<(String, String)>, pub at: usize }
+pub struct Menu {
+    pub question: Vec<String>,
+    pub choices: Vec<(String, String)>,
+    pub at: usize,
+    /// The question shown in Claude Code's row of questions (`View::painted_tab`), when the screen has that row.
+    pub tab: Option<usize>,
+}
+
+/// The marks of Claude Code's row of questions ("← ☐ Um  ☒ Dois  ✔ Submit →"), one per question and one for Submit.
+pub const TAB_MARKS: [char; 7] = ['☐', '□', '☒', '☑', '■', '✔', '✓'];
+
+/// Own (owner report 2026-12-04, BUGS #504): the tab painted on a background in a row of questions, counted by its
+/// marks: Claude Code tells the current one only by colour (`backgroundColor: "permission"`), never by its text.
+pub fn painted_tab(cells: &[(char, bool)]) -> Option<usize> {
+    let text: String = cells.iter().map(|c| c.0).collect();
+    let t = text.trim();
+    if !(t.starts_with('←') && t.ends_with('→')) { return None }
+    cells.iter().filter(|c| TAB_MARKS.contains(&c.0)).position(|c| c.1)
+}
 
 pub fn menu_on_screen(lines: &[String]) -> Option<Menu> {
     let clean = |l: &str| l.trim_matches(|c: char| c.is_whitespace() || "│┃".contains(c)).to_owned();
@@ -129,7 +147,7 @@ pub fn menu_on_screen(lines: &[String]) -> Option<Menu> {
     while question.first().is_some_and(String::is_empty) { question.remove(0); }
     while question.last().is_some_and(String::is_empty) { question.pop(); }
     question.dedup_by(|a, b| a.is_empty() && b.is_empty());
-    Some(Menu { question, choices, at })
+    Some(Menu { question, choices, at, tab: None })
 }
 
 type Choice<'a> = &'a dyn Fn(&str) -> Option<(bool, usize, String)>;
@@ -642,6 +660,18 @@ impl View {
         }).unwrap_or_default()
     }
 
+    /// The question painted current in Claude Code's row of questions on the screen (`painted_tab`), or None.
+    pub fn current_tab(id: &str, manager: &Manager) -> Option<usize> {
+        manager.with_screen(id, |term| {
+            let grid = term.grid();
+            (0..grid.screen_lines()).find_map(|r| {
+                let row = &grid[Line(r as i32)];
+                let painted = |cell: &Cell| cell.bg != Color::Named(NamedColor::Background) || cell.flags.contains(Flags::INVERSE);
+                painted_tab(&(0..grid.columns()).map(|x| (row[Column(x)].c, painted(&row[Column(x)]))).collect::<Vec<_>>())
+            })
+        }).flatten()
+    }
+
     pub fn cursor_cell(&self) -> Option<Rect> {
         self.cursor_cell
     }
@@ -851,6 +881,18 @@ mod tests {
         assert_eq!(agent_input_rows(&codex, "codex"), Some((4, 6)));
         let login = lines(&["Welcome", "", "", "", "\u{203a} 1. Sign in with ChatGPT", "  2. Device code", "", ""]);
         assert_eq!(agent_input_rows(&login, "codex"), None);
+    }
+
+    // BUGS #504: the current question of Claude Code's row is the one on a background, counted by the marks.
+    #[test]
+    fn the_painted_tab_is_the_current_question() {
+        let row = |text: &str, from: usize, to: usize| text.chars().enumerate().map(|(i, c)| (c, (from..to).contains(&i))).collect::<Vec<_>>();
+        let line = "  ← ☒ Banco  ☐ Cor  ✔ Submit →";
+        let at = |s: &str| line.chars().count() - line[line.find(s).unwrap()..].chars().count();
+        assert_eq!(painted_tab(&row(line, at("☐ Cor") - 1, at("☐ Cor") + 6)), Some(1));
+        assert_eq!(painted_tab(&row(line, at("✔") - 1, at("✔") + 9)), Some(2));
+        assert_eq!(painted_tab(&row(line, 0, 0)), None);
+        assert_eq!(painted_tab(&row("  ☐ Banco", 2, 9)), None);
     }
 
     // BUGS #330: the question an agent waits on, read off its screen for the chat view and Wire.

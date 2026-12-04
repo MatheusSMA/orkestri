@@ -1138,7 +1138,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     ui.interact(rect, Id::NULL.with(("terminal-chat", &id)), Sense::click());
     // Own (owner report 2026-11-26, BUGS #330): the question the agent waits on, read off its screen (the transcript
     // holds no permission prompt), answered here with a press.
-    let menu = app.terminals.manager.as_ref().and_then(|m| terminal_view::menu_on_screen(&View::screen_text(&id, m)));
+    let menu = app.terminals.manager.as_ref().and_then(|m| terminal_view::menu_on_screen(&View::screen_text(&id, m)).map(|menu| terminal_view::Menu { tab: View::current_tab(&id, m), ..menu }));
     let asked = menu.as_ref().map_or(0.0, |m| question(app, ui, rect, z, &id, m, false));
     if messages.is_empty() && line.is_none() && menu.is_none() {
         // The glyph, then two lines, 8 apart, in the middle.
@@ -1335,7 +1335,9 @@ fn question(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, id: &str, menu
     let tabs = tab_line.and_then(|i| question_tabs(&menu.question[i])).unwrap_or_default();
     let lines: Vec<&str> = menu.question.iter().enumerate().filter(|(i, _)| Some(*i) != tab_line).map(|(_, l)| l.as_str()).collect();
     let first = lines.iter().map(|l| l.trim()).find(|l| !l.is_empty()).unwrap_or_default();
-    let current = tabs.iter().position(|(name, _)| !name.is_empty() && first.starts_with(name.as_str())).unwrap_or(tabs.len().saturating_sub(1));
+    // BUGS #504: the tab the screen paints current; its text alone never says (the question under it is not its name).
+    let current = menu.tab.filter(|i| *i < tabs.len())
+        .or_else(|| tabs.iter().position(|(name, _)| !name.is_empty() && first.starts_with(name.as_str()))).unwrap_or(tabs.len().saturating_sub(1));
     let dots = if tabs.is_empty() { 0.0 } else { 28.0 };
     let text = lines.join("\n").trim_matches('\n').to_owned();
     let lh = 16.0;
@@ -1451,10 +1453,9 @@ fn question(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, id: &str, menu
 /// last, Submit, with no name.
 fn question_tabs(line: &str) -> Option<Vec<(String, bool)>> {
     let inner = line.trim().strip_prefix('←')?.strip_suffix('→')?;
-    let marks = ['☐', '□', '☒', '☑', '■', '✔', '✓'];
     let mut tabs: Vec<(String, bool)> = vec![];
     for c in inner.chars() {
-        if marks.contains(&c) { tabs.push((String::new(), !matches!(c, '☐' | '□'))); } else if let Some(t) = tabs.last_mut() { t.0.push(c); }
+        if terminal_view::TAB_MARKS.contains(&c) { tabs.push((String::new(), !matches!(c, '☐' | '□'))); } else if let Some(t) = tabs.last_mut() { t.0.push(c); }
     }
     for t in &mut tabs { t.0 = t.0.trim().to_owned(); }
     if let Some(last) = tabs.last_mut().filter(|t| matches!(t.0.as_str(), "Submit" | "Enviar")) { last.0.clear(); }

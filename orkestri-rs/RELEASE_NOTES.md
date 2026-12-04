@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.142 (2026-12-04)
+
+### Fixes
+
+- Chat view: the row of Claude Code's questions marks the right one and its arrows and dots move between them (it was stuck on the final check).
+
 ## 0.1.141 (2026-12-04)
 
 ### New
