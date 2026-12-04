@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.143 (2026-12-04)
+
+### New
+
+- Settings › About › Acknowledgements: each person now has their avatar and their GitHub @, which opens the profile.
+
 ## 0.1.142 (2026-12-04)
 
 ### Fixes

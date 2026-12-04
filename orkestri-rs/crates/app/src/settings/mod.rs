@@ -52,6 +52,8 @@ pub struct State {
     pub open: Option<Id>,
     icons: HashMap<(String, u32, u32, u32), Option<(TextureHandle, [usize; 2])>>,
     artwork: Option<TextureHandle>,
+    /// The avatars of the thanks, by GitHub user.
+    avatars: HashMap<&'static str, Option<TextureHandle>>,
     /// The usage state as last asked for, with the value of `agentUsageEnabled` it was asked under.
     pub usage: Option<(bool, Value)>,
     /// The height of the panel's content last frame.

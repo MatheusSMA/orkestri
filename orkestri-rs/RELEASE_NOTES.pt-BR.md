@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.143 (2026-12-04)
+
+### New
+
+- Ajustes › Sobre › Agradecimentos: cada pessoa agora aparece com o avatar e o @ do GitHub, que abre o perfil.
+
 ## 0.1.142 (2026-12-04)
 
 ### Fixes

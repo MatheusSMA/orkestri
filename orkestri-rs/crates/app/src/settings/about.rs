@@ -5,8 +5,18 @@ use super::{artwork, texts};
 use crate::App;
 use crate::draw::{self, sans};
 use eframe::egui::{self, Align2, Id, Pos2, Rect, Sense, Vec2};
+use resvg::tiny_skia;
 
 const CONTACT: &str = "matheusjut@gmail.com";
+
+/// The people of the thanks: name, GitHub user and avatar (owner's canvas pictures, 64 px wide).
+const PEOPLE: [(&str, &str, &[u8]); 3] = [
+    ("Humphry Torres", "ht-yarll", include_bytes!("../../assets/thanks/humphry.png")),
+    ("Daniel Fernandes", "Carnaux", include_bytes!("../../assets/thanks/daniel.png")),
+    ("Marcos Gabriel", "Resmung0", include_bytes!("../../assets/thanks/marcos.png")),
+];
+/// The height of an avatar in the thanks.
+const AVATAR: f32 = 28.0;
 
 /// version.json `version`, which the build puts in the page as __ORK_VERSION__: the app's one version (the
 /// setup, the updates and the extensions' `minAppVersion` read the same one).
@@ -66,7 +76,39 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     }
     draw::text(ui, f.left + chevron + 6.0 + space, top, 16.25, &label, font, th.fg_muted, Align2::LEFT_TOP, None);
     if thanks {
-        // Own (owner request 2026-12-02): the people first, a line each part.
+        // Own (owner request 2026-12-04, BUGS #505): each person with their avatar, the name and the @ of their GitHub,
+        // which opens the profile; then the models, a line each part.
+        let font = sans(13.0, 400.0);
+        for (name, user, png) in PEOPLE {
+            let top = f.item(AVATAR);
+            let texture = app.settings_ui.avatars.entry(user).or_insert_with(|| {
+                let pixmap = tiny_skia::Pixmap::decode_png(png).ok()?;
+                let image = egui::ColorImage::from_rgba_premultiplied([pixmap.width() as usize, pixmap.height() as usize], pixmap.data());
+                let options = egui::TextureOptions::LINEAR.with_mipmap_mode(Some(egui::TextureFilter::Linear));
+                Some(ui.ctx().load_texture(format!("thanks-{user}"), image, options))
+            }).clone();
+            let mut x = f.left;
+            if let Some(texture) = texture {
+                let [w, h] = texture.size();
+                let rect = Rect::from_min_size(Pos2::new(x, top), Vec2::new(AVATAR * w as f32 / h as f32, AVATAR));
+                ui.painter().image(texture.id(), rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), egui::Color32::WHITE);
+                x = rect.right() + 8.0;
+            }
+            let line = top + (AVATAR - 16.25) / 2.0;
+            draw::text(ui, x, line, 16.25, name, font, th.fg, Align2::LEFT_TOP, None);
+            let x = x + draw::width(ui, name, font) + 6.0;
+            let handle = format!("@{user}");
+            let w = draw::width(ui, &handle, font);
+            let link = ui.interact(Rect::from_min_size(Pos2::new(x, line), Vec2::new(w, 16.25)), Id::unique(("about-github", user)), Sense::click())
+                .on_hover_cursor(egui::CursorIcon::PointingHand);
+            draw::text(ui, x, line, 16.25, &handle, font, th.accent_text(), Align2::LEFT_TOP, None);
+            if link.hovered() {
+                ui.painter().hline(x..=x + w, line + 14.5, egui::Stroke::new(1.0, th.accent_text()));
+            }
+            if link.clicked() {
+                ui.ctx().open_url(egui::OpenUrl::new_tab(format!("https://github.com/{user}")));
+            }
+        }
         for line in a("thanksBody").lines() {
             let top = f.item(16.25);
             draw::text(ui, f.left, top, 16.25, line, sans(13.0, 400.0), th.fg, Align2::LEFT_TOP, None);
