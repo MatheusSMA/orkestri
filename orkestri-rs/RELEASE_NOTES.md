@@ -26,6 +26,7 @@ outside a bullet list, or an extension bullet without its id.
 
 - In the chat view, a run of tool calls is one row that opens to its calls, its tools counted, in a bigger font.
 - The chat view says when its terminal runs no agent, only the shell: a message sent there runs as a command.
+- A picture you send in the chat view shows as the picture, not its path; a click opens it big.
 
 ### Fixes
 

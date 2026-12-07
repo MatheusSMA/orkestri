@@ -12,6 +12,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 - No modo conversa, uma sequência de ferramentas vira uma linha só, com cada ferramenta contada, e abre nas chamadas; a fonte ficou maior.
 - O modo conversa avisa quando o terminal não tem agente rodando, só o shell: o que você mandar ali vira comando.
+- A imagem que você manda no modo conversa aparece como imagem, não como o caminho dela; um clique abre ela grande.
 
 ### Fixes
 

@@ -14,7 +14,7 @@ pub struct Attachment {
     pub value: String,
 }
 
-const IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
+pub(crate) const IMAGES: [&str; 5] = ["png", "jpg", "jpeg", "gif", "webp"];
 
 // Own (owner request 2026-11-23, BUGS #160): a picture sits in the text where it was put, not over it. The draft holds
 // one private-use character per picture (U+E000 + its index in the attachments); the field draws it as the picture's

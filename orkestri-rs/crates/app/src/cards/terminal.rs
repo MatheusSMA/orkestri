@@ -450,6 +450,8 @@ pub enum Row {
     /// Own (owner request 2026-11-27, BUGS #356): a tool call (`Bash(cargo test)`) that opens to what it gave back, as
     /// on the phone; a run of calls is one row (`title` its tools counted, `list` its calls: key, title, output).
     Tool { key: String, title: String, output: String, list: Vec<(String, String, String)> },
+    /// Own (owner request 2026-12-07, BUGS #511): a picture the person sent, by its path.
+    Picture { path: String },
 }
 
 fn tool_name(title: &str) -> &str {
@@ -502,11 +504,61 @@ pub fn rows_of(messages: &[Value], day: impl Fn(i64) -> i64, stamp: impl Fn(i64)
             rows.push(Row::Rich { value: text.trim().to_owned() });
             continue;
         }
-        for (value, code) in parts_of(text) {
-            rows.push(if code { Row::Code { mine, value } } else { Row::Text { mine, value } });
+        // Own (owner request 2026-12-07, BUGS #511): a picture the person sent, named by its path, is shown.
+        for (piece, picture) in if mine { pictures_in(text) } else { vec![(text.to_owned(), false)] } {
+            if picture {
+                rows.push(Row::Picture { path: piece });
+                continue;
+            }
+            for (value, code) in parts_of(&piece) {
+                rows.push(if code { Row::Code { mine, value } } else { Row::Text { mine, value } });
+            }
         }
     }
     rows
+}
+
+fn is_picture_path(s: &str) -> bool {
+    let ext = s.rsplit('.').next().unwrap_or_default().to_ascii_lowercase();
+    s.contains(['\\', '/']) && !s.contains('\n') && s.len() > ext.len() + 1 && composer::IMAGES.contains(&ext.as_str())
+}
+
+/// Own (BUGS #511): `text` cut at the pictures it names by their path (quoted, or a word of its own): (text, false)
+/// and (path, true), in their order.
+pub fn pictures_in(text: &str) -> Vec<(String, bool)> {
+    let mut out = vec![];
+    let mut plain = String::new();
+    let mut i = 0;
+    let found = |out: &mut Vec<(String, bool)>, plain: &mut String, path: &str| {
+        if !plain.trim().is_empty() {
+            out.push((plain.trim().to_owned(), false));
+        }
+        plain.clear();
+        out.push((path.to_owned(), true));
+    };
+    while let Some(c) = text[i..].chars().next() {
+        if i == 0 || text[..i].ends_with(char::is_whitespace) {
+            if let Some(end) = ['\'', '"'].contains(&c).then(|| text[i + 1..].find(c)).flatten()
+                && is_picture_path(&text[i + 1..i + 1 + end])
+            {
+                found(&mut out, &mut plain, &text[i + 1..i + 1 + end]);
+                i += end + 2;
+                continue;
+            }
+            let end = text[i..].find(char::is_whitespace).map_or(text.len(), |e| i + e);
+            if is_picture_path(&text[i..end]) {
+                found(&mut out, &mut plain, &text[i..end]);
+                i = end;
+                continue;
+            }
+        }
+        plain.push(c);
+        i += c.len_utf8();
+    }
+    if !plain.trim().is_empty() {
+        out.push((plain.trim().to_owned(), false));
+    }
+    out
 }
 
 impl Row {
@@ -515,6 +567,7 @@ impl Row {
             Row::Date(_) | Row::Tool { .. } => None,
             Row::Text { mine, .. } | Row::Code { mine, .. } => Some(*mine),
             Row::Rich { .. } => Some(false),
+            Row::Picture { .. } => Some(true),
         }
     }
 }
@@ -1193,6 +1246,11 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let offset = local_offset_minutes();
     let now = now_ms();
     let rows = rows_of(&messages, |ms| (ms + offset * 60000).div_euclid(86400000), |ms| day_and_hour(ms, now, offset, l.today));
+    // BUGS #511: a picture that cannot be read stays its path, as text.
+    let rows: Vec<Row> = rows.into_iter().map(|row| match row {
+        Row::Picture { path } if composer::picture(app, ui, &path).is_none() => Row::Text { mine: true, value: path },
+        row => row,
+    }).collect();
     // The log: padding 10 above and under, rows 12 in from the sides, a gutter of 8 kept for its scroll bar.
     let inner = rect.width() / z - 8.0 - 24.0;
     let mut y = 10.0;
@@ -1234,6 +1292,12 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                 (w, h + 14.0, None)
             }
             Row::Tool { .. } => (inner, tool_height(row, &app.terminals.opened_tools), None),
+            // At most 240 by 240 (and the bubbles' width), its shape kept, never enlarged.
+            Row::Picture { path } => {
+                let size = composer::picture(app, ui, path).map_or(Vec2::splat(1.0), |p| p.1);
+                let s = (240.0f32.min(inner - 48.0) / size.x).min(240.0 / size.y).min(1.0);
+                (size.x * s, size.y * s, None)
+            }
         };
         shapes.push((y, row, w, h));
         galleys.push(galley);
@@ -1305,6 +1369,16 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                     }
                     for (n, text_line) in value.split('\n').enumerate() {
                         draw::text(ui, block.left() + 11.0 * z, block.top() + (32.0 + 10.0 + n as f32 * 16.1) * z, 16.1 * z, text_line, mono(11.5 * z), text, Align2::LEFT_TOP, None);
+                    }
+                }
+                Row::Picture { path } => {
+                    // A press shows it big over the terminal (the viewer of BUGS #160).
+                    let Some((tex, _)) = composer::picture(app, ui, path) else { continue };
+                    let at = Rect::from_min_size(Pos2::new(rect.left() + (12.0 + inner - w) * z, y), Vec2::new(w, h) * z);
+                    ui.painter().add(egui::epaint::RectShape::filled(at, draw::radius_of(12.0 * z), Color32::WHITE).with_texture(tex.id(), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0))));
+                    ui.painter().rect_stroke(at, 12.0 * z, Stroke::new(z, t.border), StrokeKind::Inside);
+                    if ui.interact(at, Id::NULL.with(("chat-picture", &id, y as i32)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).clicked() {
+                        app.terminals.composer.viewing = Some((id.clone(), path.clone()));
                     }
                 }
                 Row::Tool { .. } => {
@@ -2299,6 +2373,17 @@ mod tests {
         assert_eq!(parts_of("before\n```js\nlet a = 1;\n```\nafter"), vec![("before".into(), false), ("let a = 1;".into(), true), ("after".into(), false)]);
         assert_eq!(parts_of("```\nopen"), vec![("open".into(), true)]);
         assert_eq!(parts_of("  "), vec![]);
+    }
+
+    /// BUGS #511: a picture's path, quoted or a word of its own, is cut out of the person's message.
+    #[test]
+    fn pictures_are_cut_out_of_a_message() {
+        let p = r"C:\Users\a\files\04b.png";
+        assert_eq!(pictures_in(&format!("look at this '{p}'")), vec![("look at this".into(), false), (p.into(), true)]);
+        assert_eq!(pictures_in(&format!("{p} and C:/x/y.JPG done")), vec![(p.into(), true), ("and".into(), false), ("C:/x/y.JPG".into(), true), ("done".into(), false)]);
+        assert_eq!(pictures_in("a.png is not a path, 'b/c.txt' is no picture"), vec![("a.png is not a path, 'b/c.txt' is no picture".into(), false)]);
+        let rows = rows_of(&[json!({ "role": "user", "text": format!("'{p}'"), "at": "2026-11-18T12:00:00.000Z" })], |_| 0, |_| "d".into());
+        assert_eq!(rows[1], Row::Picture { path: p.into() });
     }
 
     /// BUGS #356, #508: tool calls are rows of their own; a run of calls, whatever the tool, is one row of them, its
