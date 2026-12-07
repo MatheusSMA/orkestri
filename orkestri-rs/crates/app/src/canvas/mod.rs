@@ -753,6 +753,12 @@ impl Canvas {
                     };
                     self.wheel(scene, p, -delta.x * k, -delta.y * k, *modifiers);
                 }
+                // Own (BUGS #512): a trackpad's pinch where the system says so (macOS, Wayland) zooms about the pointer.
+                Event::Zoom(factor) if class != Class::Foreign => {
+                    if let Some(p) = ctx.pointer_latest_pos().filter(|p| scene.rect.contains(*p)) {
+                        self.zoom_to(scene.rect, self.zoom * *factor as f64, Some(p));
+                    }
+                }
                 Event::Key { key, pressed: true, modifiers, .. } if !modal && self.menu.is_none() && self.picked.is_none() && !recording
                     && !(held.is_some() && crate::settings::shortcuts::typed(*key, *modifiers)) => self.key(app, scene, *key, *modifiers, typing, &preferences, now),
                 _ => {}
@@ -1203,17 +1209,20 @@ impl Canvas {
         if self.map_open && minimap::panel(scene.rect).contains(p) {
             return;
         }
-        // A card scrolls its own content.
-        if let Some(i) = self.card_at(scene, p) {
-            let (node, f) = &scene.cards[i];
-            let top = self.rect_of(scene.rect, f).top();
-            if bare(kind_of(node)) || ((p.y - top) as f64) >= paint::header_height(kind_of(node)) * self.zoom {
-                return;
-            }
+        // The card whose content is under the pointer (not its header).
+        let body = self.card_at(scene, p).map(|i| &scene.cards[i]).filter(|(node, f)| {
+            bare(kind_of(node)) || ((p.y - self.rect_of(scene.rect, f).top()) as f64) >= paint::header_height(kind_of(node)) * self.zoom
+        }).map(|(node, _)| kind_of(node));
+        // Own (owner request 2026-12-07, BUGS #512): Control with the wheel is also a trackpad's pinch (Windows sends it so):
+        // it zooms over a card too, but those with a zoom of their own (a sketch, a notebook cell, a page), by as much as
+        // it turned: a notch 12 percent (100 is a stop on the way), a pinch's small steps a little each.
+        if m.ctrl && !body.is_some_and(|k| matches!(k, "sketch" | "notebookCell" | "portal")) {
+            let z = self.zoom * WHEEL_ZOOM.powf(-dy as f64 / 100.0);
+            self.zoom_to(scene.rect, if dy.abs() >= 100.0 { through_100(self.zoom, z) } else { z }, Some(p));
+            return;
         }
-        if m.ctrl {
-            let z = self.zoom * if dy < 0.0 { WHEEL_ZOOM } else { 1.0 / WHEEL_ZOOM };
-            self.zoom_to(scene.rect, through_100(self.zoom, z), Some(p));
+        // A card scrolls its own content.
+        if body.is_some() {
             return;
         }
         let sideways = m.shift && dx == 0.0;
@@ -1791,6 +1800,30 @@ fn whole(frames: &[Frame], view: Rect) -> Option<((f64, f64), f64)> {
 
 #[cfg(test)]
 mod tests {
+    // BUGS #512: a pinch (Control with small wheel steps) zooms by as much as it turned, through 100% without being
+    // caught there; a notch of the wheel is still 12 percent; over a terminal it zooms too.
+    #[test]
+    fn a_pinch_zooms_a_little_at_a_time_and_passes_100() {
+        let ws = serde_json::json!({ "id": "w", "nodes": [{ "id": "t", "content": { "kind": "terminal" }, "frame": { "x": 0, "y": 0, "width": 400, "height": 300 } }] });
+        let mut c = Canvas::default();
+        c.reset(&ws);
+        let scene = c.scene(&ws, Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0)));
+        c.zoom = 0.95;
+        c.origin = (-2000.0, -2000.0);
+        let empty = Pos2::new(900.0, 700.0);
+        for _ in 0..10 {
+            c.wheel(&scene, empty, 0.0, -10.0, Modifiers::CTRL);
+        }
+        assert!((c.zoom - 0.95 * WHEEL_ZOOM).abs() < 1e-9, "ten tenths of a notch are one notch, past 100: {}", c.zoom);
+        c.zoom = 1.0;
+        c.wheel(&scene, empty, 0.0, -100.0, Modifiers::CTRL);
+        assert!((c.zoom - WHEEL_ZOOM).abs() < 1e-9);
+        c.origin = (0.0, 0.0);
+        let before = c.zoom;
+        c.wheel(&scene, Pos2::new(200.0, 200.0), 0.0, 100.0, Modifiers::CTRL);
+        assert!(c.zoom < before, "over a terminal's screen the pinch zooms out");
+    }
+
     // BUGS #326: the floors view frames every card, centred, never past 100% nor under the least zoom.
     #[test]
     fn the_whole_canvas_is_framed_for_the_floors_view() {

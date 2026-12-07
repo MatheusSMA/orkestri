@@ -17,6 +17,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### Fixes
 
 - O Esc na barra do terminal para o agente, como na caixa dele; a barra não fica mais travada depois disso.
+- A pinça no trackpad dá zoom no canvas suave, por cima dos cards também, e não trava mais em 100%.
 
 ## 0.1.144 (2026-12-04)
 

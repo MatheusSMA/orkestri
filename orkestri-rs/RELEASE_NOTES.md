@@ -31,6 +31,7 @@ outside a bullet list, or an extension bullet without its id.
 ### Fixes
 
 - Esc in the bar under a terminal stops the agent, as in its own input box; the bar no longer stays stuck after it.
+- Pinching a trackpad zooms the canvas smoothly, over the cards too, and no longer gets stuck at 100%.
 
 ## 0.1.144 (2026-12-04)
 

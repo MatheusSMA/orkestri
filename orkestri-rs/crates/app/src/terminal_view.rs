@@ -512,8 +512,10 @@ impl View {
             }
 
             // The wheel scrolls the history; with no history (the other screen a program draws on) it is the arrow keys.
+            // With Control (a trackpad's pinch too) it zooms the canvas instead (BUGS #512).
             if response.hovered() {
                 let px: f32 = ui.input(|i| i.events.iter().map(|e| match e {
+                    Event::MouseWheel { modifiers, .. } if modifiers.ctrl => 0.0,
                     Event::MouseWheel { unit: MouseWheelUnit::Line, delta, .. } => delta.y * 100.0,
                     Event::MouseWheel { unit: MouseWheelUnit::Page, delta, .. } => delta.y * rows as f32 * cell.y,
                     Event::MouseWheel { unit: MouseWheelUnit::Point, delta, .. } => delta.y / zoom,
