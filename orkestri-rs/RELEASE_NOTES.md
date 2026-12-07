@@ -20,6 +20,17 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.145 (2026-12-07)
+
+### New
+
+- In the chat view, a run of tool calls is one row that opens to its calls, its tools counted, in a bigger font.
+- The chat view says when its terminal runs no agent, only the shell: a message sent there runs as a command.
+
+### Fixes
+
+- Esc in the bar under a terminal stops the agent, as in its own input box; the bar no longer stays stuck after it.
+
 ## 0.1.144 (2026-12-04)
 
 ### Fixes

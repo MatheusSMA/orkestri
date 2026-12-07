@@ -6,6 +6,17 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.145 (2026-12-07)
+
+### New
+
+- No modo conversa, uma sequência de ferramentas vira uma linha só, com cada ferramenta contada, e abre nas chamadas; a fonte ficou maior.
+- O modo conversa avisa quando o terminal não tem agente rodando, só o shell: o que você mandar ali vira comando.
+
+### Fixes
+
+- O Esc na barra do terminal para o agente, como na caixa dele; a barra não fica mais travada depois disso.
+
 ## 0.1.144 (2026-12-04)
 
 ### Fixes

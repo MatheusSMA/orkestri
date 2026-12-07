@@ -66,6 +66,10 @@ pub struct Labels {
     pub attach: &'static str,
     pub send: &'static str,
     pub not_sent: &'static str,
+    /// Own (BUGS #509): the docked bar's hint (Esc stops the agent there).
+    pub chat_hint: &'static str,
+    /// Own (BUGS #510): over a chat whose terminal runs no agent.
+    pub shell_only: &'static str,
 }
 
 // LABELS of TerminalCard.jsx (the card's own table, picked by the language as `pick` does). `working` and
@@ -80,7 +84,8 @@ const PT: Labels = Labels {
     not_sent_body: "O Orkestri não conseguiu enviar nem salvar esta mensagem. Seu rascunho continua aqui.", ok: "OK", composer: "Mostrar o Compositor de Prompts",
     composer_pin: "Fixar o Compositor de Prompts Abaixo", composer_hide: "Ocultar o Compositor de Prompts", restart: "Reiniciar terminal", remove: "Excluir terminal",
     composer_hint: "Mensagem para {}. @ para mencionar · Esc para fechar", quick_hint: "Prompt rápido... (@ menciona agentes e notas)", attach: "Anexar arquivo", send: "Enviar",
-    not_sent: "Não foi possível enviar a mensagem",
+    not_sent: "Não foi possível enviar a mensagem", chat_hint: "Mensagem para {}. @ para mencionar · Esc para parar",
+    shell_only: "Nenhum agente rodando: este terminal está no shell, e o que você mandar vira comando.",
 };
 const EN: Labels = Labels {
     unloaded: "Unloaded", unloaded_hint: "Stopped to save resources", reload: "Reload", no_processes: "The details of the processes are not available now.",
@@ -92,7 +97,8 @@ const EN: Labels = Labels {
     not_sent_body: "Orkestri could neither send nor save this message. Your draft is still here.", ok: "OK", composer: "Show the Prompt Composer",
     composer_pin: "Pin the Prompt Composer Below", composer_hide: "Hide the Prompt Composer", restart: "Restart terminal", remove: "Delete terminal",
     composer_hint: "Message for {}. @ to mention · Esc to close", quick_hint: "Quick prompt... (@ mentions agents and notes)", attach: "Attach file", send: "Send",
-    not_sent: "The message could not be sent",
+    not_sent: "The message could not be sent", chat_hint: "Message for {}. @ to mention · Esc to stop",
+    shell_only: "No agent running: this terminal is at its shell, and what you send runs as a command.",
 };
 
 pub fn labels(app: &App) -> &'static Labels {
@@ -210,6 +216,8 @@ pub struct Terminals {
     started: HashSet<String>,
     /// Own (BUGS #356): the tool rows of the chats opened to their output (message ids; a group by its first one's).
     opened_tools: HashSet<String>,
+    /// Own (BUGS #510): per terminal, when its shell was last looked at and whether an agent ran in it (None: unknown).
+    agent_in: HashMap<String, (Instant, Option<bool>)>,
 }
 
 impl Terminals {
@@ -440,12 +448,25 @@ pub enum Row {
     /// Own (BUGS #169): an agent's message with more than a plain sentence, drawn whole by `rich`.
     Rich { value: String },
     /// Own (owner request 2026-11-27, BUGS #356): a tool call (`Bash(cargo test)`) that opens to what it gave back, as
-    /// on the phone; a run of the same tool is one row (`title` its name, `list` its calls: key, title, output).
+    /// on the phone; a run of calls is one row (`title` its tools counted, `list` its calls: key, title, output).
     Tool { key: String, title: String, output: String, list: Vec<(String, String, String)> },
 }
 
 fn tool_name(title: &str) -> &str {
     title.split('(').next().unwrap_or(title)
+}
+
+/// Own (owner request 2026-12-07, BUGS #508): a run's line: each tool and its count, the most used first.
+fn tools_counted(list: &[(String, String, String)]) -> String {
+    let mut counts: Vec<(&str, usize)> = vec![];
+    for (_, title, _) in list {
+        match counts.iter_mut().find(|c| c.0 == tool_name(title)) {
+            Some(c) => c.1 += 1,
+            None => counts.push((tool_name(title), 1)),
+        }
+    }
+    counts.sort_by_key(|c| std::cmp::Reverse(c.1)); // stable: a tie keeps the order they came in
+    counts.iter().map(|(name, n)| format!("{name} ×{n}")).collect::<Vec<_>>().join(" · ")
 }
 
 /// The rows of a conversation: a line of day and hour starts each group (a new day, or 20 minutes or more without a
@@ -463,12 +484,16 @@ pub fn rows_of(messages: &[Value], day: impl Fn(i64) -> i64, stamp: impl Fn(i64)
         let text = message["text"].as_str().unwrap_or_default();
         if message["role"] == "tool" {
             let call = (message["id"].as_str().unwrap_or_default().to_owned(), text.to_owned(), message["output"].as_str().unwrap_or_default().to_owned());
+            // Own (owner request 2026-12-07, BUGS #508): every call in a row, whatever its tool, is one row.
             match rows.last_mut() {
-                Some(Row::Tool { title, list, .. }) if list.is_empty() && tool_name(title) == tool_name(text) => {
-                    let Some(Row::Tool { key, title, output, .. }) = rows.pop() else { unreachable!() };
-                    rows.push(Row::Tool { key: format!("g:{key}"), title: tool_name(&title).to_owned(), output: String::new(), list: vec![(key, title, output), call] });
+                Some(Row::Tool { key, title, output, list }) => {
+                    if list.is_empty() {
+                        list.push((std::mem::take(key), std::mem::take(title), std::mem::take(output)));
+                        *key = format!("g:{}", list[0].0);
+                    }
+                    list.push(call);
+                    *title = tools_counted(list);
                 }
-                Some(Row::Tool { title, list, .. }) if !list.is_empty() && title.as_str() == tool_name(text) => list.push(call),
                 _ => rows.push(Row::Tool { key: call.0, title: call.1, output: call.2, list: vec![] }),
             }
             continue;
@@ -1020,8 +1045,9 @@ fn topics(app: &mut App, ui: &egui::Ui, card: &Card, node_id: &str, right: f32, 
     left
 }
 
-const TOOL_ROW: f32 = 24.0;
-const TOOL_LINE: f32 = 14.5;
+// Own (owner request 2026-12-07, BUGS #508): bigger, the call 13 and its output 12.
+const TOOL_ROW: f32 = 28.0;
+const TOOL_LINE: f32 = 16.5;
 
 fn tool_output_height(output: &str) -> f32 {
     if output.is_empty() { 0.0 } else { output.lines().count() as f32 * TOOL_LINE + 12.0 + 4.0 }
@@ -1054,17 +1080,17 @@ fn paint_tool(opened: &mut HashSet<String>, ui: &mut egui::Ui, at: Pos2, w: f32,
         }
         // The chevron: right when closed, down when open.
         let c = Pos2::new(x + 10.0 * z, y + TOOL_ROW / 2.0 * z);
-        let s = 3.5 * z;
+        let s = 4.0 * z;
         let pts = if opened.contains(key) { [c + Vec2::new(-s, -s / 2.0), c + Vec2::new(0.0, s / 2.0), c + Vec2::new(s, -s / 2.0)] } else { [c + Vec2::new(-s / 2.0, -s), c + Vec2::new(s / 2.0, 0.0), c + Vec2::new(-s / 2.0, s)] };
         ui.painter().line(pts.to_vec(), Stroke::new(1.6 * z, color));
-        let state_w = draw::width(ui, state, sans(11.0 * z, 500.0));
+        let state_w = draw::width(ui, state, sans(12.0 * z, 500.0));
         let room = w - 22.0 * z - state_w - 16.0 * z;
         let mut shown = text.to_owned();
-        while shown.chars().count() > 1 && draw::width(ui, &shown, mono(11.5 * z)) > room {
+        while shown.chars().count() > 1 && draw::width(ui, &shown, mono(13.0 * z)) > room {
             shown = format!("{}…", shown.chars().take(shown.chars().count().saturating_sub(2)).collect::<String>());
         }
-        draw::text(ui, x + 22.0 * z, y + 4.5 * z, 15.0 * z, &shown, mono(11.5 * z), look.ink, Align2::LEFT_TOP, None);
-        draw::text(ui, x + w - 8.0 * z, y + 4.5 * z, 15.0 * z, state, sans(11.0 * z, 500.0), color, Align2::RIGHT_TOP, None);
+        draw::text(ui, x + 22.0 * z, y + 5.5 * z, 17.0 * z, &shown, mono(13.0 * z), look.ink, Align2::LEFT_TOP, None);
+        draw::text(ui, x + w - 8.0 * z, y + 5.5 * z, 17.0 * z, state, sans(12.0 * z, 500.0), color, Align2::RIGHT_TOP, None);
     };
     let output_box = |ui: &mut egui::Ui, x: f32, y: f32, w: f32, output: &str| {
         let h = tool_output_height(output) - 4.0;
@@ -1075,7 +1101,7 @@ fn paint_tool(opened: &mut HashSet<String>, ui: &mut egui::Ui, at: Pos2, w: f32,
         ui.scope(|ui| {
             ui.set_clip_rect(clip);
             for (n, text) in output.lines().enumerate() {
-                draw::text(ui, x + 8.0 * z, y + (6.0 + n as f32 * TOOL_LINE) * z, TOOL_LINE * z, text, mono(10.5 * z), look.muted, Align2::LEFT_TOP, None);
+                draw::text(ui, x + 8.0 * z, y + (6.0 + n as f32 * TOOL_LINE) * z, TOOL_LINE * z, text, mono(12.0 * z), look.muted, Align2::LEFT_TOP, None);
             }
         });
     };
@@ -1135,6 +1161,15 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     // Own (owner report 2026-12-02, BUGS #479): a terminal that ended waits on nothing.
     let ended = app.terminals.manager.as_ref().is_some_and(|m| !m.is_running(&id));
     let line = (chat["working"] == true && !ended).then(|| chat["progress"].as_str().filter(|p| !p.is_empty()).map(str::to_owned).unwrap_or_else(|| l.working.replace("{}", name)));
+    // Own (owner report 2026-12-07, BUGS #510): a shell with no agent in it is said over the chat (what is sent there
+    // runs as a command), its process tree read again every 3 s.
+    let every = std::time::Duration::from_secs(3);
+    if app.terminals.agent_in.get(&id).is_none_or(|(at, _)| at.elapsed() >= every) {
+        let now = crate::simple::agents::shell_runs_agent(app, &id);
+        app.terminals.agent_in.insert(id.clone(), (Instant::now(), now));
+    }
+    ui.ctx().request_repaint_after(every);
+    let shell_only = app.terminals.agent_in[&id].1 == Some(false);
     ui.interact(rect, Id::NULL.with(("terminal-chat", &id)), Sense::click());
     // Own (owner report 2026-11-26, BUGS #330): the question the agent waits on, read off its screen (the transcript
     // holds no permission prompt), answered here with a press.
@@ -1150,6 +1185,9 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
         let hint = wrapped(ui, l.no_messages_hint, sans(11.0 * z, 400.0), soft, 15.4 * z, rect.width() - 48.0 * z);
         let w = hint.size().x;
         paint_wrapped(ui, hint, c - w / 2.0, top + 60.2 * z, 15.4 * z, 11.0 * z, false, soft);
+        if shell_only {
+            shell_notice(ui, rect, z, t, l.shell_only);
+        }
         return;
     }
     let offset = local_offset_minutes();
@@ -1314,6 +1352,9 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
             (c.up, c.fresh) = (0.0, false);
         }
     }
+    if shell_only {
+        shell_notice(ui, rect, z, t, l.shell_only);
+    }
     // Own (owner request 2026-11-28, BUGS #385): a link pressed in the chat opens a portal at it, beside this terminal and
     // connected to it (the agent can drive what the person opened).
     if let Some(url) = ui.ctx().data_mut(|d| d.remove_temp::<String>(Id::new(rich::LINK))) {
@@ -1321,6 +1362,16 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
         let node = card.node["id"].as_str().unwrap_or_default().to_owned();
         crate::cards::create_beside(app, card.workspace_id, &node, "portal", &json!({ "name": name, "url": url }));
     }
+}
+
+/// Own (BUGS #510): the notice over a chat whose terminal runs no agent: a strip in the warning colour at its top.
+fn shell_notice(ui: &egui::Ui, rect: Rect, z: f32, t: crate::theme::Theme, text: &str) {
+    let galley = wrapped(ui, text, sans(11.5 * z, 500.0), t.warning, 16.0 * z, rect.width() - 48.0 * z);
+    let strip = Rect::from_min_size(rect.min + Vec2::splat(8.0 * z), Vec2::new(rect.width() - 16.0 * z, galley.size().y + 14.0 * z));
+    ui.painter().rect_filled(strip, 8.0 * z, t.bg);
+    ui.painter().rect_filled(strip, 8.0 * z, t.warning.gamma_multiply(0.16));
+    ui.painter().rect_stroke(strip, 8.0 * z, Stroke::new(z, t.warning.gamma_multiply(0.5)), StrokeKind::Inside);
+    paint_wrapped(ui, galley, strip.left() + 12.0 * z, strip.top() + 7.0 * z, 16.0 * z, 11.5 * z, false, t.warning);
 }
 
 /// Own (BUGS #330): the question the agent waits on, at the foot of the chat: its lines, then a button per choice (the
@@ -1593,7 +1644,7 @@ fn idle_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, chat: Option<&
     bar_paper(ui, rect, z, t);
     let mid = rect.center().y;
     paint_glyph(&mut app.glyphs, ui, "paperclip", Pos2::new(rect.left() + 10.0 * z, mid - 7.0 * z), 14.0 * z, 2.0, t.fg_muted);
-    let hint = chat.map_or_else(|| l.quick_hint.to_owned(), |name| l.composer_hint.replace("{}", name));
+    let hint = chat.map_or_else(|| l.quick_hint.to_owned(), |name| l.chat_hint.replace("{}", name));
     let right = rect.right() - 30.0 * z;
     draw::text(ui, rect.left() + 34.0 * z, mid - 10.0 * z, 20.0 * z, &hint, sans(13.0 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some((right - rect.left() - 40.0 * z).max(0.0)));
     paint_glyph(&mut app.glyphs, ui, "send", Pos2::new(right + 6.0 * z, mid - 7.0 * z), 14.0 * z, 2.0, ink(t.fg_muted, 0.6));
@@ -1601,7 +1652,7 @@ fn idle_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, chat: Option<&
 
 /// The prompt composer: a round field over the foot of the screen (or pinned under the card). Enter sends what was
 /// written into the terminal (or, in the chat view, to the conversation) and leaves the field open and empty;
-/// Shift+Enter makes a new line; Esc puts it away.
+/// Shift+Enter makes a new line; Esc stops the agent (docked) or puts it away (pinned).
 #[allow(clippy::too_many_arguments)]
 fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str, chat: bool, r: Rect, z: f32) {
     let t = app.theme;
@@ -1668,7 +1719,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
     composer::take_pastes(app, ui, card.workspace_id, id, focused, rect.union(r));
     composer::place(app, ui.ctx(), field_id, id, &mut text);
     if text.is_empty() {
-        let hint = if pinned || chat { l.composer_hint.replace("{}", name) } else { l.quick_hint.to_owned() };
+        let hint = if pinned { l.composer_hint.replace("{}", name) } else if chat { l.chat_hint.replace("{}", name) } else { l.quick_hint.to_owned() };
         draw::text(ui, text_rect.left(), text_rect.top(), 20.0 * k, &hint, sans(13.0 * k, 400.0), t.fg_muted, Align2::LEFT_TOP, Some(text_rect.width()));
     }
     let enter = ui.memory(|m| m.has_focus(field_id)) && ui.input_mut(sends);
@@ -1676,7 +1727,7 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
     // The pictures' widths, read here: the layouter cannot reach the app.
     let sizes = composer::sizes(app, ui, id, k);
     let mut layouter = |ui: &egui::Ui, buffer: &dyn egui::TextBuffer, width: f32| ui.fonts_mut(|fonts| fonts.layout_job(composer::job(buffer.as_str(), &sizes, k, t.fg, width)));
-    // The field keeps the keyboard on Esc (egui would give it up): it closes the @ menu, then the composer.
+    // The field keeps the keyboard on Esc (egui would give it up): it closes the @ menu, then stops the agent (BUGS #509).
     let edit = egui::TextEdit::multiline(&mut text).id(field_id).event_filter(egui::EventFilter { tab: false, horizontal_arrows: true, vertical_arrows: true, escape: true }).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).char_limit(200000)
         .return_key(egui::KeyboardShortcut::new(Modifiers::SHIFT, Key::Enter)).desired_width(text_rect.width()).desired_rows(1).layouter(&mut layouter);
     let output = ui.scope_builder(egui::UiBuilder::new().max_rect(text_rect), |ui| {
@@ -1744,8 +1795,12 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
             }
         }
     }
-    if escape {
+    // Own (owner report 2026-12-07, BUGS #509): docked, the bar stands in for the agent's own input box: Esc stops it,
+    // as there (it put the bar away, and nothing brought it back while the card stayed selected). Pinned, it closes.
+    if escape && pinned {
         app.terminals.away = true;
+    } else if escape && let Some(m) = &app.terminals.manager {
+        let _ = m.write(id, "\u{1b}");
     }
     if app.terminals.refused {
         refused(app, ui);
@@ -2246,17 +2301,19 @@ mod tests {
         assert_eq!(parts_of("  "), vec![]);
     }
 
-    /// BUGS #356: tool calls are rows of their own; a run of the same tool is one row of its calls.
+    /// BUGS #356, #508: tool calls are rows of their own; a run of calls, whatever the tool, is one row of them, its
+    /// tools counted; a message ends the run, and a lone call stays itself.
     #[test]
-    fn tool_calls_fold_by_tool() {
+    fn tool_calls_fold_into_one_row() {
         let tool = |id: &str, text: &str| json!({ "id": id, "role": "tool", "text": text, "output": "o", "at": "2026-11-18T12:00:00.000Z" });
-        let rows = rows_of(&[tool("1", "Bash(ls)"), tool("2", "Bash(pwd)"), tool("3", "Bash(id)"), tool("4", "Read(a)"), tool("5", "Bash(x)")], |_| 0, |_| "d".into());
+        let said = json!({ "role": "agent", "text": "ok", "at": "2026-11-18T12:00:00.000Z" });
+        let rows = rows_of(&[tool("1", "Read(a)"), tool("2", "Bash(pwd)"), tool("3", "Bash(id)"), tool("4", "Grep(x)"), tool("5", "Bash(x)"), said, tool("6", "Bash(y)")], |_| 0, |_| "d".into());
         let shape: Vec<(String, usize)> = rows.iter().filter_map(|r| match r { Row::Tool { key, title, list, .. } => Some((format!("{key} {title}"), list.len())), _ => None }).collect();
-        assert_eq!(shape, [("g:1 Bash".to_owned(), 3), ("4 Read(a)".to_owned(), 0), ("5 Bash(x)".to_owned(), 0)]);
+        assert_eq!(shape, [("g:1 Bash ×3 · Read ×1 · Grep ×1".to_owned(), 5), ("6 Bash(y)".to_owned(), 0)]);
         let mut opened = HashSet::new();
         assert_eq!(tool_height(&rows[1], &opened), TOOL_ROW);
         opened.insert("g:1".to_owned());
-        assert_eq!(tool_height(&rows[1], &opened), TOOL_ROW * 4.0);
+        assert_eq!(tool_height(&rows[1], &opened), TOOL_ROW * 6.0);
     }
 
     #[test]

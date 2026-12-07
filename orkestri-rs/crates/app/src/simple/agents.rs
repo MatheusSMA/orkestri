@@ -73,17 +73,38 @@ fn runs_agent(exe: &str, pid: u32, claude_dirs: &[std::path::PathBuf]) -> bool {
         || ork_desktop::transcript::agent_of(exe, pid, claude_dirs).is_some()
 }
 
+fn claude_dirs() -> Vec<std::path::PathBuf> {
+    let mut dirs: Vec<std::path::PathBuf> = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()).map(Into::into).into_iter().collect();
+    for home in [std::env::var("USERPROFILE").unwrap_or_default(), crate::app_bridge::user_profile()].iter().filter(|h| !h.is_empty()) {
+        dirs.push(std::path::Path::new(home).join(".claude"));
+    }
+    dirs
+}
+
 /// The running plain shells (`ids`: terminal id) that have an agent among their descendants.
 fn shells_running_agents(app: &App, ids: &[String]) -> std::collections::HashSet<String> {
     let Some(m) = app.terminals.manager.as_ref() else { return Default::default() };
     let pids: Vec<(String, u32)> = ids.iter().filter_map(|id| Some((id.clone(), m.pid(id)?))).collect();
     if pids.is_empty() { return Default::default() }
-    let mut claude_dirs: Vec<std::path::PathBuf> = std::env::var_os("CLAUDE_CONFIG_DIR").filter(|v| !v.is_empty()).map(Into::into).into_iter().collect();
-    for home in [std::env::var("USERPROFILE").unwrap_or_default(), crate::app_bridge::user_profile()].iter().filter(|h| !h.is_empty()) {
-        claude_dirs.push(std::path::Path::new(home).join(".claude"));
-    }
+    let claude_dirs = claude_dirs();
     let Some(trees) = ork_proc::trees(&pids.iter().map(|p| p.1).collect::<Vec<_>>()) else { return Default::default() };
     pids.into_iter().filter(|(_, pid)| trees.iter().find(|t| t.0 == *pid).is_some_and(|t| t.2.iter().skip(1).any(|p| runs_agent(&p.exe, p.pid, &claude_dirs)))).map(|p| p.0).collect()
+}
+
+/// Own (owner report 2026-12-07, BUGS #510): whether terminal `id`'s shell runs an agent now; None when it cannot be
+/// told (not running, its tree half read, or a program that runs others out of sight: WSL, ssh).
+pub(crate) fn shell_runs_agent(app: &App, id: &str) -> Option<bool> {
+    let pid = app.terminals.manager.as_ref()?.pid(id)?;
+    let (_, partial, tree) = ork_proc::trees(&[pid])?.into_iter().next()?;
+    let claude_dirs = claude_dirs();
+    if tree.iter().skip(1).any(|p| runs_agent(&p.exe, p.pid, &claude_dirs)) {
+        return Some(true);
+    }
+    let hides = |exe: &str| {
+        let name = exe.rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
+        matches!(name.trim_end_matches(".exe"), "wsl" | "wslhost" | "ssh" | "docker")
+    };
+    (!partial && !tree.iter().any(|p| hides(&p.exe))).then_some(false)
 }
 
 struct Section {
