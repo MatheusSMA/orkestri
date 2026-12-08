@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.150 (2026-12-08)
+
+### Fixes
+
+- A terminal's shells, sub-agents and monitors leave its Tasks tab as running once they end, also when they end while the agent is busy.
+
 ## 0.1.149 (2026-12-08)
 
 ### New

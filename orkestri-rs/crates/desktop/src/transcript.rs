@@ -159,10 +159,12 @@ impl Tail {
 }
 
 // Lines that can say something to the chat, by their raw text: the rest (tool results, request copies) is not parsed.
+// Own (owner report 2026-12-08, BUGS #528): a task's end that comes while the agent is busy is queued (a
+// `queue-operation` line, then a `queued_command` attachment), never a `user` line: those are read too.
 fn wanted(agent: Agent, line: &[u8]) -> bool {
     let has = |p: &str| line.windows(p.len()).any(|w| w == p.as_bytes());
     match agent {
-        Agent::Claude => ["\"type\":\"user\"", "\"type\":\"assistant\"", "\"subtype\":\"turn_duration\""].iter().any(|p| has(p)),
+        Agent::Claude => ["\"type\":\"user\"", "\"type\":\"assistant\"", "\"subtype\":\"turn_duration\"", "\"type\":\"queue-operation\"", "\"type\":\"queued_command\""].iter().any(|p| has(p)),
         Agent::Codex => ["\"type\":\"message\"", "\"type\":\"function_call\"", "\"type\":\"custom_tool_call\"", "\"type\":\"local_shell_call\"", "\"type\":\"task_complete\"",
             "\"type\":\"function_call_output\"", "\"type\":\"custom_tool_call_output\"",
             "\"type\":\"turn_complete\"", "\"type\":\"turn_aborted\""].iter().any(|p| has(p)),
@@ -497,6 +499,18 @@ mod tests {
         write(&path, "{}\n");
         assert_eq!(tail.read(), [], "a shorter file is read on from its end");
         assert_eq!(Tail::new(tmp.join("new.jsonl"), Agent::Codex, SystemTime::now()).offset, 0, "a session not on disk yet is read from its start");
+    }
+
+    // BUGS #528: an end queued while the agent was busy (Claude Code 2.1.337's lines, shortened) reaches the tasks.
+    #[test]
+    fn a_task_end_queued_while_the_agent_works_is_read() {
+        let tmp = Tmp::new("ork-transcript-queue-");
+        let path = tmp.join("s.jsonl");
+        let notice = "<task-notification> <task-id>b5</task-id> <tool-use-id>t5</tool-use-id> <status>failed</status> </task-notification>";
+        write(&path, format!("{}\n{}\n", json!({ "type": "queue-operation", "operation": "enqueue", "content": notice }),
+            json!({ "type": "attachment", "isSidechain": false, "attachment": { "type": "queued_command", "prompt": notice } })));
+        let end = Heard::Finished { id: "t5".into(), status: "failed".into() };
+        assert_eq!(Tail::new(path, Agent::Claude, SystemTime::UNIX_EPOCH).read(), [end.clone(), end]);
     }
 
     #[test]
