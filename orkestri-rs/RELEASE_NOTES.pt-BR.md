@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.146 (2026-12-07)
+
+### Fixes
+
+- Shells, subagentes e monitores de um terminal saem da lista de rodando quando terminam, param ou expiram.
+
 ## 0.1.145 (2026-12-07)
 
 ### New

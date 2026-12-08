@@ -30,7 +30,7 @@ pub struct Task {
 
 /// Own (BUGS #471): the id a tool's answer gives the task it left running.
 fn task_ref(text: &str) -> Option<String> {
-    ["with ID: ", "agentId: ", "task_id: ", "Task ID: "].iter().find_map(|k| {
+    ["with ID: ", "agentId: ", "task_id: ", "Task ID: ", "Monitor started (task "].iter().find_map(|k| {
         let rest = &text[text.find(k)? + k.len()..];
         Some(rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect::<String>()).filter(|id| !id.is_empty())
     })
@@ -180,8 +180,9 @@ fn apply(list: &mut Vec<Task>, said: &[Heard]) {
                     }
                 }
             }
+            // BUGS #513: an end may name the task by its own id (a sub-agent's, a monitor's, a TaskStop's).
             Heard::Finished { id, status } => {
-                if let Some(t) = list.iter_mut().find(|t| t.id == *id) {
+                if let Some(t) = list.iter_mut().find(|t| t.id == *id || t.task_id.as_deref() == Some(id.as_str())) {
                     t.ended = Some(if status.is_empty() { "completed".into() } else { status.clone() });
                 }
             }
@@ -459,9 +460,13 @@ agentId: x1".into() }]);
         assert_eq!(task_ref("Command running in background with ID: bzeuiy7d2. Output is being written to: x"), Some("bzeuiy7d2".into()));
         assert_eq!(task_ref("Async agent launched. agentId: a1b2-c3"), Some("a1b2-c3".into()));
         assert_eq!(task_ref("ok"), None);
+        // BUGS #513: ended by the task's own id (a monitor's expiry, a TaskStop).
+        assert_eq!(task_ref("Monitor started (task bt02j7wvu, expires in 30m)"), Some("bt02j7wvu".into()));
+        apply(&mut list, &[Heard::Output { id: "m".into(), text: "Monitor started (task bt02j7wvu, expires in 5m)".into() }, Heard::Finished { id: "bt02j7wvu".into(), status: "expired".into() }]);
+        assert_eq!(list[2].ended.as_deref(), Some("expired"));
         assert_eq!(last_lines("a\nb\nc\n\n", 2), ["b", "c"]);
-        assert!(running(&list[2], now_ms()));
-        assert!(!running(&Task { at: now_ms() - STALE_MS - 1, ..list[2].clone() }, now_ms()), "one never ended, 6 h on, is no longer running");
+        assert!(running(&Task { ended: None, ..list[2].clone() }, now_ms()));
+        assert!(!running(&Task { at: now_ms() - STALE_MS - 1, ended: None, ..list[2].clone() }, now_ms()), "one never ended, 6 h on, is no longer running");
         apply(&mut list, &[Heard::Cleared]);
         assert!(list.is_empty());
     }

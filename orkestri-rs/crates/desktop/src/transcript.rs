@@ -251,25 +251,52 @@ fn task(block: &Value, at: i64) -> Option<Heard> {
     Some(Heard::Task { id: block["id"].as_str().unwrap_or_default().to_owned(), kind, title, background: background || kind == "monitor", at })
 }
 
-/// Own (BUGS #468): the `<task-notification>` a line carries (the queue's, the person's turn, or the attachment of a
-/// queued command): the call id it ends and its status.
-fn finished(line: &Value) -> Option<Heard> {
-    let between = |s: &str, a: &str, b: &str| s.split_once(a).and_then(|(_, r)| r.split_once(b)).map(|(m, _)| m.trim().to_owned());
-    [line["content"].as_str(), line["message"]["content"].as_str(), line["attachment"]["prompt"].as_str()].into_iter().flatten()
-        .find(|t| t.contains("<task-notification>"))
-        .and_then(|t| Some(Heard::Finished { id: between(t, "<tool-use-id>", "</tool-use-id>")?, status: between(t, "<status>", "</status>").unwrap_or_default() }))
+/// Own (BUGS #468): the `<task-notification>`s a line carries (the queue's, the person's turn, or the attachment of a
+/// queued command): the call ids they end and their status. Own (owner report 2026-12-07, BUGS #513): one names its
+/// task by its call id, or only by the task's own id (a sub-agent's end, a notice for several at once); a monitor's
+/// event ends nothing, its expiry does.
+fn finished(line: &Value) -> Vec<Heard> {
+    let Some(text) = [line["content"].as_str(), line["message"]["content"].as_str(), line["attachment"]["prompt"].as_str()].into_iter().flatten()
+        .find(|t| t.contains("<task-notification>")) else { return vec![] };
+    let mut out = vec![];
+    for block in text.split("<task-notification>").skip(1) {
+        let block = block.split("</task-notification>").next().unwrap_or(block);
+        let all = |tag: &str| -> Vec<String> {
+            block.split(&format!("<{tag}>")).skip(1).filter_map(|r| r.split_once(&format!("</{tag}>"))).map(|(m, _)| m.trim().to_owned()).filter(|m| !m.is_empty()).collect()
+        };
+        let status = match (all("status").pop(), all("event").pop()) {
+            (Some(s), _) => s,
+            (None, Some(e)) if e.starts_with("[Monitor expired") => "expired".into(),
+            (None, Some(_)) => continue,
+            (None, None) => String::new(),
+        };
+        let calls = all("tool-use-id");
+        for id in if calls.is_empty() { all("task-id") } else { calls } {
+            out.push(Heard::Finished { id, status: status.clone() });
+        }
+    }
+    out
+}
+
+/// Own (BUGS #513): the task a `TaskStop` answer says it stopped (`{"message":"Successfully stopped task: b2h1ely5s (…`).
+fn stopped(content: &Value) -> Option<Heard> {
+    let text = match content { Value::String(s) => s.clone(), _ => text_of(content, &["text"]) };
+    let rest = &text[text.find("Successfully stopped task: ")? + "Successfully stopped task: ".len()..];
+    let id: String = rest.chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-' || *c == '_').collect();
+    (!id.is_empty()).then(|| Heard::Finished { id, status: "killed".into() })
 }
 
 /// One line of a Claude Code transcript. A sub-agent's lines (`isSidechain`) are not the conversation.
 pub fn claude(line: &Value) -> Vec<Heard> {
     let message = &line["message"];
     if line["isSidechain"] == true { return vec![]; }
-    if let Some(done) = finished(line) { return vec![done]; }
+    let done = finished(line);
+    if !done.is_empty() { return done; }
     match line["type"].as_str() {
         Some("user") => {
             let content = &message["content"];
             if let Some(results) = content.as_array().filter(|b| b.iter().any(|b| b["type"] == "tool_result")) {
-                return results.iter().filter(|b| b["type"] == "tool_result").map(|b| output(&b["tool_use_id"], &b["content"])).collect();
+                return results.iter().filter(|b| b["type"] == "tool_result").flat_map(|b| [Some(output(&b["tool_use_id"], &b["content"])), stopped(&b["content"])]).flatten().collect();
             }
             if line["isMeta"] == true || line["isCompactSummary"] == true || line["promptSource"] == "system" { return vec![]; }
             let text = text_of(content, &["text"]);
@@ -371,6 +398,16 @@ mod tests {
         let done = Heard::Finished { id: "b1".into(), status: "completed".into() };
         assert_eq!(claude(&json!({ "type": "queue-operation", "operation": "enqueue", "content": notice })), [done.clone()]);
         assert_eq!(claude(&user(json!(notice), json!({}))), [done]);
+        // BUGS #513: an end named only by the tasks' own ids, a monitor's expiry (its events end nothing), a TaskStop.
+        let finished = |id: &str, status: &str| Heard::Finished { id: id.into(), status: status.into() };
+        let both = "<task-notification>\n<task-id>a1</task-id>\n<task-id>a2</task-id>\n<status>stopped</status>\n</task-notification>";
+        assert_eq!(claude(&json!({ "type": "queue-operation", "content": both })), [finished("a1", "stopped"), finished("a2", "stopped")]);
+        let event = "<task-notification> <task-id>m9</task-id> <summary>Monitor event</summary> <event>pass 4</event></task-notification>";
+        assert_eq!(claude(&json!({ "type": "queue-operation", "content": event })), []);
+        let expired = "<task-notification> <task-id>m9</task-id> <event>[Monitor expired after 5m with no events delivered.]</event></task-notification>";
+        assert_eq!(claude(&json!({ "type": "queue-operation", "content": expired })), [finished("m9", "expired")]);
+        let stop = user(json!([{ "type": "tool_result", "tool_use_id": "s1", "content": "{\"message\":\"Successfully stopped task: b2h1ely5s (cargo build)\"}" }]), json!({}));
+        assert_eq!(claude(&stop)[1], finished("b2h1ely5s", "killed"));
     }
 
     #[test]
