@@ -1177,7 +1177,9 @@ submitting:
    JPEG, GIF, WebP, BMP, SVG) shows as the picture, at its own size up to 480 by 360, anything else as the attached-file
    card. The file is kept as a person's drop keeps it: referred to where it is, or copied into the workspace when
    Settings › Geral "Sempre copiar arquivos para o espaço de trabalho" is on; it is never moved. The same path again is the same card (linked to
-   the caller, renamed, brought to the front, its copy refreshed). `orkestri open https://…` makes a portal, as `portal
+   the caller, renamed, brought to the front, its copy refreshed). `--name` of a file card already linked to the caller
+   (one it opened, a picture a person pasted) puts the new file in that card, where it is, instead of making another.
+   `orkestri open https://…` makes a portal, as `portal
    create`. `orkestri shot` takes a picture of the whole screen (every monitor) into the workspace and opens it the
    same way, printing its path: for a window or a page, take the picture with any tool (a browser's screenshot, the
    portal's `screenshot`) and `orkestri open` it. `orkestri list` shows such a card as `shot.png (image: C:\…\shot.png)`

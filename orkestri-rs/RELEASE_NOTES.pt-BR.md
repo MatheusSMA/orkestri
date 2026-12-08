@@ -18,6 +18,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 - As pills que iniciam um agente pelo chat do terminal têm o nome alinhado com o logo, e "Continuar no PowerShell" abre o shell limpo.
 - Os agentes voltam a usar os portais: ler e clicar numa página não respondiam nada desde a 0.1.124, e um portal fora da tela aparece quando um agente o usa.
 - O passo de zoom personalizado vale também para Ctrl e a roda do mouse.
+- Um agente pode trocar a imagem de um card de imagem conectado a ele, um que ele abriu ou um que você colou, em vez de abrir um card novo a cada vez.
 
 ## 0.1.148 (2026-12-08)
 

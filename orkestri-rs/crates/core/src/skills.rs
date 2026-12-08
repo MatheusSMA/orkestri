@@ -29,7 +29,7 @@ pub const COMMUNICATION: &[(&[&str], &str)] = &[
     (&["portal", "create", "https://example.com", "--name", "Portal"], "create a portal linked to you"),
     (&["portal", "snapshot", "Portal"], "the page's title, address and controls with refs (e1, e2...) for the actions below"),
     // Own (owner request 2026-11-20, BUGS #115): files and pictures shown on the canvas.
-    (&["open", "shot.png", "--name", "Name"], "show a file on the canvas as a card linked to you, beside you (an image as an image; the same path again is the same card; a URL makes a portal); prints its name. `see` it: its path and size, or a text file's text"),
+    (&["open", "shot.png", "--name", "Name"], "show a file on the canvas as a card linked to you, beside you (an image as an image; the same path again is the same card; `--name` of a file card linked to you puts the file in that card, no new one; a URL makes a portal); prints its name. `see` it: its path and size, or a text file's text"),
     (&["shot"], "a picture of the whole screen, opened so; prints its name and path"),
     // Own (owner request 2026-11-29, BUGS #393): an installed app extension, live beside the agent.
     (&["app", "GridCraft", "sales.xlsx"], "open an installed app extension (its name, as under Extensions you can use) as its own window in a card linked to you, beside you, on the file when given (the same app again is that card); then drive it with `code \"GridCraft\" <op>` so the person watches you work in it"),

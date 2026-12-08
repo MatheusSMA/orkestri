@@ -651,12 +651,33 @@ impl Facade {
         let same = list(&w, "nodes").iter().filter(file_card).find(|n| {
             [n["content"]["file"]["_0"]["sourcePath"].as_str().map(str::to_owned), self.d.attached_path(&ws, n["id"].as_str().unwrap_or(""))].iter().flatten().any(|x| key(x) == key(&path))
         });
+        // Own (owner request 2026-12-08, BUGS #524): `--name` of a file card already linked to the caller (one it opened, a
+        // picture a person pasted) puts the new file in that card, where it is, instead of making another.
+        let into = if shot { None } else {
+            name.map(str::to_lowercase).and_then(|m| links_of(&w, &t["id"]).into_iter().find(|l| l.name.trim().to_lowercase() == m))
+                .and_then(|l| list(&w, "nodes").iter().filter(file_card).find(|n| Some(&n["id"]) == l.target.as_ref()))
+        }.filter(|n| same.is_none_or(|s| s["id"] != n["id"]));
+        let same = if into.is_some() { None } else { same };
+        // The card keeps its kind of storage: its own copy in the media folder (a new one, the old stays for undo), or the file.
+        let swap = into.map(|n| -> Result<Value, String> {
+            let old = self.d.attached_path(&ws, n["id"].as_str().unwrap_or("")).filter(|_| n["content"]["file"]["_0"]["storageMode"]["embedded"].is_object());
+            match old.as_deref().and_then(|o| std::path::Path::new(o).parent()) {
+                Some(media) if std::path::Path::new(&path).parent() == Some(media) => Ok(json!({ "embedded": { "filename": crate::win_basename(&path) } })),
+                Some(media) => {
+                    let ext = std::path::Path::new(&path).extension().map(|e| format!(".{}", e.to_string_lossy().to_lowercase())).unwrap_or_default();
+                    let filename = format!("{}{ext}", crate::random_uuid());
+                    std::fs::copy(&path, media.join(&filename)).map_err(|e| e.to_string())?;
+                    Ok(json!({ "embedded": { "filename": filename } }))
+                }
+                None => Ok(json!({ "referenced": { "originalPath": path } })),
+            }
+        }).transpose()?;
         let terminal = list(&w, "nodes").iter().find(|n| terminal_of(n).is_some_and(|x| x["id"] == t["id"])).cloned().unwrap_or(Value::Null);
         let now = crate::iso(crate::now_ms()).unwrap_or_default();
         let z = list(&w, "nodes").iter().filter_map(|n| n["zIndex"].as_i64()).max().unwrap_or(0) + 1;
         // Own (owner request 2026-11-25, BUGS #296): a picture this terminal opens while its album, or its last picture
         // (opened within 30 minutes), is linked to it goes into that album: the picture card becomes the album of both.
-        if same.is_none() && !shot && is_picture(&path) {
+        if same.is_none() && into.is_none() && !shot && is_picture(&path) {
             let mine: Vec<&Value> = list(&w, "terminalLinks").iter().filter(|l| terminal_id(&w, &l["terminalId"]) == t["id"]).map(|l| &l["targetId"]).collect();
             let since = crate::iso(crate::now_ms() - 30.0 * 60_000.0).unwrap_or_default();
             let linked = || list(&w, "nodes").iter().filter(|n| mine.contains(&&n["id"]));
@@ -666,14 +687,15 @@ impl Facade {
                 return self.into_album(&ws, &album, &path, z, &now);
             }
         }
-        let id = match same {
-            Some(n) => {
+        let id = match (same, into) {
+            (None, Some(n)) => n["id"].as_str().unwrap_or("").to_string(),
+            (Some(n), _) => {
                 let id = n["id"].as_str().unwrap_or("").to_string();
                 if n["content"]["file"]["_0"]["storageMode"]["embedded"].is_object()
                     && let Some(copy) = self.d.attached_path(&ws, &id).filter(|c| key(c) != key(&path)) { std::fs::copy(&path, copy).map_err(|e| e.to_string())?; }
                 id
             }
-            None => {
+            (None, None) => {
                 // A picture at its own size, at most 480 by 360.
                 let size = picture_size(&head(&path, 1 << 18)).map(|(w, h)| { let (w, h) = (w.max(1) as f64, h.max(1) as f64); let s = (480.0 / w).min(360.0 / h).min(1.0); ((w * s).round().max(40.0), (h * s).round().max(40.0)) })
                     .unwrap_or(if is_picture(&path) { (320.0, 240.0) } else { (260.0, 150.0) });
@@ -696,6 +718,7 @@ impl Facade {
             let changed = self.d.mutate(&ws, &row["generation"], &mut |d| {
                 if let Some(n) = d["nodes"].as_array_mut().and_then(|n| n.iter_mut().find(|n| n["id"] == id.as_str())) {
                     if let Some(name) = name { n["content"]["file"]["_0"]["displayName"] = json!(name); }
+                    if let Some(mode) = &swap { (n["content"]["file"]["_0"]["storageMode"], n["content"]["file"]["_0"]["sourcePath"]) = (mode.clone(), json!(path)); }
                     (n["zIndex"], n["lastModifiedAt"]) = (json!(z), json!(now));
                 }
                 if !linked {
@@ -1842,6 +1865,35 @@ pub(crate) mod tests {
         let screen = facade.query("openOp", &json!({ "method": "shot", "fromTerminalId": A })).unwrap().unwrap();
         assert_eq!(screen["text"], format!("opened \"screen-1.png\": {}", at(&media.join("screen-1.png"))));
         assert_eq!(files()[4]["content"]["file"]["_0"]["storageMode"], json!({ "embedded": { "filename": "screen-1.png" } }));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // BUGS #524 (owner, 2026-12-08): `--name` of a file card linked to the caller puts the new picture in that card, where
+    // it is: one it opened (the file referred to, no album) or one a person pasted (a new copy of its own, the old one kept).
+    #[test]
+    fn a_named_card_takes_the_new_picture() {
+        let dir = crate::temp_dir("orkestri-swap-");
+        let media = dir.join("media");
+        std::fs::create_dir_all(&media).unwrap();
+        let (one, two, pasted) = (dir.join("one.png"), dir.join("two.png"), media.join("pasted.png"));
+        for p in [&one, &two, &pasted] { std::fs::write(p, png(100, 50)).unwrap(); }
+        let w = json!({ "id": W, "nodes": [{ "id": A, "frame": [[0, 0], [600, 400]], "content": { "terminal": { "_0": { "id": A, "name": "Alfa" } } } },
+            { "id": "P", "frame": [[700, 0], [300, 200]], "content": { "file": { "_0": { "displayName": "Colada", "storageMode": { "embedded": { "filename": "pasted.png" } } } } } }],
+            "terminalLinks": [{ "id": "lp", "terminalId": A, "targetId": "P" }] });
+        let drops = Arc::new(Drops { doc: Mutex::new(w), media: media.clone(), copy: Mutex::new(false) });
+        let facade = Facade::new(Supervisor::stand_in(|ty, p| Ok(crate::team::handle(ty, p).unwrap()["result"].clone()), |_| {}), drops.clone(), "C:\\data", None);
+        let open = |path: &std::path::Path, name: &str| facade.query("openOp", &json!({ "method": "open", "fromTerminalId": A, "target": path.to_string_lossy(), "name": name })).unwrap().unwrap()["text"].clone();
+        let files = || drops.doc.lock().unwrap()["nodes"].as_array().unwrap().iter().filter(|n| n["content"]["file"].is_object()).cloned().collect::<Vec<_>>();
+        assert_eq!(open(&one, "Tela"), "opened \"Tela\"");
+        assert_eq!(open(&two, "TELA"), "opened \"TELA\"");
+        assert_eq!(files().len(), 2, "no new card, no album");
+        assert_eq!((files()[1]["content"]["file"]["_0"]["storageMode"].clone(), files()[1]["content"]["file"]["_0"]["sourcePath"].clone()),
+            (json!({ "referenced": { "originalPath": two.to_string_lossy() } }), json!(two.to_string_lossy())));
+        assert_eq!(open(&two, "Colada"), "opened \"Colada\"", "the named card wins over the card of the same path");
+        let p = files()[0]["content"]["file"]["_0"].clone();
+        let copy = p["storageMode"]["embedded"]["filename"].as_str().unwrap().to_owned();
+        assert!(copy != "pasted.png" && copy.ends_with(".png") && media.join(&copy).is_file() && pasted.is_file(), "{p}");
+        assert_eq!((files().len(), files()[0]["frame"].clone()), (2, json!([[700, 0], [300, 200]])), "where it was");
         let _ = std::fs::remove_dir_all(dir);
     }
 
