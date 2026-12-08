@@ -191,6 +191,7 @@ impl Inner {
         let mut at = self.chats.remove(terminal_id).unwrap_or(State { thread: shown, ..State::default() });
         at.native = native;
         let (mut new, mut replay, mut outputs): (Vec<(usize, &str, String, Value)>, bool, Vec<(String, String)>) = (vec![], false, vec![]);
+        let mut began: Option<(String, usize)> = None;
         for said in heard {
             match said {
                 Heard::Person(text) => {
@@ -213,14 +214,28 @@ impl Inner {
                 // (another session file: compacted, resumed, the agent found again) keeps the chat as it is; what it says
                 // that the chat already holds is not kept twice.
                 Heard::Tokens(_) | Heard::Task { .. } | Heard::Finished { .. } => {}
-                Heard::Cleared => {
+                Heard::Cleared(session) => {
                     replay = true;
                     at.sent.clear();
                     (at.working, at.progress) = (false, None);
+                    began = Some((session, at.thread));
                 }
             }
         }
         self.chats.insert(terminal_id.into(), at);
+        // Own (owner report 2026-12-08, BUGS #517: "dou /clear [no terminal] e abro o simples e não tá limpo"): the file
+        // keeps which conversation it holds; another one (/clear, /new typed in the terminal) empties the topic the agent
+        // talked in, as a /clear sent from the chat does.
+        if let Some((session, thread)) = began {
+            let mut stored = self.chat_load(workspace_id, terminal_id)?;
+            if stored["session"] != session.as_str() {
+                if stored["session"].is_string() && let Some(threads) = stored["threads"].as_object_mut() {
+                    threads.shift_remove(&thread.to_string());
+                }
+                stored["session"] = session.into();
+                self.chat_save(workspace_id, terminal_id, &stored)?;
+            }
+        }
         if replay {
             let stored = self.chat_load(workspace_id, terminal_id)?;
             let held = |m: &Value| stored["threads"].as_object().into_iter().flat_map(|t| t.values()).filter_map(Value::as_array).flatten()
@@ -440,8 +455,12 @@ mod tests {
         let (_t, mut i, typed, _) = world(None);
         let texts = |i: &mut Inner| ok(i, "chat.read", json!(["W", "t-1"]))["messages"].as_array().unwrap().iter().map(|m| m["text"].clone()).collect::<Vec<_>>();
         i.chat_heard("W", "t-1", true, vec![Heard::Person("old".into()), Heard::Agent("old answer".into()), Heard::Done]).unwrap();
-        i.chat_heard("W", "t-1", true, vec![Heard::Cleared, Heard::Person("old".into()), Heard::Agent("old answer".into()), Heard::Person("new".into())]).unwrap();
+        i.chat_heard("W", "t-1", true, vec![Heard::Cleared("s1".into()), Heard::Person("old".into()), Heard::Agent("old answer".into()), Heard::Person("new".into())]).unwrap();
+        i.chat_heard("W", "t-1", true, vec![Heard::Cleared("s1".into()), Heard::Person("old".into())]).unwrap();
         assert_eq!(texts(&mut i), [json!("old"), json!("old answer"), json!("new")]);
+        // BUGS #517: another conversation read (/clear typed in the terminal while the chat was off) starts the topic over.
+        i.chat_heard("W", "t-1", true, vec![Heard::Cleared("s2".into()), Heard::Person("after".into())]).unwrap();
+        assert_eq!(texts(&mut i), [json!("after")]);
         ok(&mut i, "chat.send", json!(["W", "t-1", " /clear "]));
         assert_eq!(typed.lock().unwrap().last().unwrap().1, " /clear ", "the agent still gets it");
         let r = ok(&mut i, "chat.read", json!(["W", "t-1"]));

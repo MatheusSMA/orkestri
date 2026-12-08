@@ -29,8 +29,9 @@ pub enum Heard {
     /// Its turn ended.
     Done,
     /// Own (owner request 2026-11-24): the agent began another conversation (/clear, /new, a session resumed): the
-    /// chat starts over from what follows.
-    Cleared,
+    /// chat starts over from what follows. Own (owner report 2026-12-08, BUGS #517): the transcript read (its path), so
+    /// the chat tells another conversation from the same one read again.
+    Cleared(String),
     /// Own (owner request 2026-11-29, BUGS #395): the tokens of one answer (or, `total`, the conversation's so far).
     Tokens(Tokens),
     /// Own (owner request 2026-12-01, BUGS #468): a sub-agent ("agent"), a shell left running ("shell") or a monitor

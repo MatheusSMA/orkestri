@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.148 (2026-12-08)
+
+### Fixes
+
+- A /clear typed in the terminal now also clears its chat: the simple view no longer shows the old conversation.
+
 ## 0.1.147 (2026-12-08)
 
 ### New

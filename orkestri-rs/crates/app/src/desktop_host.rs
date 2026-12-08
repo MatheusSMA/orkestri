@@ -1140,18 +1140,19 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
                     Agent::Codex => None,
                 };
                 // Own (owner request 2026-11-24): the chat shows the agent's conversation as it is: a session taken up (the chat
-                // switched on, /clear, /new, a session resumed) empties the chat and is read from its start.
+                // switched on, /clear, /new, a session resumed) is read from its start; another conversation (BUGS #517)
+                // empties the chat's topic.
                 let mut heard = vec![];
                 if let Some(path) = path.filter(|p| watch.tail.as_ref().is_none_or(|t| t.path != *p)) {
+                    heard.push(transcript::Heard::Cleared(path.display().to_string()));
                     watch.tail = Some(Tail::new(path, kind, SystemTime::UNIX_EPOCH));
-                    heard.push(transcript::Heard::Cleared);
                 }
                 heard.extend(watch.tail.as_mut().map(Tail::read).unwrap_or_default());
                 crate::tasks::heard(&id, watch.tail.as_ref().map(|t| t.path.as_path()), &heard);
                 // Own (BUGS #395): the tokens go to the meter; a terminal followed only for it gives its chat nothing.
                 for h in &heard {
                     match h {
-                        transcript::Heard::Cleared => crate::meter::clear(&id),
+                        transcript::Heard::Cleared(_) => crate::meter::clear(&id),
                         transcript::Heard::Tokens(tokens) => crate::meter::record(&id, tokens),
                         _ => {}
                     }

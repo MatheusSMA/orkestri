@@ -163,7 +163,7 @@ pub fn heard(terminal: &str, session: Option<&Path>, said: &[Heard]) {
 fn apply(list: &mut Vec<Task>, said: &[Heard]) {
     for h in said {
         match h {
-            Heard::Cleared => list.clear(),
+            Heard::Cleared(_) => list.clear(),
             Heard::Task { id, kind, title, background, at } if !list.iter().any(|t| t.id == *id) => {
                 list.push(Task { id: id.clone(), kind, title: title.clone(), background: *background, at: *at, ended: None, output: String::new(), file: None, task_id: None });
             }
@@ -467,7 +467,7 @@ agentId: x1".into() }]);
         assert_eq!(last_lines("a\nb\nc\n\n", 2), ["b", "c"]);
         assert!(running(&Task { ended: None, ..list[2].clone() }, now_ms()));
         assert!(!running(&Task { at: now_ms() - STALE_MS - 1, ended: None, ..list[2].clone() }, now_ms()), "one never ended, 6 h on, is no longer running");
-        apply(&mut list, &[Heard::Cleared]);
+        apply(&mut list, &[Heard::Cleared("s".into())]);
         assert!(list.is_empty());
     }
 
