@@ -1503,7 +1503,7 @@ fn shell_start(app: &mut App, ui: &egui::Ui, card: &Card, rect: Rect) {
             paint_glyph(&mut app.glyphs, ui, logo, Pos2::new(at, pill.center().y - 7.0 * z), 14.0 * z, 2.0, t.fg);
             at += 20.0 * z;
         }
-        draw::text(ui, at, pill.center().y, 15.0 * z, name, sans(11.5 * z, 600.0), t.fg, Align2::LEFT_CENTER, None);
+        draw::text(ui, at, pill.center().y - 7.5 * z, 15.0 * z, name, sans(11.5 * z, 600.0), t.fg, Align2::LEFT_CENTER, None);
         if hit.clicked() {
             picked = Some(pills[i].2.clone());
         }
@@ -1516,7 +1516,13 @@ fn shell_start(app: &mut App, ui: &egui::Ui, card: &Card, rect: Rect) {
             // The notice waits for the next look at the shell's processes (the agent is starting).
             app.terminals.agent_in.insert(id, (Instant::now(), None));
         }
-        Some(None) => command(app, card.workspace_id, card.node, "chat"),
+        // Owner request 2026-12-08: the shell opens clean.
+        Some(None) => {
+            if let Some(m) = app.terminals.manager.clone() {
+                let _ = m.write(&id, if matches!(shell.as_str(), "PowerShell" | "cmd") { "cls\r" } else { "clear\r" });
+            }
+            command(app, card.workspace_id, card.node, "chat");
+        }
         None => {}
     }
 }
