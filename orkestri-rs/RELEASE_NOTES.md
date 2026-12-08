@@ -32,7 +32,9 @@ outside a bullet list, or an extension bullet without its id.
 - The pills that start an agent from a terminal's chat have their name aligned with the logo, and "Continue in PowerShell" opens the shell cleared.
 - Agents drive portals again: reading and clicking a page answered nothing since 0.1.124, and a portal off screen comes into view when an agent uses it.
 - The custom zoom step also applies to Ctrl and the mouse wheel.
-- An agent can swap the picture of an image card linked to it, one it opened or one you pasted, instead of opening a new card each time.
+- A long message to Codex no longer stays in its box as "[Pasted Content]" without being sent.
+- An agent can swap the picture of an image card linked to it, one it opened or one you pasted, instead of opening a new card each time; pin a picture card and every new picture of its agents goes into it.
+- An album's pictures have an X to take one out.
 
 ## 0.1.148 (2026-12-08)
 

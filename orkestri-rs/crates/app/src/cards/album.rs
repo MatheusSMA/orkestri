@@ -51,6 +51,18 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         if hit.clicked() {
             ui.data_mut(|d| d.insert_temp(open_id, i));
         }
+        // Own (owner request 2026-12-08, BUGS #526): the X on a picture takes it out of the album (the file stays).
+        if ui.rect_contains_pointer(slot) {
+            let b = Rect::from_min_size(Pos2::new(slot.right() - 24.0 * z, slot.top() + 4.0 * z), Vec2::splat(20.0 * z));
+            let x = ui.interact(b.intersect(ui.clip_rect()), open_id.with(("remove", i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand)
+                .on_hover_text(pick(app, "Tirar do álbum", "Remove from the album"));
+            ui.painter().circle_filled(b.center(), 10.0 * z, Color32::from_black_alpha(if x.hovered() { 220 } else { 160 }));
+            app.glyphs.paint(ui, "x", b.center() - Vec2::splat(7.0 * z), 14.0 * z, 2.0, Color32::WHITE);
+            if x.clicked() {
+                let rest: Vec<&String> = pics.iter().filter(|p| *p != path).collect();
+                let _ = app.store.change("node.patch", card.workspace_id, vec![node.clone().into(), serde_json::json!({ "content": { "kind": "album", "patch": { "images": rest } } })]);
+            }
+        }
     }
     viewer(app, ui, open_id, &pics);
 }

@@ -24,6 +24,12 @@ fn is_archive(name: &str) -> bool {
     [".zip", ".7z", ".rar", ".tar", ".gz", ".tgz", ".bz2", ".xz"].iter().any(|e| n.ends_with(e))
 }
 
+/// Own (owner request 2026-12-08, BUGS #525): whether file card `node` shows a picture.
+pub fn is_picture(node: &Value) -> bool {
+    let mode = &node["content"]["file"]["storageMode"];
+    is_image(mode["filename"].as_str().or(mode["originalPath"].as_str()).unwrap_or_default())
+}
+
 /// fileCard.create: the name and path of the dropped file; with the own size of a picture the card is made that large.
 pub fn create(fields: &Value) -> ((f64, f64), Value) {
     let mut fields = fields.clone();

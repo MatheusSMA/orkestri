@@ -379,6 +379,17 @@ pub const READY_LIMIT: std::time::Duration = std::time::Duration::from_secs(90);
 /// Own (BUGS #498): the longest a message's Enter waits for the target to show the text and go quiet.
 pub const ENTER_LIMIT: std::time::Duration = std::time::Duration::from_secs(5);
 
+/// Own (BUGS #527): whether `now`, against the screen `before` a message was typed, shows it typed: its last characters
+/// (wrapping and padding aside), or one more paste placeholder (Codex's "[Pasted Content N chars]", Claude Code's
+/// "[Pasted text #N]").
+fn landed(before: &str, now: &str, text: &str) -> bool {
+    let bare = |s: &str| s.chars().filter(|c| !c.is_whitespace()).collect::<String>();
+    let (before, now) = (bare(before), bare(now));
+    let tail: String = { let b = bare(text); b.chars().rev().take(24).collect::<Vec<_>>().into_iter().rev().collect() };
+    let more = |needle: &str| !needle.is_empty() && now.matches(needle).count() > before.matches(needle).count();
+    more(&tail) || more("[PastedContent") || more("[Pastedtext#")
+}
+
 pub struct Facade { sup: Supervisor, d: Arc<dyn Desktop>, data_dir: String, management: Option<Arc<Management>>, deletions: Mutex<HashMap<String, Value>>, typing: Mutex<HashMap<String, Arc<Mutex<()>>>> }
 
 impl Facade {
@@ -653,9 +664,12 @@ impl Facade {
         });
         // Own (owner request 2026-12-08, BUGS #524): `--name` of a file card already linked to the caller (one it opened, a
         // picture a person pasted) puts the new file in that card, where it is, instead of making another.
+        // Own (BUGS #525): so does a picture card the person pinned (`fixed`), for every picture, named or not.
+        let linked: Vec<(String, &Value)> = links_of(&w, &t["id"]).into_iter()
+            .filter_map(|l| list(&w, "nodes").iter().filter(file_card).find(|n| Some(&n["id"]) == l.target.as_ref()).map(|n| (l.name, n))).collect();
         let into = if shot { None } else {
-            name.map(str::to_lowercase).and_then(|m| links_of(&w, &t["id"]).into_iter().find(|l| l.name.trim().to_lowercase() == m))
-                .and_then(|l| list(&w, "nodes").iter().filter(file_card).find(|n| Some(&n["id"]) == l.target.as_ref()))
+            name.map(str::to_lowercase).and_then(|m| linked.iter().find(|(l, _)| l.trim().to_lowercase() == m).map(|(_, n)| *n))
+                .or_else(|| linked.iter().map(|(_, n)| *n).filter(|n| is_picture(&path) && n["content"]["file"]["_0"]["fixed"] == true).max_by_key(|n| n["lastModifiedAt"].as_str().unwrap_or("").to_owned()))
         }.filter(|n| same.is_none_or(|s| s["id"] != n["id"]));
         let same = if into.is_some() { None } else { same };
         // The card keeps its kind of storage: its own copy in the media folder (a new one, the old stays for undo), or the file.
@@ -1183,10 +1197,15 @@ impl Facade {
                 let (start, min) = (std::time::Instant::now(), std::time::Duration::from_millis(ms as u64));
                 std::thread::sleep(min);
                 // Own (BUGS #498): an Enter read inside a paste's burst of keys is a new line (Codex on Windows), so it
-                // waits until the target shows the text and stays quiet for a moment; ENTER_LIMIT for a busy screen.
+                // waits until the target shows the text and stays quiet for a moment.
+                // Own (owner report 2026-12-08, BUGS #527): Codex reads a long paste slowly (about 1 KB a second) and
+                // changes its footer at the first key, so "the screen changed" let the Enter go mid-paste. It waits for
+                // the text itself: the message's end, or a paste placeholder more than before; at most ENTER_LIMIT plus
+                // 2 ms a byte for a screen that never shows it.
                 if data == "\r" {
-                    while start.elapsed() < ENTER_LIMIT && self.d.is_running(&id)
-                        && (self.d.visible_text(&id, 40) == before || self.d.quiet_ms(&id).is_some_and(|q| q < 250)) {
+                    let limit = ENTER_LIMIT + std::time::Duration::from_millis(2 * text.len() as u64);
+                    while start.elapsed() < limit && self.d.is_running(&id)
+                        && (!landed(&before, &self.d.visible_text(&id, 40), text) || self.d.quiet_ms(&id).is_some_and(|q| q < 250)) {
                         std::thread::sleep(std::time::Duration::from_millis(50));
                     }
                 }
@@ -1894,6 +1913,12 @@ pub(crate) mod tests {
         let copy = p["storageMode"]["embedded"]["filename"].as_str().unwrap().to_owned();
         assert!(copy != "pasted.png" && copy.ends_with(".png") && media.join(&copy).is_file() && pasted.is_file(), "{p}");
         assert_eq!((files().len(), files()[0]["frame"].clone()), (2, json!([[700, 0], [300, 200]])), "where it was");
+        // BUGS #525: a pinned picture card takes every next picture, with no name given.
+        drops.doc.lock().unwrap()["nodes"][1]["content"]["file"]["_0"]["fixed"] = json!(true);
+        let three = dir.join("three.png");
+        std::fs::write(&three, png(100, 50)).unwrap();
+        assert_eq!(facade.query("openOp", &json!({ "method": "open", "fromTerminalId": A, "target": three.to_string_lossy() })).unwrap().unwrap()["text"], "opened \"Colada\"");
+        assert_eq!((files().len(), files()[0]["content"]["file"]["_0"]["sourcePath"].clone()), (2, json!(three.to_string_lossy())), "no new card, no album");
         let _ = std::fs::remove_dir_all(dir);
     }
 
@@ -2019,5 +2044,32 @@ pub(crate) mod tests {
         assert_eq!(facade.query("deliverPrompt", &json!({ "terminalId": B, "text": "again" })).unwrap().unwrap(), json!({ "delivered": true }));
         assert!((ENTER_LIMIT..ENTER_LIMIT + Duration::from_secs(1)).contains(&started.elapsed()));
         assert_eq!(fake.writes.lock().unwrap().iter().filter(|w| w.1 == "\r").count(), 1);
+    }
+
+    // BUGS #527 (owner, 2026-12-08): Codex reads a long paste slowly and changes its footer at the first key; the Enter went
+    // then, mid-paste, and Codex kept "[Pasted Content N chars]" unsent. The Enter waits for the text itself: the message's
+    // end (wrapping and padding aside) or one more paste placeholder.
+    #[test]
+    fn the_enter_waits_for_the_message_itself() {
+        let codex = "› Ask Codex to do anything\n\n  GPT high · ~\\work\n  ? for shortcuts";
+        assert!(!landed(codex, "›\n\n  GPT high · ~\\work", "Shell:\nlong text"), "a footer that changed is not the text");
+        assert!(landed(codex, "› [Pasted Content 3918 chars]\n\n  GPT high · ~\\work", "Shell:\nlong text"));
+        assert!(landed(codex, "› Shell: some long te   \n  xt reply 45f7aea3 \"...\"   ", "Shell:\nsome long text reply 45f7aea3 \"...\""), "the end, wrapped");
+        assert!(!landed("› [Pasted Content 10 chars]", "› [Pasted Content 10 chars]", "x"), "the placeholder that was there");
+        assert!(landed("", "> [Pasted text #1 +30 lines]", "a\nb"), "Claude Code's placeholder");
+        let plan = |ty: &str, p: &Value| Ok(if ty == "promptDeliveryPlan" { crate::delivery::plan(p).unwrap() } else { json!({ "action": "done" }) });
+        let (facade, fake, _, _) = setup(plan, json!({}));
+        *fake.states.lock().unwrap() = Some((true, false, true));
+        let screen = |s: &str| { fake.files.lock().unwrap().insert(format!("screen:{B}"), s.into()); };
+        screen(codex);
+        let f = facade.clone();
+        let typing = std::thread::spawn(move || f.query("deliverPrompt", &json!({ "terminalId": B, "text": "Shell:\nlong text" })).unwrap().unwrap());
+        std::thread::sleep(Duration::from_millis(300));
+        screen("›\n\n  GPT high · ~\\work");
+        std::thread::sleep(Duration::from_millis(1500));
+        assert_eq!(fake.writes.lock().unwrap().len(), 1, "no Enter while only the footer changed");
+        screen("› [Pasted Content 3918 chars]\n\n  GPT high · ~\\work");
+        typing.join().unwrap();
+        assert_eq!(fake.writes.lock().unwrap().last().unwrap().1, "\r");
     }
 }

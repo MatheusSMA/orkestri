@@ -454,7 +454,19 @@ fn notice_line(ui: &Ui, body: Rect, line: &str, t: crate::theme::Theme, z: f32) 
 pub fn toolbar(app: &mut App, ui: &mut Ui, card: &Card, slot: &mut super::Toolbar) {
     let (links, connecting) = (std::mem::take(&mut slot.links), slot.connecting);
     let node = card.node["id"].as_str().unwrap_or_default().to_owned();
-    tools::pill(app, ui, slot, |app, ui, bar: &mut Bar| tools_of(app, ui, &node, &links, connecting, bar));
+    // Own (owner request 2026-12-08, BUGS #525): a picture card pinned takes the new pictures of the agents linked to it.
+    let pinned = (card.node["content"]["file"].is_object() && super::file::is_picture(&card.node)).then(|| card.node["content"]["file"]["fixed"] == true);
+    let ws = card.workspace_id.to_owned();
+    tools::pill(app, ui, slot, |app, ui, bar: &mut Bar| {
+        if let Some(on) = pinned {
+            let label = if on { pick(app, "Fixa: as imagens novas dos agentes ligados entram nesta (clique para soltar)", "Pinned: the new pictures of the linked agents replace this one (click to unpin)") }
+                else { pick(app, "Fixar: as imagens novas dos agentes ligados entram nesta, sem criar outras", "Pin: the new pictures of the linked agents replace this one, no new cards") };
+            if bar.tool(app, ui, "pin", label, on, false).is_some_and(|r| r.clicked()) {
+                let _ = app.store.change("node.patch", &ws, vec![node.clone().into(), json!({ "content": { "kind": "file", "patch": { "fixed": !on } } })]);
+            }
+        }
+        tools_of(app, ui, &node, &links, connecting, bar)
+    });
     slot.links = links;
 }
 
