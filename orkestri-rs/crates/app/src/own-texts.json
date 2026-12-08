@@ -426,7 +426,8 @@
   "mention.create": "Criar e conectar",
   "mention.apps": "Apps",
   "mention.useOne": "Usar",
-  "mention.createOne": "Criar"
+  "mention.createOne": "Criar",
+  "mention.roles": "Responsabilidades"
  },
  "en": {
   "settings.general.confirmFileDelete": "Confirm before deleting files and canvas items",
@@ -855,6 +856,7 @@
   "mention.create": "Create and link",
   "mention.apps": "Apps",
   "mention.useOne": "Use",
-  "mention.createOne": "Create"
+  "mention.createOne": "Create",
+  "mention.roles": "Responsibilities"
  }
 }

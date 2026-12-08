@@ -8,6 +8,10 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.149 (2026-12-08)
 
+### New
+
+- O menu `@` lista suas responsabilidades: escolha uma e depois o agente que vai cumpri-la, e um terminal com essa responsabilidade abre ao seu lado, conectado e mencionado.
+
 ### Fixes
 
 - As pills que iniciam um agente pelo chat do terminal têm o nome alinhado com o logo, e "Continuar no PowerShell" abre o shell limpo.

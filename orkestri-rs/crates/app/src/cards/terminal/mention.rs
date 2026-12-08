@@ -35,6 +35,8 @@ struct Open {
     word: String,
     lit: usize,
     chosen: Option<usize>,
+    /// Own (BUGS #519): the responsibility taken, whose agents it lists.
+    role: Option<usize>,
 }
 
 #[derive(Default)]
@@ -125,8 +127,9 @@ fn rows(x: crate::texts::Texts, portals: bool, targets: &[Target], word: &str) -
     composer::rows(x, portals, targets, word)
 }
 
-fn count(app: &App, targets: &[Target], word: &str) -> usize {
-    composer::rows_with(app.texts, app.modules.on("portal"), targets, word, &creatable(app), &composer::app_rows(app)).iter().filter(|r| r.act.is_some()).count()
+fn count(app: &App, workspace: &str, targets: &[Target], word: &str, role: Option<usize>) -> usize {
+    let roles = composer::Roles::of(app, workspace, role);
+    composer::rows_with(app.texts, app.modules.on("portal"), targets, word, &creatable(app), &composer::app_rows(app), &roles).iter().filter(|r| r.act.is_some()).count()
 }
 
 /// Terminal `id` of `workspace`, before its screen reads the keys: while the screen has the keyboard, `@@` and the
@@ -150,31 +153,31 @@ pub fn keys(app: &mut App, ui: &egui::Ui, workspace: &str, id: &str) {
         let (program, picker, armed) = split(events, armed, now, shortcut);
         app.terminals.mention.armed = armed.map(|t| (id.to_owned(), t));
         if picker.is_some() {
-            app.terminals.mention.open = Some(Open { terminal: id.to_owned(), word: String::new(), lit: 0, chosen: None });
+            app.terminals.mention.open = Some(Open { terminal: id.to_owned(), word: String::new(), lit: 0, chosen: None, role: None });
         }
         (program, picker.unwrap_or_default())
     };
     ctx.input_mut(|i| i.events = program);
     if !picker.is_empty() {
         let targets = composer::targets(app, workspace, id);
-        picker.iter().for_each(|e| key(app, &targets, e));
+        picker.iter().for_each(|e| key(app, workspace, &targets, e));
     }
 }
 
 /// One key of the open picker.
-fn key(app: &mut App, targets: &[Target], e: &Event) {
+fn key(app: &mut App, workspace: &str, targets: &[Target], e: &Event) {
     let Some(mut o) = app.terminals.mention.open.take() else { return };
     match e {
         // A letter that would leave nothing to choose is not taken.
         Event::Text(t) => {
             let next = format!("{}{t}", o.word);
-            if count(app, targets, &next) > 0 {
+            if count(app, workspace, targets, &next, o.role) > 0 {
                 (o.word, o.lit) = (next, 0);
             }
         }
         Event::Copy => return, // Ctrl+C
         Event::Key { key, pressed: true, .. } => {
-            let n = count(app, targets, &o.word).max(1);
+            let n = count(app, workspace, targets, &o.word, o.role).max(1);
             match key {
                 Key::Backspace if o.word.pop().is_none() => return,
                 Key::Backspace => o.lit = 0,
@@ -230,9 +233,10 @@ fn shown(app: &mut App, ui: &egui::Ui, workspace: &str, id: &str, place: impl Fn
         return paths(&answer.ok()?, wsl.as_deref());
     }
     let o = app.terminals.mention.open.as_ref().filter(|o| o.terminal == id)?;
-    let (word, lit, chosen) = (o.word.clone(), o.lit, o.chosen);
+    let (word, lit, chosen, role) = (o.word.clone(), o.lit, o.chosen, o.role);
     let targets = composer::targets(app, workspace, id);
-    let list = composer::rows_with(app.texts, app.modules.on("portal"), &targets, &word, &creatable(app), &composer::app_rows(app));
+    let roles = composer::Roles::of(app, workspace, role);
+    let list = composer::rows_with(app.texts, app.modules.on("portal"), &targets, &word, &creatable(app), &composer::app_rows(app), &roles);
     let acting: Vec<usize> = (0..list.len()).filter(|i| list[*i].act.is_some()).collect();
     let Some(rect) = place(composer::menu_height(&list)).filter(|_| !acting.is_empty()) else {
         app.terminals.mention.open = None;
@@ -252,13 +256,24 @@ fn shown(app: &mut App, ui: &egui::Ui, workspace: &str, id: &str, place: impl Fn
     app.terminals.mention.open = None;
     // BUGS #425: a folded section opens again with its word typed.
     if let Act::More(n) = act {
-        app.terminals.mention.open = Some(Open { terminal: id.to_owned(), word: composer::more_word(app, n), lit: 0, chosen: None });
+        app.terminals.mention.open = Some(Open { terminal: id.to_owned(), word: composer::more_word(app, n), lit: 0, chosen: None, role: None });
         return None;
     }
-    // BUGS #235: "Criar …": the card is made beside the terminal and linked; the program gets its mention.
-    if let Act::Create(_) | Act::App(_) = act {
-        let name = match act { Act::App(i) => composer::app_linked(app, workspace, id, i)?, Act::Create(kind) => crate::cards::create_linked(app, workspace, id, kind)?, _ => return None };
-        let made = ork_core::serialize::serialize(&json!({ "workspaceId": workspace, "segments": [{ "kind": "item", "name": name }] })).ok()?;
+    // BUGS #519: a responsibility taken lists the agents to start it with.
+    if let Act::Role(i) = act {
+        app.terminals.mention.open = Some(Open { terminal: id.to_owned(), word, lit: 0, chosen: None, role: Some(i) });
+        return None;
+    }
+    // BUGS #235: "Criar …": the card is made beside the terminal and linked; the program gets its mention. BUGS #519: a
+    // responsibility's terminal, the same, mentioned as an agent.
+    if let Act::Create(_) | Act::App(_) | Act::RoleWith(_) = act {
+        let (name, kind) = match act {
+            Act::App(i) => (composer::app_linked(app, workspace, id, i)?, "item"),
+            Act::Create(kind) => (crate::cards::create_linked(app, workspace, id, kind)?, "item"),
+            Act::RoleWith(n) => (composer::role_linked(app, workspace, id, &roles, n)?, "agent"),
+            _ => return None,
+        };
+        let made = ork_core::serialize::serialize(&json!({ "workspaceId": workspace, "segments": [{ "kind": kind, "name": name }] })).ok()?;
         return Some(format!("{} ", made["prompt"].as_str()?));
     }
     // What the composer's menu does for the row (composer::mentions).
@@ -277,7 +292,7 @@ fn shown(app: &mut App, ui: &egui::Ui, workspace: &str, id: &str, place: impl Fn
 
 /// Own (BUGS #105): opens the picker on extension terminal card `card` (its `@` tool, the shortcut).
 pub fn open_on_card(app: &mut App, card: &str) {
-    app.terminals.mention.open = Some(Open { terminal: card.to_owned(), word: String::new(), lit: 0, chosen: None });
+    app.terminals.mention.open = Some(Open { terminal: card.to_owned(), word: String::new(), lit: 0, chosen: None, role: None });
 }
 
 /// Own (BUGS #105): extension terminal card `card` of `workspace`, painted with its program's window over `body`
@@ -331,7 +346,7 @@ pub fn window_keys(app: &mut App, ctx: &egui::Context) {
             hook::Heard::Key(e) => {
                 if let Some((card, ws, _)) = &open {
                     let targets = composer::targets(app, ws, card);
-                    key(app, &targets, &e);
+                    key(app, ws, &targets, &e);
                 }
             }
         }
@@ -342,7 +357,7 @@ pub fn window_keys(app: &mut App, ctx: &egui::Context) {
         let (picker, rest): (Vec<Event>, Vec<Event>) = ctx.input_mut(|i| std::mem::take(&mut i.events)).into_iter().partition(typing);
         ctx.input_mut(|i| i.events = rest);
         let targets = composer::targets(app, ws, card);
-        picker.iter().for_each(|e| key(app, &targets, e));
+        picker.iter().for_each(|e| key(app, ws, &targets, e));
     } else if let Some((card, _, _)) = cards.iter().find(|c| c.2).filter(|_| ctx.memory(|m| m.focused().is_none())) {
         let shortcut = |e: &Event| matches!(e, Event::Key { key, pressed: true, modifiers, .. }
             if shortcuts::matches(&shortcuts::Press { key: &shortcuts::key_of(*key), ctrl: modifiers.ctrl, shift: modifiers.shift, alt: modifiers.alt, meta: false }, &bound));
@@ -641,17 +656,17 @@ mod tests {
             (s("mention.notifications"), Some(Act::Notifications)), (s("mention.computer"), Some(Act::Computer))]);
         assert!(!shown(false, "").iter().any(|r| r.1 == Some(Act::Portal)), "no Novo Portal while the portals are off");
         // BUGS #235: "Criar …" for the kinds whose module is on, after the actions.
-        let made = of(composer::rows_with(x, true, &targets, "", &["tasks", "device"], &[]));
+        let made = of(composer::rows_with(x, true, &targets, "", &["tasks", "device"], &[], &composer::Roles::default()));
         assert_eq!(made[made.len() - 3..], [(s("mention.create"), None), (format!("{} {}", s("mention.createOne"), s("modules.tasks")), Some(Act::Create("tasks"))),
             (format!("{} {}", s("mention.createOne"), s("modules.device")), Some(Act::Create("device")))]);
         // BUGS #425: past three, the section is one row until a word is typed; the apps are "Usar …".
         let many = ["tasks", "checklist", "calendar", "device"];
         let apps = [("WordCraft".to_owned(), "file-text")];
-        let folded = of(composer::rows_with(x, true, &targets, "", &many, &apps));
+        let folded = of(composer::rows_with(x, true, &targets, "", &many, &apps, &composer::Roles::default()));
         assert_eq!(folded[folded.len() - 4..], [(s("mention.create"), None), (format!("{}…", s("mention.createOne")), Some(Act::More(0))),
             (s("mention.apps"), None), (format!("{} WordCraft", s("mention.useOne")), Some(Act::App(0)))]);
         let word = s("mention.createOne").to_lowercase();
-        assert_eq!(of(composer::rows_with(x, true, &targets, &word, &many, &apps)).iter().filter(|r| matches!(r.1, Some(Act::Create(_)))).count(), 4);
+        assert_eq!(of(composer::rows_with(x, true, &targets, &word, &many, &apps, &composer::Roles::default())).iter().filter(|r| matches!(r.1, Some(Act::Create(_)))).count(), 4);
         assert_eq!(shown(true, "not"), vec![(s("mention.actions"), None), (s("mention.note"), Some(Act::Note)), (s("mention.notifications"), Some(Act::Notifications))]);
     }
 

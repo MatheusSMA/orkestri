@@ -22,6 +22,10 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.149 (2026-12-08)
 
+### New
+
+- The `@` menu lists your responsibilities: pick one, then the agent to run it, and a terminal with that responsibility opens beside you, linked and mentioned.
+
 ### Fixes
 
 - The pills that start an agent from a terminal's chat have their name aligned with the logo, and "Continue in PowerShell" opens the shell cleared.

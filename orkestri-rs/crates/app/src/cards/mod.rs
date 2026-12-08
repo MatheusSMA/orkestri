@@ -277,7 +277,14 @@ pub fn create_beside(app: &mut App, workspace: &str, host: &str, kind: &str, giv
     let ws = app.store.state.workspaces.iter().find(|w| w["id"] == workspace)?.clone();
     let nodes = ws["nodes"].as_array()?;
     let host = nodes.iter().find(|n| n["id"] == host || n["content"]["terminal"]["id"] == host)?.clone();
-    let ((w, h), mut fields) = create(app, kind, given)?;
+    // Own (BUGS #519): a terminal's id is its card's (newNode gives both one id): the links and `ask` reach it by that.
+    let id = ork_core::random_uuid();
+    let mut given = given.clone();
+    if kind == "terminal" {
+        given = if given.is_object() { given } else { serde_json::json!({}) };
+        given["id"] = Value::from(id.clone());
+    }
+    let ((w, h), mut fields) = create(app, kind, &given)?;
     let base = kind_word(kind).to_owned();
     let taken: Vec<String> = nodes.iter().map(title_of).collect();
     let mut name = fields["name"].as_str().filter(|n| !n.trim().is_empty()).unwrap_or(&base).to_owned();
@@ -298,7 +305,6 @@ pub fn create_beside(app: &mut App, workspace: &str, host: &str, kind: &str, giv
     while let Some(b) = nodes.iter().map(|o| &o["frame"]).find(|b| n(b, "x") < x + w && x < n(b, "x") + n(b, "width") && n(b, "y") < y + h && y < n(b, "y") + n(b, "height")) {
         y = n(b, "y") + n(b, "height") + 40.0;
     }
-    let id = ork_core::random_uuid();
     let z = nodes.iter().filter_map(|n| n["zIndex"].as_i64()).max().unwrap_or(0).max(0) + 1;
     let stamp = ork_store::iso_now();
     let node = serde_json::json!({ "id": id, "frame": { "x": x.round(), "y": y.round(), "width": w, "height": h }, "zIndex": z, "isLocked": false, "isRedacted": false, "groupId": null,

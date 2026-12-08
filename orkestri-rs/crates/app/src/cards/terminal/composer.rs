@@ -199,6 +199,8 @@ pub struct State {
     pub viewing: Option<(String, String)>,
     /// Own (BUGS #465): the skills of the `/` menu, read again 30 s after: (agent and folder, when, the skills).
     skills: Option<(String, std::time::Instant, Vec<super::skills::Skill>)>,
+    /// Own (BUGS #519): the responsibility taken in the `@` menu: the char index of its `@`, the responsibility.
+    role: Option<(usize, usize)>,
 }
 
 /// Own (BUGS #160): the picture a Ctrl+click at char `at` of a terminal's `line` names: `[Image #n]` (the n-th of
@@ -286,6 +288,44 @@ pub(super) enum Act {
     Unavailable,
     /// Own (BUGS #465): skill `n` of the `/` menu.
     Skill(usize),
+    /// Own (owner request 2026-12-08, BUGS #519): responsibility `n` of `Roles`: the menu then lists the agents to start it with.
+    Role(usize),
+    /// Own (BUGS #519): agent preset `n` of `Roles` for the responsibility taken: its terminal beside this one, linked.
+    RoleWith(usize),
+}
+
+/// Own (owner request 2026-12-08, BUGS #519): the responsibilities of a workspace for the `@` menu, the agent presets one
+/// starts with (the Shell's left out) and the one taken, if one was.
+#[derive(Default)]
+pub(super) struct Roles {
+    list: Vec<Value>,
+    presets: Vec<Value>,
+    picked: Option<usize>,
+}
+
+impl Roles {
+    pub(super) fn of(app: &App, workspace: &str, picked: Option<usize>) -> Self {
+        let preferences = &app.store.state.preferences;
+        let all = |k: &str| preferences[k].as_array().cloned().unwrap_or_default();
+        let list = all("rolePresets").into_iter().filter(|r| r["workspaceId"].is_null() || r["workspaceId"] == workspace).collect();
+        let presets = all("agentPresets").into_iter()
+            .filter(|p| p["isActive"] != false && super::dialog::agent_of(p["command"].as_str().unwrap_or_default()) != "genericShell").collect();
+        Roles { list, presets, picked }
+    }
+}
+
+/// Own (BUGS #519): a terminal of the responsibility taken in `roles`, running agent preset `n`, beside terminal `host`
+/// (its node or terminal id) in its folder and linked to it; the responsibility is assigned once the card exists. Its name.
+pub(super) fn role_linked(app: &mut App, workspace: &str, host: &str, roles: &Roles, n: usize) -> Option<String> {
+    let (role, preset) = (roles.list.get(roles.picked?)?, roles.presets.get(n)?);
+    let ws = app.store.state.workspaces.iter().find(|w| w["id"] == workspace)?;
+    let folder = super::nodes(ws).find(|n| n["id"] == host || n["content"]["terminal"]["id"] == host).map(|n| n["content"]["terminal"]["workingDirectory"].clone());
+    let command = preset["command"].as_str().unwrap_or_default();
+    let agent = preset["agentType"].as_str().unwrap_or_else(|| super::dialog::agent_of(command));
+    let fields = json!({ "name": role["name"], "command": command, "agentType": agent, "icon": preset["icon"], "color": preset["color"], "workingDirectory": folder });
+    let name = crate::cards::create_beside(app, workspace, host, "terminal", &fields)?;
+    app.terminals.pending_role = Some((name.clone(), role["id"].as_str()?.to_owned()));
+    Some(name)
 }
 
 /// One row of the `@` menu: a section heading (`act` None) or an entry with its glyph and the glyph's colour.
@@ -319,12 +359,19 @@ pub(super) const CREATABLE: [(&str, &str); 10] = [("tasks", "square-kanban"), ("
 
 #[cfg(test)] // only the tests reach it (the `@` menu of a window card checks it gives the composer's rows)
 pub(super) fn rows(x: crate::texts::Texts, portals: bool, targets: &[Target], word: &str) -> Vec<Row> {
-    rows_with(x, portals, targets, word, &[], &[])
+    rows_with(x, portals, targets, word, &[], &[], &Roles::default())
 }
 
 /// The rows, with "Criar …" for each kind of `creatable` (the modules on) and "Usar …" for each of `apps` (name, glyph).
-pub(super) fn rows_with(x: crate::texts::Texts, portals: bool, targets: &[Target], word: &str, creatable: &[&'static str], apps: &[(String, &'static str)]) -> Vec<Row> {
+/// Own (BUGS #519): with a responsibility taken, only its heading and the agents to start it with.
+pub(super) fn rows_with(x: crate::texts::Texts, portals: bool, targets: &[Target], word: &str, creatable: &[&'static str], apps: &[(String, &'static str)], roles: &Roles) -> Vec<Row> {
     let row = |label: &str, glyph, color, act| Row { label: label.to_owned(), glyph, color, act: Some(act) };
+    if let Some(role) = roles.picked.and_then(|i| roles.list.get(i)) {
+        let head = Row { label: role["name"].as_str().unwrap_or_default().to_owned(), glyph: "", color: None, act: None };
+        let none = Value::Null;
+        let agents = roles.presets.iter().enumerate().map(|(i, p)| row(p["name"].as_str().unwrap_or_default(), super::glyph_of(p, &none), super::tint(p), Act::RoleWith(i)));
+        return std::iter::once(head).chain(agents).collect();
+    }
     // TERMINAIS: each linked terminal by its own name, its glyph in its colour (as its card's header draws them); CONEXÕES:
     // everything else linked to it, each with its kind's glyph (owner report 58, 2026-11-19).
     let linked = |agents: bool| targets.iter().enumerate().filter(|(_, t)| (t.kind == "agent") == agents).map(|(i, t)| row(&t.name, t.glyph, t.color, Act::Mention(i))).collect();
@@ -338,6 +385,9 @@ pub(super) fn rows_with(x: crate::texts::Texts, portals: bool, targets: &[Target
             row(x.get("mention.notifications"), "bell-dot", Some(ORANGE), Act::Notifications),
             row(x.get("mention.computer"), "mouse-pointer-click", Some(GREEN), Act::Computer),
         ]),
+        ("mention.roles", roles.list.iter().enumerate().map(|(i, r)| {
+            row(r["name"].as_str().unwrap_or_default(), super::dialog::symbol_glyph(&r["icon"]).unwrap_or("contact"), super::tint(r), Act::Role(i))
+        }).collect()),
         ("mention.create", CREATABLE.iter().filter(|(k, _)| creatable.contains(k)).map(|(k, glyph)| {
             row(&format!("{} {}", x.get("mention.createOne"), x.get(&format!("modules.{k}"))), glyph, None, Act::Create(k))
         }).collect()),
@@ -390,12 +440,13 @@ pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targ
         c.closed = None;
     }
     let Some((at, word)) = asked.filter(|(at, _)| c.closed != Some(*at)) else {
-        c.mention = None;
+        (c.mention, c.role) = (None, None);
         return None;
     };
     let creatable: Vec<&'static str> = CREATABLE.iter().map(|(k, _)| *k).filter(|k| app.modules.kind_on(k)).collect();
     let apps = app_rows(app);
-    let list = rows_with(app.texts, app.modules.on("portal"), targets, &word, &creatable, &apps);
+    let roles = Roles::of(app, workspace, app.terminals.composer.role.filter(|(a, _)| *a == at).map(|(_, r)| r));
+    let list = rows_with(app.texts, app.modules.on("portal"), targets, &word, &creatable, &apps, &roles);
     let acting: Vec<usize> = (0..list.len()).filter(|i| list[*i].act.is_some()).collect();
     if acting.is_empty() {
         app.terminals.composer.mention = None;
@@ -423,10 +474,17 @@ pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targ
     if away || pressed_out {
         app.terminals.composer.mention = None;
         app.terminals.composer.closed = Some(at);
+        app.terminals.composer.role = None;
         return None;
     }
     let act = chosen.filter(|a| *a != Act::Unavailable)?;
+    // BUGS #519: a responsibility taken shows the agents to start it with, in the same menu.
+    if let Act::Role(i) = act {
+        (app.terminals.composer.role, app.terminals.composer.mention) = (Some((at, i)), Some((at, 0)));
+        return None;
+    }
     app.terminals.composer.mention = None;
+    app.terminals.composer.role = None;
     if let Act::Mention(i) = act {
         mentioned(app, ui.ctx(), workspace, node_id, &targets[i]);
     }
@@ -440,6 +498,7 @@ pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targ
         // BUGS #235: the card is made and linked now; its name goes in the message as a mention (sent once it is listed).
         Act::Create(kind) => crate::cards::create_linked(app, workspace, node_id, kind).map(|name| format!("@{name} ")).unwrap_or_default(),
         Act::App(i) => app_linked(app, workspace, node_id, i).map(|name| format!("@{name} ")).unwrap_or_default(),
+        Act::RoleWith(n) => role_linked(app, workspace, node_id, &roles, n).map(|name| format!("@{name} ")).unwrap_or_default(),
         Act::More(n) => format!("@{}", more_word(app, n)),
         _ => String::new() };
     match act {
@@ -969,6 +1028,23 @@ pub fn preview(app: &mut App, ui: &egui::Ui, id: &str, composer: Rect) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // Owner request 2026-12-08 (BUGS #519): the `@` menu lists the responsibilities after the actions; one taken, only
+    // the agents to start it with (the Shell's preset is no agent).
+    #[test]
+    fn a_responsibility_of_the_at_menu_lists_the_agents_to_start_it_with() {
+        let x = crate::texts::Texts::default();
+        let mut roles = Roles { list: vec![json!({ "id": "r1", "name": "DevOps Review", "icon": "sparkle", "color": "#FF2D55" })],
+            presets: vec![json!({ "name": "Claude Code", "command": "claude" }), json!({ "name": "Codex", "command": "codex --yolo" })], picked: None };
+        let of = |list: Vec<Row>| list.into_iter().map(|r| (r.label, r.act)).collect::<Vec<_>>();
+        let menu = of(rows_with(x, true, &[], "", &[], &[], &roles));
+        let at = menu.iter().position(|r| r.0 == x.get("mention.roles")).expect("the section");
+        assert_eq!(menu[at - 1].1, Some(Act::Computer), "after the actions");
+        assert_eq!(menu[at + 1], ("DevOps Review".into(), Some(Act::Role(0))));
+        assert!(!of(rows_with(x, true, &[], "nota", &[], &[], &roles)).iter().any(|r| r.1 == Some(Act::Role(0))), "the word filters it");
+        roles.picked = Some(0);
+        assert_eq!(of(rows_with(x, true, &[], "dev", &[], &[], &roles)), [("DevOps Review".into(), None), ("Claude Code".into(), Some(Act::RoleWith(0))), ("Codex".into(), Some(Act::RoleWith(1)))]);
+    }
 
     #[test]
     fn a_word_after_an_at_sign_asks_for_suggestions() {
