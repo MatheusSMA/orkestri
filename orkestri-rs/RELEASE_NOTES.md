@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.147 (2026-12-08)
+
+### New
+
+- A terminal's chat at its shell offers a pill per agent you have (Claude, Codex...), with its logo, to start it there, and one to go on in PowerShell.
+
 ## 0.1.146 (2026-12-07)
 
 ### Fixes

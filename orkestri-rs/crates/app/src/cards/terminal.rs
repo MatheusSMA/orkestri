@@ -70,6 +70,8 @@ pub struct Labels {
     pub chat_hint: &'static str,
     /// Own (BUGS #510): over a chat whose terminal runs no agent.
     pub shell_only: &'static str,
+    /// Own (BUGS #516): the pill that goes on in the shell ("{}": its name).
+    pub continue_in: &'static str,
 }
 
 // LABELS of TerminalCard.jsx (the card's own table, picked by the language as `pick` does). `working` and
@@ -85,7 +87,7 @@ const PT: Labels = Labels {
     composer_pin: "Fixar o Compositor de Prompts Abaixo", composer_hide: "Ocultar o Compositor de Prompts", restart: "Reiniciar terminal", remove: "Excluir terminal",
     composer_hint: "Mensagem para {}. @ para mencionar · Esc para fechar", quick_hint: "Prompt rápido... (@ menciona agentes e notas)", attach: "Anexar arquivo", send: "Enviar",
     not_sent: "Não foi possível enviar a mensagem", chat_hint: "Mensagem para {}. @ para mencionar · Esc para parar",
-    shell_only: "Nenhum agente rodando: este terminal está no shell, e o que você mandar vira comando.",
+    shell_only: "Nenhum agente rodando: este terminal está no shell, e o que você mandar vira comando.", continue_in: "Continuar no {}",
 };
 const EN: Labels = Labels {
     unloaded: "Unloaded", unloaded_hint: "Stopped to save resources", reload: "Reload", no_processes: "The details of the processes are not available now.",
@@ -98,7 +100,7 @@ const EN: Labels = Labels {
     composer_pin: "Pin the Prompt Composer Below", composer_hide: "Hide the Prompt Composer", restart: "Restart terminal", remove: "Delete terminal",
     composer_hint: "Message for {}. @ to mention · Esc to close", quick_hint: "Quick prompt... (@ mentions agents and notes)", attach: "Attach file", send: "Send",
     not_sent: "The message could not be sent", chat_hint: "Message for {}. @ to mention · Esc to stop",
-    shell_only: "No agent running: this terminal is at its shell, and what you send runs as a command.",
+    shell_only: "No agent running: this terminal is at its shell, and what you send runs as a command.", continue_in: "Continue in {}",
 };
 
 pub fn labels(app: &App) -> &'static Labels {
@@ -1239,7 +1241,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
         let w = hint.size().x;
         paint_wrapped(ui, hint, c - w / 2.0, top + 60.2 * z, 15.4 * z, 11.0 * z, false, soft);
         if shell_only {
-            shell_notice(ui, rect, z, t, l.shell_only);
+            shell_start(app, ui, card, rect);
         }
         return;
     }
@@ -1427,7 +1429,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
         }
     }
     if shell_only {
-        shell_notice(ui, rect, z, t, l.shell_only);
+        shell_start(app, ui, card, rect);
     }
     // Own (owner request 2026-11-28, BUGS #385): a link pressed in the chat opens a portal at it, beside this terminal and
     // connected to it (the agent can drive what the person opened).
@@ -1438,14 +1440,85 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     }
 }
 
-/// Own (BUGS #510): the notice over a chat whose terminal runs no agent: a strip in the warning colour at its top.
-fn shell_notice(ui: &egui::Ui, rect: Rect, z: f32, t: crate::theme::Theme, text: &str) {
-    let galley = wrapped(ui, text, sans(11.5 * z, 500.0), t.warning, 16.0 * z, rect.width() - 48.0 * z);
-    let strip = Rect::from_min_size(rect.min + Vec2::splat(8.0 * z), Vec2::new(rect.width() - 16.0 * z, galley.size().y + 14.0 * z));
+/// Own (BUGS #510): the notice over a chat whose terminal is at its shell. Own (owner request 2026-12-08, BUGS #516): under
+/// it a pill per agent of the person's presets (its logo and name; a press types its command in the shell), then one that
+/// goes on in the shell (its screen).
+/// Each agent of the person's active presets once (its first preset): its logo, its short name and its command.
+fn agent_pills(presets: &Value) -> Vec<(Option<&'static str>, String, String)> {
+    let mut pills: Vec<(Option<&'static str>, String, String)> = vec![];
+    for p in presets.as_array().into_iter().flatten().filter(|p| p["isActive"] != false) {
+        let command = p["command"].as_str().unwrap_or_default().trim();
+        let program = dialog::program_of(command);
+        if dialog::agent_of(command) == "genericShell" || pills.iter().any(|(_, _, c)| dialog::program_of(c) == program) {
+            continue;
+        }
+        let name = match program.as_str() {
+            "claude" => "Claude".to_owned(),
+            "codex" => "Codex".to_owned(),
+            "agy" => "Antigravity".to_owned(),
+            "gemini" => "Gemini".to_owned(),
+            "opencode" => "OpenCode".to_owned(),
+            _ => p["name"].as_str().unwrap_or(&program).to_owned(),
+        };
+        pills.push((brand_of(p), name, command.to_owned()));
+    }
+    pills
+}
+
+fn shell_start(app: &mut App, ui: &egui::Ui, card: &Card, rect: Rect) {
+    let (t, l, z) = (app.theme, labels(app), card.zoom);
+    let terminal = &card.node["content"]["terminal"];
+    let id = terminal["id"].as_str().unwrap_or_default().to_owned();
+    // The shell's pill last, with no command.
+    let mut pills: Vec<(Option<&'static str>, String, Option<String>)> = agent_pills(&app.store.state.preferences["agentPresets"]).into_iter().map(|(logo, name, command)| (logo, name, Some(command))).collect();
+    let shell = dialog::program_of(terminal["shellPath"].as_str().filter(|s| !s.is_empty()).unwrap_or("powershell"));
+    let shell = if matches!(shell.as_str(), "powershell" | "pwsh") { "PowerShell".to_owned() } else { shell };
+    pills.push((None, l.continue_in.replace("{}", &shell), None));
+    // Laid out in rows inside the strip, under its text.
+    let galley = wrapped(ui, l.shell_only, sans(11.5 * z, 500.0), t.warning, 16.0 * z, rect.width() - 48.0 * z);
+    let room = rect.width() - 40.0 * z;
+    let (mut x, mut y, mut places) = (0.0, 0.0, vec![]);
+    for (logo, name, _) in &pills {
+        let w = draw::width(ui, name, sans(11.5 * z, 600.0)) + if logo.is_some() { 20.0 * z } else { 0.0 } + 24.0 * z;
+        if x > 0.0 && x + w > room {
+            (x, y) = (0.0, y + 32.0 * z);
+        }
+        places.push((x, y, w));
+        x += w + 6.0 * z;
+    }
+    let strip = Rect::from_min_size(rect.min + Vec2::splat(8.0 * z), Vec2::new(rect.width() - 16.0 * z, galley.size().y + 24.0 * z + y + 26.0 * z + 7.0 * z));
     ui.painter().rect_filled(strip, 8.0 * z, t.bg);
     ui.painter().rect_filled(strip, 8.0 * z, t.warning.gamma_multiply(0.16));
     ui.painter().rect_stroke(strip, 8.0 * z, Stroke::new(z, t.warning.gamma_multiply(0.5)), StrokeKind::Inside);
+    let top = strip.top() + 7.0 * z + galley.size().y + 10.0 * z;
     paint_wrapped(ui, galley, strip.left() + 12.0 * z, strip.top() + 7.0 * z, 16.0 * z, 11.5 * z, false, t.warning);
+    let mut picked = None;
+    for (i, ((logo, name, _), (x, y, w))) in pills.iter().zip(places).enumerate() {
+        let pill = Rect::from_min_size(Pos2::new(strip.left() + 12.0 * z + x, top + y), Vec2::new(w, 26.0 * z));
+        let hit = ui.interact(pill, Id::NULL.with(("shell-start", &id, i)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+        ui.painter().rect_filled(pill, CornerRadius::same((13.0 * z) as u8), if hit.hovered() { t.bg_hover } else { t.bg_elevated });
+        ui.painter().rect_stroke(pill, CornerRadius::same((13.0 * z) as u8), Stroke::new(z, t.border), StrokeKind::Inside);
+        let mut at = pill.left() + 12.0 * z;
+        if let Some(logo) = logo {
+            paint_glyph(&mut app.glyphs, ui, logo, Pos2::new(at, pill.center().y - 7.0 * z), 14.0 * z, 2.0, t.fg);
+            at += 20.0 * z;
+        }
+        draw::text(ui, at, pill.center().y, 15.0 * z, name, sans(11.5 * z, 600.0), t.fg, Align2::LEFT_CENTER, None);
+        if hit.clicked() {
+            picked = Some(pills[i].2.clone());
+        }
+    }
+    match picked {
+        Some(Some(typed)) => {
+            if let Some(m) = app.terminals.manager.clone() {
+                let _ = m.write(&id, &format!("{typed}\r"));
+            }
+            // The notice waits for the next look at the shell's processes (the agent is starting).
+            app.terminals.agent_in.insert(id, (Instant::now(), None));
+        }
+        Some(None) => command(app, card.workspace_id, card.node, "chat"),
+        None => {}
+    }
 }
 
 /// Own (BUGS #330): the question the agent waits on, at the foot of the chat: its lines, then a button per choice (the
@@ -2334,6 +2407,20 @@ mod tests {
         let taken = vec!["Codex".to_owned(), "Codex (2)".to_owned()];
         assert_eq!(free_name("Codex", &taken), "Codex (3)");
         assert_eq!(free_name("Shell", &taken), "Shell");
+    }
+
+    // Owner request 2026-12-08 (BUGS #516): a pill per agent the person has, once each, a shell's preset none.
+    #[test]
+    fn a_shell_offers_each_agent_once() {
+        let presets = json!([
+            { "name": "Claude Code", "command": "claude --dangerously-skip-permissions" },
+            { "name": "Claude 2", "command": "claude" },
+            { "name": "Codex", "command": "codex --yolo" },
+            { "name": "Shell", "command": "" },
+            { "name": "Off", "command": "gemini", "isActive": false },
+        ]);
+        let pills: Vec<(Option<&str>, String)> = agent_pills(&presets).into_iter().map(|(logo, name, _)| (logo, name)).collect();
+        assert_eq!(pills, [(Some("agent-claude"), "Claude".to_owned()), (Some("agent-codex"), "Codex".to_owned())]);
     }
 
     #[test]

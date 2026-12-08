@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.147 (2026-12-08)
+
+### New
+
+- O chat de um terminal no shell oferece uma pill por agente que você tem (Claude, Codex...), com o logo, para iniciá-lo ali, e uma para continuar no PowerShell.
+
 ## 0.1.146 (2026-12-07)
 
 ### Fixes
