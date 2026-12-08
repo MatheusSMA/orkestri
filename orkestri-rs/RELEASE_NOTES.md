@@ -22,6 +22,10 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.150 (2026-12-08)
 
+### New
+
+- Chat text size: Settings > General > Chat text makes the conversations in chat mode bigger or smaller.
+
 ### Fixes
 
 - A terminal's shells, sub-agents and monitors leave its Tasks tab as running once they end, also when they end while the agent is busy.

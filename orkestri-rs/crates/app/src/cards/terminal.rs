@@ -1254,10 +1254,16 @@ pub(crate) fn ink_on(fill: Color32) -> Color32 {
     if luminance > 160.0 { Color32::from_rgb(0x1c, 0x1c, 0x1e) } else { Color32::WHITE }
 }
 
+/// Own (owner request 2026-12-08, BUGS #529): the size of the chats' text, preference `chatFontSize` (13 when none).
+pub fn chat_font_size(preferences: &Value) -> f32 {
+    preferences["chatFontSize"].as_f64().map_or(13.0, |s| s.clamp(10.0, 28.0) as f32)
+}
+
 fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let t = app.theme;
     let l = labels(app);
-    let z = card.zoom;
+    // BUGS #529: the whole log drawn bigger or smaller, the card's size kept.
+    let z = card.zoom * chat_font_size(&app.store.state.preferences) / 13.0;
     let terminal = &card.node["content"]["terminal"];
     let id = terminal["id"].as_str().unwrap_or_default().to_owned();
     let key = (card.workspace_id.to_owned(), id.clone(), terminal["activeChatThread"].as_i64().unwrap_or(0), app.terminals.cleared);

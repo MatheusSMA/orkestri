@@ -80,6 +80,12 @@ fn system(app: &mut App, ui: &mut egui::Ui, f: &mut Flow, p: &Value) {
     if let Some(Out::Pick(v)) = row(app, ui, f, label, Some(hint), false, vec![Ctl::Select { value: &zoom, options, disabled: false }]).pop() {
         set(app, json!({ "appZoom": v.parse::<f64>().unwrap_or(100.0) / 100.0 }));
     }
+    // Own (owner request 2026-12-08, BUGS #529): the size of the chats' text (the easy mode's), preference `chatFontSize`.
+    let (label, hint) = (pick(app, "Texto do chat", "Chat text"), pick(app, "O tamanho do texto das conversas no modo de chat.", "The size of the conversations' text in chat mode."));
+    let size = Step::new(crate::cards::terminal::chat_font_size(p) as f64, " pt").limits(1.0, 10.0, 28.0);
+    if let Some(Out::Set(v)) = row(app, ui, f, label, Some(hint), false, vec![Ctl::Stepper(size)]).pop() {
+        set(app, json!({ "chatFontSize": v }));
+    }
     // Own (owner request 2026-11-19, BUGS #71): the theme center.
     let x = app.texts;
     if let Some(Out::Click) = row(app, ui, f, x.get("themes.center"), Some(x.get("themes.centerHint")), false, vec![Ctl::Button { text: x.get("themes.open"), disabled: false }]).pop() {

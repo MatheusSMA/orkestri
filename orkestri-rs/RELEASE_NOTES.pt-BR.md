@@ -8,6 +8,10 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.150 (2026-12-08)
 
+### New
+
+- Tamanho do texto do chat: Configurações > Geral > Texto do chat aumenta ou diminui as conversas no modo de chat.
+
 ### Fixes
 
 - Os shells, subagentes e monitores de um terminal saem da aba Tarefas como ativos quando terminam, também quando terminam com o agente ocupado.

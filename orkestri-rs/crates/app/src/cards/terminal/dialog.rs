@@ -926,7 +926,8 @@ fn look(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, panel: Rect, mut y: f
     if d.chat_view {
         y += 4.875;
         y += switch_row(u, x, y, l.chat_start, None, &mut d.draft.start_in_chat_mode, "chat-start") + 4.875 + 16.25;
-        // The font of the chat view is shown and cannot be changed (its stored names were not observed).
+        // The font of the chat view is shown and cannot be changed here (its stored names were not observed); its size
+        // is the settings' (BUGS #529).
         label(u, x, y, l.font);
         let family = Rect::from_min_size(Pos2::new(x, y + 18.5714), Vec2::new(454.0 - 6.5 - 52.0 - 6.5 - 12.5 + 3.25, 26.0));
         draw::rounded(u.ui, family, 8.125, Color32::TRANSPARENT, Stroke::new(1.0, u.field_border()));
@@ -934,7 +935,7 @@ fn look(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, panel: Rect, mut y: f
         super::paint_glyph(&mut app.glyphs, u.ui, "chevron-down", Pos2::new(family.right() - 6.5 - 11.375, family.center().y - 5.6875), 11.375, 2.0, t.fg_muted);
         let size = Rect::from_min_size(Pos2::new(family.right() + 6.5, family.top()), Vec2::new(52.0, 26.0));
         draw::rounded(u.ui, size, 8.125, Color32::TRANSPARENT, Stroke::new(1.0, u.field_border()));
-        u.text(size.left() + 7.5, size.top() + 3.7, 18.5714, "13", sans(13.0, 400.0), t.fg.gamma_multiply(0.5), Align2::LEFT_TOP, None);
+        u.text(size.left() + 7.5, size.top() + 3.7, 18.5714, &super::chat_font_size(preferences).to_string(), sans(13.0, 400.0), t.fg.gamma_multiply(0.5), Align2::LEFT_TOP, None);
         u.text(size.right() + 3.25, size.top() + 3.7, 18.5714, "pt", sans(13.0, 400.0), t.fg_muted, Align2::LEFT_TOP, None);
         y += 18.5714 + 26.0 + 5.4;
         let sample = Rect::from_min_size(Pos2::new(x, y), Vec2::new(454.0, 33.57));
