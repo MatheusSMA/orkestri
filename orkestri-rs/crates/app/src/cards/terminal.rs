@@ -951,6 +951,7 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
     if chat && !unloaded {
         right = topics(app, ui, card, &node_id, right - 17.1 * z, mid, z);
         right -= 4.875 * z;
+        right = model_chip(app, ui, card, &node_id, &id, right, mid, z);
     }
     let status = app.terminals.status_of(&id);
     let asking = app.terminals.asks.values().any(|ask| ask["fromTerminalId"] == id.as_str() || ask["toTerminalId"] == id.as_str());
@@ -1068,6 +1069,66 @@ fn rename_field(app: &mut App, ui: &mut egui::Ui, workspace_id: &str, workspace:
     }
     let name = free_name(wanted, &taken_names(workspace, node_id));
     patch(app, workspace_id, node_id, json!({ "name": name }));
+}
+
+/// Own (owner request 2026-12-08, BUGS #520): the easy mode shows the agent's model and effort (as its transcript says
+/// them, meter.rs), right edge at `right`; answers the left edge left for what comes next. A pick types `/model` or
+/// `/effort` into Claude Code; Codex picks both in its own `/model`, opened on the terminal's screen.
+#[allow(clippy::too_many_arguments)]
+fn model_chip(app: &mut App, ui: &mut egui::Ui, card: &Card, node_id: &str, id: &str, right: f32, mid: f32, z: f32) -> f32 {
+    let Some(m) = crate::meter::of(id).filter(|m| !m.model.is_empty()) else { return right };
+    let t = app.theme;
+    let claude = m.model.starts_with("claude");
+    let text = [model_name(&m.model), m.effort.clone()].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join(" · ");
+    let font = sans(9.0 * z, 400.0);
+    let chip = Rect::from_min_max(Pos2::new(right - draw::width(ui, &text, font.clone()) - 19.0 * z, mid - 6.0 * z), Pos2::new(right, mid + 6.0 * z));
+    let key = format!("terminal-model:{id}");
+    let hit = ui.interact(chip, Id::NULL.with(("terminal-model", node_id)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(&m.model);
+    ui.painter().rect_filled(chip, 6.0 * z, if hit.hovered() { ink(t.fg, 0.12) } else { t.bg_active });
+    draw::text(ui, chip.left() + 5.0 * z, chip.top(), 12.0 * z, &text, font, t.fg_muted, Align2::LEFT_TOP, None);
+    paint_glyph(&mut app.glyphs, ui, "chevron-down", Pos2::new(chip.right() - 12.0 * z, mid - 4.0 * z), 8.0 * z, 2.0, t.fg_muted);
+    let mut typed = None;
+    if hit.clicked() && !claude {
+        command(app, card.workspace_id, card.node, "chat");
+        typed = Some("/model".to_owned());
+    } else if hit.clicked() {
+        tools::open_menu(app, &key, Pos2::new(chip.left(), chip.bottom() + 4.0 * z));
+    }
+    if claude {
+        let claude_code = crate::lead_ai::engine("claude").expect("Claude Code is known");
+        let mut items = vec![];
+        for name in crate::lead_ai::models(claude_code) {
+            let row = crate::menu::Item::row(name.clone(), format!("/model {name}"));
+            items.push(if m.model.contains(&format!("-{name}")) { row.icon("check") } else { row });
+        }
+        items.push(crate::menu::Item::separator());
+        for effort in claude_code.efforts {
+            let row = crate::menu::Item::row(*effort, format!("/effort {effort}"));
+            items.push(if m.effort == *effort { row.icon("check") } else { row });
+        }
+        if let Some(picked) = tools::menu(app, ui, &key, &items) {
+            let (model, effort) = (picked.strip_prefix("/model ").map(|n| format!("claude-{n}")), picked.strip_prefix("/effort "));
+            crate::meter::picked(id, model.as_deref(), effort);
+            typed = Some(picked);
+        }
+    }
+    if let Some(typed) = typed {
+        let _ = app.store.call("prompter.deliver", vec![json!(id), json!(typed), json!([{ "kind": "text", "text": typed }])]);
+    }
+    chip.left() - 4.875 * z
+}
+
+/// A model as people say it: `claude-opus-5-5` is Opus 5.5 (a date stamp left out); another agent's, as it is.
+fn model_name(model: &str) -> String {
+    let Some(rest) = model.strip_prefix("claude-") else { return model.to_owned() };
+    let mut parts = rest.split('-').filter(|p| p.len() < 8);
+    let family = parts.next().unwrap_or_default();
+    let mut name: String = family.chars().take(1).flat_map(char::to_uppercase).chain(family.chars().skip(1)).collect();
+    let version = parts.collect::<Vec<_>>().join(".");
+    if !version.is_empty() {
+        name = format!("{name} {version}");
+    }
+    name
 }
 
 /// The seven topics of the chat, right edge at `right`; answers their left edge.
@@ -2308,6 +2369,15 @@ fn sends(i: &mut egui::InputState) -> bool {
 
 #[cfg(test)]
 mod tests {
+    // BUGS #520: the easy mode's chip names a Claude model as people say it.
+    #[test]
+    fn a_claude_model_is_named_as_people_say_it() {
+        assert_eq!(super::model_name("claude-opus-5-5"), "Opus 5.5");
+        assert_eq!(super::model_name("claude-haiku-4-5-20251001"), "Haiku 4.5");
+        assert_eq!(super::model_name("claude-sonnet"), "Sonnet");
+        assert_eq!(super::model_name("gpt-6.2-sol"), "gpt-6.2-sol");
+    }
+
     #[test]
     fn question_tabs_read_claude_codes_row() {
         let tabs = super::question_tabs("  ← ☐ Sala secreta  ☒ Duplicado  ☐ Rigel  ✓ Submit →").unwrap();

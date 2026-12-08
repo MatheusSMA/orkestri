@@ -48,6 +48,8 @@ pub enum Heard {
 pub struct Tokens {
     pub id: String,
     pub model: String,
+    /// The reasoning effort the answer was given with (Claude Code's `effort`, Codex's turn's), when said.
+    pub effort: String,
     pub input: u64,
     pub cache_write: u64,
     pub cache_read: u64,
@@ -319,7 +321,7 @@ pub fn claude(line: &Value) -> Vec<Heard> {
             if u.is_object() {
                 let n = |k: &str| u[k].as_u64().unwrap_or(0);
                 heard.push(Heard::Tokens(Tokens { id: message["id"].as_str().unwrap_or("").to_owned(), model: message["model"].as_str().unwrap_or("").to_owned(),
-                    input: n("input_tokens"), cache_write: n("cache_creation_input_tokens"), cache_read: n("cache_read_input_tokens"), output: n("output_tokens"),
+                    effort: line["effort"].as_str().unwrap_or("").to_owned(), input: n("input_tokens"), cache_write: n("cache_creation_input_tokens"), cache_read: n("cache_read_input_tokens"), output: n("output_tokens"),
                     context: n("input_tokens") + n("cache_creation_input_tokens") + n("cache_read_input_tokens"), window: 0, total: false }));
             }
             heard
@@ -356,7 +358,7 @@ pub fn codex(line: &Value) -> Vec<Heard> {
             vec![Heard::Tokens(Tokens { input: n(t, "input_tokens").saturating_sub(n(t, "cached_input_tokens")), cache_read: n(t, "cached_input_tokens"), output: n(t, "output_tokens"),
                 context: n(last, "input_tokens"), window: p["info"]["model_context_window"].as_u64().unwrap_or(0), total: true, ..Default::default() })]
         }
-        (Some("turn_context"), _) if line["payload"]["model"].is_string() => vec![Heard::Tokens(Tokens { model: line["payload"]["model"].as_str().unwrap_or("").to_owned(), ..Default::default() })],
+        (Some("turn_context"), _) if line["payload"]["model"].is_string() => vec![Heard::Tokens(Tokens { model: line["payload"]["model"].as_str().unwrap_or("").to_owned(), effort: line["payload"]["effort"].as_str().unwrap_or("").to_owned(), ..Default::default() })],
         _ => vec![],
     }
 }
@@ -447,12 +449,13 @@ mod tests {
         let mut line = assistant(json!([{ "type": "text", "text": "ok" }]), json!(null));
         line["message"]["id"] = json!("msg_1");
         line["message"]["model"] = json!("claude-opus-5-5");
+        line["effort"] = json!("xhigh");
         line["message"]["usage"] = json!({ "input_tokens": 10, "cache_creation_input_tokens": 100, "cache_read_input_tokens": 1000, "output_tokens": 50 });
-        assert_eq!(claude(&line).last(), Some(&Heard::Tokens(Tokens { id: "msg_1".into(), model: "claude-opus-5-5".into(), input: 10, cache_write: 100, cache_read: 1000, output: 50, context: 1110, window: 0, total: false })));
+        assert_eq!(claude(&line).last(), Some(&Heard::Tokens(Tokens { id: "msg_1".into(), model: "claude-opus-5-5".into(), effort: "xhigh".into(), input: 10, cache_write: 100, cache_read: 1000, output: 50, context: 1110, window: 0, total: false })));
         let count = json!({ "type": "event_msg", "payload": { "type": "token_count", "info": { "total_token_usage": { "input_tokens": 900, "cached_input_tokens": 400, "output_tokens": 70 },
             "last_token_usage": { "input_tokens": 300 }, "model_context_window": 272000 } } });
         assert_eq!(codex(&count), [Heard::Tokens(Tokens { input: 500, cache_read: 400, output: 70, context: 300, window: 272000, total: true, ..Default::default() })]);
-        assert_eq!(codex(&json!({ "type": "turn_context", "payload": { "model": "gpt-5-codex" } })), [Heard::Tokens(Tokens { model: "gpt-5-codex".into(), ..Default::default() })]);
+        assert_eq!(codex(&json!({ "type": "turn_context", "payload": { "model": "gpt-5-codex", "effort": "high" } })), [Heard::Tokens(Tokens { model: "gpt-5-codex".into(), effort: "high".into(), ..Default::default() })]);
     }
 
     #[test]

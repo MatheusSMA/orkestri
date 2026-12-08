@@ -11,6 +11,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### New
 
 - O menu `@` lista suas responsabilidades: escolha uma e depois o agente que vai cumpri-la, e um terminal com essa responsabilidade abre ao seu lado, conectado e mencionado.
+- O modo fácil mostra o modelo e o esforço do agente no rodapé do chat; no Claude Code, clique para trocar qualquer um dos dois, e no Codex ele abre o seletor de modelo do próprio Codex.
 
 ### Fixes
 

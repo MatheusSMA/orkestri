@@ -20,7 +20,7 @@ pub struct Engine {
 }
 
 pub const ENGINES: [Engine; 5] = [
-    Engine { key: "claude", name: "Claude Code", models: &["haiku", "sonnet", "opus"], efforts: &["low", "medium", "high", "xhigh", "max"], listed: false },
+    Engine { key: "claude", name: "Claude Code", models: &["haiku", "sonnet", "opus", "fable"], efforts: &["low", "medium", "high", "xhigh", "max"], listed: false },
     Engine { key: "codex", name: "Codex", models: &[], efforts: &["low", "medium", "high", "xhigh"], listed: false },
     Engine { key: "agy", name: "Antigravity", models: &[], efforts: &["low", "medium", "high"], listed: true },
     Engine { key: "opencode", name: "OpenCode", models: &[], efforts: &[], listed: true },

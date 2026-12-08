@@ -25,6 +25,7 @@ outside a bullet list, or an extension bullet without its id.
 ### New
 
 - The `@` menu lists your responsibilities: pick one, then the agent to run it, and a terminal with that responsibility opens beside you, linked and mentioned.
+- The easy mode shows the agent's model and effort at the foot of the chat; with Claude Code, click it to switch either one, and with Codex it opens Codex's own model picker.
 
 ### Fixes
 

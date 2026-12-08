@@ -50,6 +50,7 @@ fn tokens(m: &Meter) -> u64 {
 #[derive(Clone, Default, Debug, PartialEq)]
 pub struct Meter {
     pub model: String,
+    pub effort: String,
     pub input: u64,
     pub cache_write: u64,
     pub cache_read: u64,
@@ -92,6 +93,9 @@ fn add(m: &mut Meter, t: &Tokens) {
     if !t.model.is_empty() {
         m.model = t.model.clone();
     }
+    if !t.effort.is_empty() {
+        m.effort = t.effort.clone();
+    }
     if t.total {
         (m.input, m.cache_read, m.output) = (t.input, t.cache_read, t.output);
     } else if t.input + t.cache_write + t.cache_read + t.output > 0 {
@@ -110,6 +114,14 @@ fn add(m: &mut Meter, t: &Tokens) {
     if t.window > 0 {
         m.window = t.window;
     }
+}
+
+/// Own (BUGS #520): a model or effort just picked shows at once (the next answer says the model's full name).
+pub fn picked(id: &str, model: Option<&str>, effort: Option<&str>) {
+    let mut all = METERS.lock().unwrap();
+    let m = all.get_or_insert_with(HashMap::new).entry(id.to_owned()).or_default();
+    if let Some(model) = model { m.model = model.to_owned(); }
+    if let Some(effort) = effort { m.effort = effort.to_owned(); }
 }
 
 pub fn of(id: &str) -> Option<Meter> {
