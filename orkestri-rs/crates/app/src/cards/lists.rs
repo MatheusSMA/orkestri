@@ -747,7 +747,9 @@ fn checklist(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: 
         }
     });
     if grows(card) {
-        super::fit(app, card, scrolled.content_size.y - scrolled.inner_rect.height());
+        // Own (owner report 2026-12-07, BUGS #514): measured against the list's own room, which the new item's box
+        // takes as it grows: with few items it went below nothing and the box climbed over the header.
+        super::fit(app, card, scrolled.content_size.y - list.height());
     }
     if stop_editing {
         ui.data_mut(|d| d.remove::<String>(editing_id));
