@@ -672,6 +672,9 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, main: Rect) {
     if let Some(Gesture::End { link, live: Some(l), .. }) = &c.gesture {
         c.pinned.insert(link.clone(), *l);
     }
+    if let Some(id) = crate::portal_ops::REVEAL.lock().unwrap().take() {
+        c.reveal = Some(id); // Own (BUGS #521)
+    }
     if let Some(id) = c.reveal.take() {
         let preferences = app.store.state.preferences.clone();
         c.focus_node(&scene, &preferences, now, &id);
@@ -751,7 +754,8 @@ impl Canvas {
                         MouseWheelUnit::Line => 100.0, // a notch: the page reads deltaY 100
                         MouseWheelUnit::Page => scene.rect.height(),
                     };
-                    self.wheel(scene, p, -delta.x * k, -delta.y * k, *modifiers);
+                    let step = preferences["zoomStepPercent"].as_f64().filter(|s| *s > 0.0);
+                    self.wheel(scene, p, -delta.x * k, -delta.y * k, *modifiers, step);
                 }
                 // Own (BUGS #512): a trackpad's pinch where the system says so (macOS, Wayland) zooms about the pointer.
                 Event::Zoom(factor) if class != Class::Foreign => {
@@ -1199,10 +1203,13 @@ impl Canvas {
         }
     }
 
-    fn wheel(&mut self, scene: &Scene, p: Pos2, dx: f32, dy: f32, m: Modifiers) {
-        // With the middle button held the wheel zooms about the pointer, 12 percent points a tick (owner U22).
+    /// `step`: the custom zoom step (`zoomStepPercent`), percent points a notch, when it is set.
+    fn wheel(&mut self, scene: &Scene, p: Pos2, dx: f32, dy: f32, m: Modifiers, step: Option<f64>) {
+        // With the middle button held the wheel zooms about the pointer, 12 percent points a tick (owner U22), or the
+        // custom step (owner report 2026-12-08, BUGS #522: the step set changed only the keys and buttons).
         if matches!(self.gesture, Some(Gesture::Pan { end: PanEnd::Middle, .. })) {
-            let z = js_round(self.zoom * 100.0 + if dy < 0.0 { 12.0 } else { -12.0 }) / 100.0;
+            let s = step.unwrap_or(12.0);
+            let z = js_round(self.zoom * 100.0 + if dy < 0.0 { s } else { -s }) / 100.0;
             self.zoom_to(scene.rect, through_100(self.zoom, z), Some(p));
             return;
         }
@@ -1217,7 +1224,11 @@ impl Canvas {
         // it zooms over a card too, but those with a zoom of their own (a sketch, a notebook cell, a page), by as much as
         // it turned: a notch 12 percent (100 is a stop on the way), a pinch's small steps a little each.
         if m.ctrl && !body.is_some_and(|k| matches!(k, "sketch" | "notebookCell" | "portal")) {
-            let z = self.zoom * WHEEL_ZOOM.powf(-dy as f64 / 100.0);
+            let z = match step {
+                // Own (BUGS #522): a notch with a custom step moves by it.
+                Some(s) if dy.abs() >= 100.0 => (js_round(self.zoom * 100.0) - (dy as f64 / 100.0).round() * s) / 100.0,
+                _ => self.zoom * WHEEL_ZOOM.powf(-dy as f64 / 100.0),
+            };
             self.zoom_to(scene.rect, if dy.abs() >= 100.0 { through_100(self.zoom, z) } else { z }, Some(p));
             return;
         }
@@ -1812,16 +1823,33 @@ mod tests {
         c.origin = (-2000.0, -2000.0);
         let empty = Pos2::new(900.0, 700.0);
         for _ in 0..10 {
-            c.wheel(&scene, empty, 0.0, -10.0, Modifiers::CTRL);
+            c.wheel(&scene, empty, 0.0, -10.0, Modifiers::CTRL, None);
         }
         assert!((c.zoom - 0.95 * WHEEL_ZOOM).abs() < 1e-9, "ten tenths of a notch are one notch, past 100: {}", c.zoom);
         c.zoom = 1.0;
-        c.wheel(&scene, empty, 0.0, -100.0, Modifiers::CTRL);
+        c.wheel(&scene, empty, 0.0, -100.0, Modifiers::CTRL, None);
         assert!((c.zoom - WHEEL_ZOOM).abs() < 1e-9);
         c.origin = (0.0, 0.0);
         let before = c.zoom;
-        c.wheel(&scene, Pos2::new(200.0, 200.0), 0.0, 100.0, Modifiers::CTRL);
+        c.wheel(&scene, Pos2::new(200.0, 200.0), 0.0, 100.0, Modifiers::CTRL, None);
         assert!(c.zoom < before, "over a terminal's screen the pinch zooms out");
+    }
+
+    // BUGS #522: with a custom zoom step a notch of Control and the wheel moves by it; a pinch's small steps stay small.
+    #[test]
+    fn a_notch_moves_by_the_custom_zoom_step() {
+        let ws = serde_json::json!({ "id": "w", "nodes": [] });
+        let mut c = Canvas::default();
+        c.reset(&ws);
+        let scene = c.scene(&ws, Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0)));
+        let p = Pos2::new(500.0, 400.0);
+        c.zoom = 1.5;
+        c.wheel(&scene, p, 0.0, -100.0, Modifiers::CTRL, Some(25.0));
+        assert!((c.zoom - 1.75).abs() < 1e-9, "{}", c.zoom);
+        c.wheel(&scene, p, 0.0, 200.0, Modifiers::CTRL, Some(25.0));
+        assert!((c.zoom - 1.25).abs() < 1e-9, "two notches out: {}", c.zoom);
+        c.wheel(&scene, p, 0.0, -10.0, Modifiers::CTRL, Some(25.0));
+        assert!(c.zoom > 1.25 && c.zoom < 1.3, "a pinch's small step: {}", c.zoom);
     }
 
     // BUGS #326: the floors view frames every card, centred, never past 100% nor under the least zoom.

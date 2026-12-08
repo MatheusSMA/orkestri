@@ -9,6 +9,12 @@ use crate::webview;
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
+/// What an agent is told while the portal's card has no page.
+pub const GONE: &str = "the portal's page is not open (it opens while its card is on the canvas on screen)";
+/// Own (owner report 2026-12-08, BUGS #521): the portal an agent drives whose page is not open (its card off screen, as
+/// `portal create` places it beside the terminal): the canvas brings the card on screen, and the page opens.
+pub static REVEAL: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
+
 pub enum Step {
     Eval(String),
     Cdp(&'static str, Value),
@@ -23,7 +29,7 @@ pub enum Step {
 /// On the window's thread: one step on the page of portal card `node`, answered to `done` when the page answers (at once
 /// for what does not ask the page). Own (BUGS #131): never waited for here; the caller bounds the wait (`NOT_RESPONDING`).
 pub fn serve(node: &str, step: Step, done: impl FnOnce(Result<Value, String>) + 'static) {
-    let gone = || "the portal's page is not open (it opens while its card is on the canvas on screen)".to_string();
+    let gone = || GONE.to_string();
     match step {
         Step::Act(a) => done(webview::act(node, a).then_some(Value::Null).ok_or_else(gone)),
         Step::Logs(clear) => done(webview::logs(node, clear).map(|l| json!(l)).ok_or_else(gone)),
@@ -116,7 +122,9 @@ pub fn run(op: &str, args: &[Value], step: &dyn Fn(Step) -> Result<Value, String
     if stopped && !["navigate", "back", "forward", "reload", "logs", "dialog"].contains(&op) {
         return Err(NOT_RESPONDING.into());
     }
-    let js = |body: &str| step(Step::Eval(format!("(async()=>{{{LIB}\n{body}}})()")));
+    // Own (owner report 2026-12-08, BUGS #523): awaited at the top: in replMode (BUGS #456) the page answered the
+    // function's promise itself, `{}`, so info, snapshot, text and every action read nothing.
+    let js = |body: &str| step(Step::Eval(format!("await (async()=>{{{LIB}\n{body}}})()")));
     let here = || js("return document.title+' | '+location.href").map(|v| as_text(&v));
     // After something that may load a page: wait for the new one (15 s at most) and say where the page is.
     let settled = |before: Option<String>| -> Result<String, String> {

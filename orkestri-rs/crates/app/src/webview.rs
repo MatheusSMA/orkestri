@@ -801,7 +801,7 @@ pub(crate) fn call(node: &str, method: &str, params: Value, done: impl FnOnce(Re
     let found = VIEWS.with_borrow(|v| v.live.get(node).and_then(|view| Some((view.live.clone(), view.live.borrow().webview.clone()?))));
     match found {
         Some((live, webview)) => devtools(&live, &webview, method, params, done),
-        None => done(Err("the portal's page is not open (it opens while its card is on the canvas on screen)".into())),
+        None => done(Err(crate::portal_ops::GONE.into())),
     }
 }
 

@@ -638,7 +638,18 @@ impl CoreDesktop for Wiring {
         if portal["allowBackground"] == false && !crate::webview::shown(node_id) {
             return Err("Open this portal on the canvas, or allow background control on its card".into());
         }
-        crate::portal_ops::run(op, args, &|step| self.page_step(node_id, step))
+        // Own (owner report 2026-12-08, BUGS #521): a page not open (its card off screen) is opened: the canvas brings the
+        // card on screen and the step is tried again, 10 s at most (nothing ran on a page that was not there).
+        let attempt = || crate::portal_ops::run(op, args, &|step| self.page_step(node_id, step));
+        let end = std::time::Instant::now() + Duration::from_secs(10);
+        let mut result = attempt();
+        while result.as_ref().is_err_and(|e| e == crate::portal_ops::GONE) && std::time::Instant::now() < end {
+            *crate::portal_ops::REVEAL.lock().unwrap() = Some(node_id.to_owned());
+            if let Some(ctx) = self.ctx.get() { ctx.request_repaint(); }
+            std::thread::sleep(Duration::from_millis(500));
+            result = attempt();
+        }
+        result
     }
     // Own (BUGS #66): `orkestri code`, answered by the card's program through its bridge (app_bridge.rs); own (BUGS #94):
     // or by its package's controller.

@@ -30,6 +30,8 @@ outside a bullet list, or an extension bullet without its id.
 ### Fixes
 
 - The pills that start an agent from a terminal's chat have their name aligned with the logo, and "Continue in PowerShell" opens the shell cleared.
+- Agents drive portals again: reading and clicking a page answered nothing since 0.1.124, and a portal off screen comes into view when an agent uses it.
+- The custom zoom step also applies to Ctrl and the mouse wheel.
 
 ## 0.1.148 (2026-12-08)
 
