@@ -26,6 +26,7 @@ outside a bullet list, or an extension bullet without its id.
 
 - A terminal's shells, sub-agents and monitors leave the running list when they end, stop or expire.
 - A dynamic Checklist grows with the new item's text instead of drawing it over its header.
+- Zooming no longer shrinks dynamic cards (Checklist, note, notebook cell, tasks) and grows them back at each step.
 
 ## 0.1.145 (2026-12-07)
 

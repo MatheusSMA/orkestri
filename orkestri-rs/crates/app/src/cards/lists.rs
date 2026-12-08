@@ -624,7 +624,8 @@ fn checklist(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: 
     // Own (owner checklist 2026-11-26): the new item's box grows with what is typed (its last height, up to 6 lines); the
     // list above gives it the room.
     let grow_id = Id::NULL.with(("check-add", &node)).with("height");
-    let grow = (ui.data(|d| d.get_temp::<f32>(grow_id)).unwrap_or(0.0) - 20.0 * z).clamp(0.0, 100.0 * z);
+    // Kept in card px (BUGS #515): measured in screen px it was the last frame's zoom while the canvas zoomed.
+    let grow = (ui.data(|d| d.get_temp::<f32>(grow_id)).unwrap_or(0.0) * z - 20.0 * z).clamp(0.0, 100.0 * z);
     let list = Rect::from_min_max(Pos2::new(body.left() + 14.0 * z, bar.bottom() + 12.0 * z), Pos2::new(body.right() - 8.0 * z, body.bottom() - 90.0 * z - grow));
     let editing_id = Id::NULL.with(("check-editing", &node));
     let editing: Option<String> = ui.data(|d| d.get_temp(editing_id));
@@ -867,7 +868,7 @@ fn checklist(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: 
     let sizes = inline_sizes(app, ui, &pending, &crate::editor::family(ui, crate::editor::SANS, 0).0, z);
     let text = Rect::from_min_max(Pos2::new(add.left() + 34.0 * z, add.top() + 9.0 * z), Pos2::new(add.right() - 8.0 * z, add.bottom() - 9.0 * z));
     let (typed, galley, at) = field_with(app, ui, add_id, text, pick(app, "Adicionar um objetivo", "Add a goal"), z, &sizes);
-    let height = galley.size().y;
+    let height = galley.size().y / z;
     if (height - ui.data(|d| d.get_temp::<f32>(grow_id)).unwrap_or(0.0)).abs() > 0.5 {
         ui.data_mut(|d| d.insert_temp(grow_id, height));
         ui.ctx().request_repaint();

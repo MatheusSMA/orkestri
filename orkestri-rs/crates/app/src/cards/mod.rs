@@ -79,12 +79,41 @@ pub fn on_canvas(card: &Card) -> bool {
     (card.rect.height() - frame(card).3 as f32 * card.zoom).abs() < 1.0
 }
 
+thread_local! {
+    /// A dynamic card's content and width (hashed) and the zoom they last changed at (or were first seen at).
+    static FITTED: std::cell::RefCell<std::collections::HashMap<String, (u64, f32)>> = Default::default();
+}
+
+/// Whether dynamic card `id`, its content and width hashed to `key`, may shrink at `zoom`.
+fn shrinks(id: &str, key: u64, zoom: f32) -> bool {
+    FITTED.with_borrow_mut(|f| {
+        let at = f.entry(id.to_owned()).or_insert((key, zoom));
+        if at.0 != key {
+            *at = (key, zoom);
+        }
+        at.1 == zoom
+    })
+}
+
 /// A dynamic card's height changed by `extra` screen px (what its content lacks, or has over when negative), on the
 /// canvas only.
 pub fn fit(app: &mut App, card: &Card, extra: f32) {
     let (x, y, width, height) = frame(card);
     let want = (height + (extra / card.zoom) as f64).max(120.0).ceil();
-    if on_canvas(card) && (want - height).abs() >= 1.0 {
+    if !on_canvas(card) {
+        return;
+    }
+    // Own (owner report 2026-12-08, BUGS #515): text is laid out in whole screen pixels, so what a card measures changes a
+    // little with the zoom (a line wrapped more or less): it shrank and grew back at each step of a zoom. A card shrinks
+    // only at the zoom its content or width last changed at (where it was fitted); at another it only grows (nothing cut).
+    let key = {
+        use std::hash::{Hash, Hasher};
+        let mut h = std::hash::DefaultHasher::new();
+        (card.node["content"].to_string(), width.to_bits()).hash(&mut h);
+        h.finish()
+    };
+    let shrinks = shrinks(card.node["id"].as_str().unwrap_or_default(), key, card.zoom);
+    if want - height >= 1.0 || shrinks && height - want >= 1.0 {
         let _ = app.store.change("node.setFrame", card.workspace_id, vec![card.node["id"].clone(), serde_json::json!({ "x": x, "y": y, "width": width, "height": want })]);
     }
 }
@@ -364,5 +393,19 @@ pub fn title_of(node: &Value) -> String {
         "textBlock" => ork_core::host::facade::first_words(f["text"].as_str().unwrap_or_default()).unwrap_or_default(),
         // Own (BUGS #235): the cards of the round go by their name, else by their kind's word (not the kind's id).
         _ => [&f["name"], &f["fileName"], &f["title"]].into_iter().find_map(|v| v.as_str()).filter(|n| !n.trim().is_empty()).map_or_else(|| kind_word(kind).to_owned(), str::to_owned),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Owner report 2026-12-08 (BUGS #515): a dynamic card shrank and grew back at each step of a zoom.
+    #[test]
+    fn a_zoom_alone_never_shrinks_a_dynamic_card() {
+        let shrinks = |key, zoom| super::shrinks("card", key, zoom);
+        assert!(shrinks(1, 1.0)); // first seen: fitted there
+        assert!(!shrinks(1, 0.5));
+        assert!(shrinks(2, 0.5)); // its content changed at 0.5: fitted there
+        assert!(!shrinks(2, 1.25)); // zoomed in: it only grows
+        assert!(shrinks(2, 0.5)); // back at 0.5: fitted again
     }
 }

@@ -12,6 +12,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 - Shells, subagentes e monitores de um terminal saem da lista de rodando quando terminam, param ou expiram.
 - O Checklist dinâmico cresce com o texto do novo item em vez de desenhá-lo por cima do cabeçalho.
+- O zoom não encolhe mais os cards dinâmicos (Checklist, nota, célula de notebook, tarefas) para depois crescer de volta a cada passo.
 
 ## 0.1.145 (2026-12-07)
 
