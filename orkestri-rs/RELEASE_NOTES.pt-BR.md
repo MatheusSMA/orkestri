@@ -15,6 +15,9 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### Fixes
 
 - Os shells, subagentes e monitores de um terminal saem da aba Tarefas como ativos quando terminam, também quando terminam com o agente ocupado.
+- O botão de parar da aba Tarefas para o shell, subagente ou monitor como o /tasks do próprio Claude Code, sem mandar mensagem ao agente.
+- O modo chat não deixa mais o app lento com vários terminais abertos: uma conversa longa é montada uma vez, não a cada quadro.
+- Um Claude Code instalado dentro do WSL agora também é acompanhado: aba Tarefas, chat e medidor de tokens funcionam como no Windows.
 
 ## 0.1.149 (2026-12-08)
 

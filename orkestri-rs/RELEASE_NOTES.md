@@ -29,6 +29,9 @@ outside a bullet list, or an extension bullet without its id.
 ### Fixes
 
 - A terminal's shells, sub-agents and monitors leave its Tasks tab as running once they end, also when they end while the agent is busy.
+- The Tasks tab's stop button stops a shell, sub-agent or monitor the way Claude Code's own /tasks does, without sending the agent a message.
+- The chat mode no longer slows the app down with several terminals open: a long conversation is laid out once, not on every frame.
+- A Claude Code installed inside WSL is now followed too: its Tasks tab, chat and token meter work as they do on Windows.
 
 ## 0.1.149 (2026-12-08)
 
