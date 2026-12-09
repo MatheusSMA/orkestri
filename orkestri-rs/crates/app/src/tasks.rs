@@ -26,6 +26,8 @@ pub struct Task {
     pub file: Option<String>,
     /// Own (BUGS #471): the id the agent knows it by ("running in background with ID: b2…", "agentId: …"), to stop it.
     pub task_id: Option<String>,
+    /// Own (BUGS #530): its command's first line, the name `/tasks` gives a shell.
+    pub command: String,
 }
 
 /// Own (BUGS #471): the id a tool's answer gives the task it left running.
@@ -43,22 +45,76 @@ fn dismiss(terminal: &str, id: &str) {
     }
 }
 
-/// Own (BUGS #471): task `task` of terminal `terminal` asked to stop (the square). One in the background is the agent's
-/// to stop: it is asked to, in its prompt (Claude Code's TaskStop); a sub-agent in the foreground stops with the
-/// agent's turn (Escape).
+/// Own (BUGS #471): task `task` of terminal `terminal` asked to stop (the square). A sub-agent in the foreground stops
+/// with the agent's turn (Escape). Own (owner request 2026-12-08, BUGS #530: "parar igual fazemos na cli, sem mandar
+/// essa mensagem"): one in the background is stopped as the person stops it in Claude Code, in its `/tasks`: its row,
+/// then `x`; the agent is asked nothing.
 fn stop(app: &mut App, terminal: &str, task: &Task) {
+    let Some(m) = app.terminals.manager.clone() else { return };
     if !task.background {
-        if let Some(m) = &app.terminals.manager {
-            let _ = m.write(terminal, "\u{1b}");
-        }
+        let _ = m.write(terminal, "\u{1b}");
     } else {
-        let what = task.task_id.as_deref().map_or_else(|| format!("\"{}\"", task.title), str::to_owned);
-        let text = format!("Stop the background task {what} now (TaskStop). Do not start it again.");
-        let _ = app.store.call("prompter.deliver", vec![serde_json::json!(terminal), serde_json::json!(text), serde_json::json!([{ "kind": "text", "text": text }])]);
+        // The dialog cuts a long name: its row is found by the first characters of the description and of the command.
+        let keys: Vec<String> = [&task.title, &task.command].iter().map(|k| k.trim().chars().take(20).collect::<String>()).filter(|k| !k.is_empty()).collect();
+        let (terminal, id) = (terminal.to_owned(), task.id.clone());
+        std::thread::spawn(move || {
+            if !stop_in_tasks(&m, &terminal, &keys) {
+                set_ended(&terminal, &id, None);
+            }
+        });
     }
-    if let Some(t) = TASKS.lock().unwrap().as_mut().and_then(|a| a.get_mut(terminal)).and_then(|l| l.iter_mut().find(|t| t.id == task.id)) {
-        t.ended = Some("stopping".into());
+    set_ended(terminal, &task.id, Some("stopping".into()));
+}
+
+fn set_ended(terminal: &str, id: &str, ended: Option<String>) {
+    if let Some(t) = TASKS.lock().unwrap().as_mut().and_then(|a| a.get_mut(terminal)).and_then(|l| l.iter_mut().find(|t| t.id == id)) {
+        t.ended = ended;
     }
+}
+
+/// Own (BUGS #530): the row Claude Code's `/tasks` has selected on `screen` (its `❯`), while that dialog is open: the
+/// lines from its "Background" heading to its keys' line ("… Esc to close").
+fn selected_row(screen: &[String]) -> Option<String> {
+    let keys = screen.iter().rposition(|l| l.contains("Esc to close"))?;
+    let top = screen[..keys].iter().rposition(|l| l.trim_start().starts_with("Background"))?;
+    Some(screen[top..keys].iter().find(|l| l.contains('❯')).map_or_else(String::new, |l| l.trim().to_owned()))
+}
+
+/// Own (BUGS #530): `/tasks` opened in terminal `terminal`, its rows walked down to the one that holds one of `keys`,
+/// `x` pressed on it, the dialog closed. False when the dialog did not open or the row is not in it.
+fn stop_in_tasks(m: &ork_pty::Manager, terminal: &str, keys: &[String]) -> bool {
+    use std::time::Duration;
+    let screen = || selected_row(&crate::terminal_view::View::screen_text(terminal, m));
+    let press = |s: &str| { let _ = m.write(terminal, s); };
+    press("/tasks");
+    std::thread::sleep(Duration::from_millis(250));
+    press("\r");
+    let mut row = None;
+    for _ in 0..30 {
+        std::thread::sleep(Duration::from_millis(100));
+        row = screen();
+        if row.is_some() { break; }
+    }
+    let Some(mut row) = row else { return false };
+    let mut stopped = false;
+    for _ in 0..30 {
+        if keys.iter().any(|k| row.contains(k.as_str())) {
+            press("x");
+            stopped = true;
+            std::thread::sleep(Duration::from_millis(300));
+            break;
+        }
+        press("\u{1b}[B");
+        std::thread::sleep(Duration::from_millis(250));
+        // The last row: Down leaves it selected.
+        match screen() {
+            Some(next) if next != row => row = next,
+            _ => break,
+        }
+    }
+    // Escape only while the dialog is open: at the prompt it would interrupt the agent.
+    if screen().is_some() { press("\u{1b}"); }
+    stopped
 }
 
 /// Own (BUGS #470): the `….output` file a tool's answer names ("Output is being written to: …", `<output-file>`).
@@ -164,8 +220,8 @@ fn apply(list: &mut Vec<Task>, said: &[Heard]) {
     for h in said {
         match h {
             Heard::Cleared(_) => list.clear(),
-            Heard::Task { id, kind, title, background, at } if !list.iter().any(|t| t.id == *id) => {
-                list.push(Task { id: id.clone(), kind, title: title.clone(), background: *background, at: *at, ended: None, output: String::new(), file: None, task_id: None });
+            Heard::Task { id, kind, title, background, at, command } if !list.iter().any(|t| t.id == *id) => {
+                list.push(Task { id: id.clone(), kind, title: title.clone(), background: *background, at: *at, ended: None, output: String::new(), file: None, task_id: None, command: command.clone() });
             }
             Heard::Output { id, text } => {
                 if let Some(t) = list.iter_mut().find(|t| t.id == *id) {
@@ -313,7 +369,7 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, terminal: &str, r: Rect, z: f32) {
         let x_hit = ui.interact(x_rect, Id::NULL.with(("ork-tasks-x", terminal, &task.id)), Sense::click()).on_hover_text(pick("Tirar da lista", "Remove from the list"));
         let stop_rect = x_rect.translate(Vec2::new(-22.0 * z, 0.0));
         let stop_hit = on.then(|| {
-            let tip = if task.background { pick("Parar (pede ao agente)", "Stop (asks the agent)") } else { pick("Parar (interrompe o agente, Esc)", "Stop (interrupts the agent, Esc)") };
+            let tip = if task.background { pick("Parar (como o x do /tasks)", "Stop (as /tasks' x does)") } else { pick("Parar (interrompe o agente, Esc)", "Stop (interrupts the agent, Esc)") };
             ui.interact(stop_rect, Id::NULL.with(("ork-tasks-stop", terminal, &task.id)), Sense::click()).on_hover_text(tip)
         });
         if hit.hovered() || x_hit.hovered() || stop_hit.as_ref().is_some_and(|h| h.hovered()) {
@@ -438,7 +494,7 @@ mod tests {
     /// BUGS #468: a sub-agent ends with its answer; a shell left running and a monitor with their notice.
     #[test]
     fn tasks_run_until_their_end_is_heard() {
-        let task = |id: &str, kind: &'static str, background: bool| Heard::Task { id: id.into(), kind, title: id.into(), background, at: 0 };
+        let task = |id: &str, kind: &'static str, background: bool| Heard::Task { id: id.into(), kind, title: id.into(), background, at: 0, command: String::new() };
         let mut list = vec![];
         apply(&mut list, &[task("a", "agent", false), task("s", "shell", true), task("m", "monitor", true)]);
         apply(&mut list, &[Heard::Output { id: "a".into(), text: String::new() }, Heard::Output { id: "s".into(), text: "started".into() }]);
@@ -468,6 +524,11 @@ agentId: x1".into() }]);
         assert!(running(&Task { ended: None, ..list[2].clone() }, now_ms()));
         assert!(!running(&Task { at: now_ms() - STALE_MS - 1, ended: None, ..list[2].clone() }, now_ms()), "one never ended, 6 h on, is no longer running");
         apply(&mut list, &[Heard::Cleared("s".into())]);
+        // BUGS #530: the row `/tasks` has selected, read from the screen while it is open.
+        let screen = |s: &str| s.lines().map(str::to_owned).collect::<Vec<_>>();
+        let open = screen("● Monitor event: Background ping\n────\n Background\n 1 shell, 1 monitor\n\n   Shells\n   ● Ping loopback 900 times   running\n ❯ ● sleep 900   running\n\n ↑/↓ to navigate · x to stop · Enter to view · Esc to close\n────\n❯ \n");
+        assert_eq!(selected_row(&open).as_deref(), Some("❯ ● sleep 900   running"));
+        assert_eq!(selected_row(&screen("❯ run the tests\n● Done.\n────\n❯ \n")), None, "the prompt's ❯ is no row");
         assert!(list.is_empty());
     }
 
