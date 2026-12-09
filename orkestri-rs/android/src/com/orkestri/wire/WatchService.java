@@ -103,7 +103,7 @@ public final class WatchService extends Service {
     /// A terminal's warning goes when it works again, when its question is answered, and when the app is opened.
     private final Map<String, Long> since = new HashMap<>();
     private static final java.util.regex.Pattern NOISE = java.util.regex.Pattern.compile(
-        "(?i)press up to edit|queued messages?|esc to interrupt|\\? for shortcuts|bypass permissions|auto-accept|shift\\+tab|ctrl\\+\\w to |context left|tokens? (used|left)|\\bf\\d+ to view|^\\s*\\d+% |^[\\s\\u2500-\\u257f>›❯⎿└*·✻✶✳✢✽-]*$|^\\s*[✻✶✳✢✽·*]\\s*\\S.*…");
+        "(?i)press up to edit|queued messages?|esc to interrupt|\\? for shortcuts|bypass permissions|auto-accept|shift\\+tab|ctrl\\+\\w to |context left|tokens? (used|left)|\\bf\\d+ to view|^\\s*\\d+% |^[\\s\\u2500-\\u257f>›❯⎿└*·✻✶✳✢✽-]*$|^\\s*[✻✶✳✢✽·*]\\s*\\S.*…|^\\s*[✻✶✳✢✽❊*·]\\s+\\S+ed for \\d|^\\s*※|turn off recaps");
     private static final java.util.regex.Pattern WORDS = java.util.regex.Pattern.compile("(?i)^(type something|other|outro|digite|something else)");
 
     /// The last line of a screen that says something (no status, rule, spinner or prompt), its bullet taken off.

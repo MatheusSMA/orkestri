@@ -112,6 +112,9 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
   .tool.open > .r svg { transform: rotate(90deg); }
   .tool.group > .r { border: 0; background: transparent; color: inherit; width: 100%; font: inherit; text-align: left; }
   #tasksWrap:not(:empty) { padding-top: 0; margin-top: -4px; }
+  .taskChip .r { justify-content: flex-start; } .taskChip .t { flex-grow: 1; }
+  .taskChip .r > svg:last-child { transition: transform .2s var(--ease); } .taskChip.open .r > svg:last-child { transform: rotate(90deg); }
+  .took { align-self: flex-start; font-size: 11.5px; color: var(--mute2); margin: -4px 0 2px 6px; }
   .tool.group .r .r { border: 0; background: transparent; color: inherit; font: inherit; text-align: left; }
   .stopTask { flex-shrink: 0; height: 28px; padding: 0 12px; border-radius: 14px; border: 1px solid #e23d6f; background: transparent; color: #ff8fb0; font: 600 12px system-ui, sans-serif; }
   .tool.group .sub { display: flex; flex-direction: column; gap: 6px; padding: 0 8px 8px 22px; }
@@ -181,10 +184,12 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
   .c .tc { padding: 6px 8px; display: flex; flex-direction: column; gap: 4px; overflow-y: auto; flex-grow: 1; min-height: 0; font-size: 10.5px; line-height: 1.4; }
   .c .tc > span { flex-shrink: 0; white-space: pre-wrap; word-break: break-word; }
   .c .tc .m { align-self: flex-end; max-width: 85%; background: #5a1a3a; color: #fff; border-radius: 9px 9px 2px 9px; padding: 3px 7px; }
-  .c .tc .s { color: var(--ink2); }
+  .c .tc .s { align-self: flex-start; max-width: 92%; color: var(--ink2); background: rgba(255, 255, 255, .06); border-radius: 9px 9px 9px 2px; padding: 3px 7px; }
+  .c .tc .s code { font-family: ui-monospace, monospace; background: rgba(0, 0, 0, .28); border-radius: 4px; padding: 0 3px; }
   .c .tc .t { color: #9d86ab; font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .c .tc .q { color: #f0b44c; font-weight: 600; }
   .c .tc .w { color: #b07ac8; font-style: italic; }
+  .c .tc .k { color: var(--mute2); font-size: 9px; margin-top: -2px; }
   /* Own (owner request 2026-11-27, BUGS #380): the canvas's drawings over the cards, as on the PC; the pen while drawing. */
   #draws { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 99995; }
   #draws * { fill: none; stroke-linecap: round; stroke-linejoin: round; }
@@ -263,6 +268,14 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
   .adder input { width: 100%; height: 48px; border: 1px dashed var(--line2); border-radius: 14px; background: transparent; color: var(--ink); padding: 0 14px; font-size: 16px; outline: none; }
   .adder input:focus { border-color: var(--accent); }
   .adder button { width: 48px; height: 48px; border: 0; border-radius: 14px; background: var(--accent); color: #fff; font-size: 22px; flex-shrink: 0; padding: 0; }
+  .adder button.pic { background: var(--card); border: 1px solid var(--line); color: var(--ink); display: flex; align-items: center; justify-content: center; }
+  .item .t { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+  .item .pics { display: flex; flex-wrap: wrap; gap: 6px; }
+  .item .pics img { width: 72px; height: 72px; object-fit: cover; border-radius: 9px; background: var(--line); }
+  .item .pics small { font-size: 12px; color: var(--soft); border: 1px solid var(--line); border-radius: 8px; padding: 2px 6px; }
+  #picView { position: fixed; inset: 0; z-index: 90; background: rgba(0, 0, 0, .92); display: flex; align-items: center; justify-content: center; }
+  #picView[hidden] { display: none; }
+  #picView img { max-width: 100%; max-height: 100%; object-fit: contain; }
 
   /* Lead. */
   .intro { display: flex; align-items: center; gap: 12px; border: 1px solid var(--line); border-radius: 18px; background: rgb(var(--glass) / .85); padding: 12px; }
@@ -449,6 +462,7 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
         <div id="items" style="display: flex; flex-direction: column; gap: 8px"></div>
         <div class="adder">
           <label><span class="sr">Novo item</span><input id="itemInput" placeholder="Adicionar um objetivo…" enterkeyhint="done" autocomplete="off"></label>
+          <button data-act="listPic" aria-label="Adicionar foto" class="pic"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"></path></svg></button>
           <button data-act="addItem" aria-label="Adicionar">+</button>
         </div>
       </div></div>
@@ -509,6 +523,7 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
   <button class="shade" data-act="closeSheet" aria-label="Fechar"></button>
   <div class="sheet"><span class="handle"></span><h2 id="sheetTitle"></h2><div id="sheetBody" class="scroll"></div></div>
 </div>
+<div id="picView" data-act="unpic" hidden><img alt=""></div>
 <input type="file" id="photoIn" accept="image/*" capture="environment" hidden>
 <input type="file" id="galleryIn" accept="image/*" multiple hidden>
 <input type="file" id="fileIn" multiple hidden>
@@ -530,6 +545,7 @@ const U = 0.3;
 // says. "> " / "› " lines are what was asked. Frames, spinners and status lines are left out.
 // Codex' footer ("gpt-5 medium · C:\work · title") is a status line too (BUGS #345).
 const NOISE = /^\s{0,2}(gpt|o\d|codex|claude|gemini)[\w.\-]* (minimal|low|medium|high|xhigh)\b.*·|\bf\d+ to view|press up to edit|queued messages?|esc to interrupt|\? for shortcuts|bypass permissions|auto-accept|shift\+tab|ctrl\+\w to |context left|tokens? (used|left)|^\s*\d+% /i;
+const TOOK = /^\s*[✻✶✳✢✽❊❋✺✹∗⋆*·]\s+(\p{L}+ed for \d+(?:h|m|s|ms)\b.*)$/u;
 const TOOL = /^(Bash|Read|Edit|Update|Write|MultiEdit|Search|Grep|Glob|Fetch|WebFetch|WebSearch|Task|Agent|TodoWrite|NotebookEdit|Skill|Ran|Running|Explored|Edited|Added|Deleted|Listed|Called|List|Read|Search|mcp__\w+|[A-Z][A-Za-z_]+\()/;
 function blocks(lines) {
   const out = [];
@@ -549,8 +565,17 @@ function blocks(lines) {
     // Codex' "─ Worked for 1m 05s ─────" between turns is a rule with words.
     if (/^\s*─+ .+ ─+\s*$/.test(l)) { cur = null; continue; }
     // A blank line ends what was asked (BUGS #345: Codex' answer under it is not part of the question).
-    if (/^[\s─━═▔▁▏▕]*$/.test(l)) { if (!l.trim() && cur && cur.kind === "user") cur = null; else if (!l.trim() && cur) cur.body.push(""); continue; }
-    const bullet = l.match(/^\s*[●⏺•◦]\s+(.*)$/);
+    if (/^[\s─━═▔▁▏▕]*$/.test(l)) { if (!l.trim() && cur && (cur.kind === "user" || cur.kind === "recap")) cur = null; else if (!l.trim() && cur) cur.body.push(""); continue; }
+    // Own (owner checklist 2026-12-09, BUGS #542): Claude Code's line at a turn's end ("✻ Brewed for 4m 13s · done 0:22")
+    // is said small under the answer; its "※ recap" (and the lines it wraps to) is not said.
+    const took = l.match(TOOK);
+    if (took) { out.push({ kind: "took", body: [took[1].split(" · ")[0]] }); cur = null; continue; }
+    if (/^\s*※\s*recap\b/i.test(l)) { cur = /\(turn off recaps/.test(l) ? null : { kind: "recap", body: [] }; continue; }
+    if (cur && cur.kind === "recap" && !/^\s*[●⏺•◦>›❯⎿]/.test(l)) { if (/\(turn off recaps/.test(l)) cur = null; continue; }
+    let bullet = l.match(/^\s*[●⏺•◦]\s+(.*)$/);
+    // Own (BUGS #542): Claude Code blinks a running tool's ⏺: between blinks its line starts with two spaces, and it was
+    // read as more of what was asked ("Bash(cat …)" inside the person's bubble, there and gone).
+    if (!bullet && /^ {2}(?:[A-Z][A-Za-z_]+|mcp__\w+)\(/.test(l)) bullet = [l, l.trim()];
     // What was asked starts at the edge; an indented "> " is a quote inside the agent's answer (BUGS #345).
     const asked = l.match(/^[>›❯]\s?(.*)$/);
     const result = l.match(/^\s*[⎿└]\s?(.*)$/);
@@ -577,6 +602,9 @@ function blocks(lines) {
 }
 // parse-end
 
+/// Own (BUGS #539): where a checklist item's files sit in its text on the PC (U+E000 + n), not shown here; its pictures.
+const MARKS = /[-]/g, PIC = /\.(png|jpe?g|gif|webp|bmp)$/i;
+const picUrl = (p) => "/api/img?path=" + encodeURIComponent(p);
 /// A said text: `code` and **bold**; ``` blocks as code.
 function said(text) {
   return text.split(/```[\w-]*\n?/).map((part, i) => i % 2 ? `<code style="display:block;white-space:pre-wrap">${esc(part.replace(/\n$/, ""))}</code>`
@@ -585,7 +613,7 @@ function said(text) {
 
 /// The last two lines of a screen worth showing on a card: no frames, rules, spinners or status lines.
 function lastTwo(tail) {
-  const keep = (tail || []).map((l) => l.replace(/^[\s│┃]+|[\s│┃]+$/g, "")).filter((l) => l && !NOISE.test(l) && !/^[─━═╭╮╰╯┌┐└┘\s-]*$/.test(l) && !/^[✻✶✳✢✽·*∗⋆]\s*\S.*…/.test(l) && !/^[>›❯]\s*$/.test(l));
+  const keep = (tail || []).map((l) => l.replace(/^[\s│┃]+|[\s│┃]+$/g, "")).filter((l) => l && !NOISE.test(l) && !/^[─━═╭╮╰╯┌┐└┘\s-]*$/.test(l) && !/^[✻✶✳✢✽·*∗⋆]\s*\S.*…/.test(l) && !TOOK.test(l) && !/^※/.test(l) && !/^[>›❯]\s*$/.test(l));
   const two = keep.slice(-2);
   while (two.length < 2) two.unshift("");
   return two;
@@ -687,6 +715,7 @@ const stateWord = (t) => (t.state === "ask" ? "pergunta" : t.label || t.state);
 const ICON = {
   term: (c) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 11 2-2-2-2"></path><path d="M11 13h4"></path><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg>`,
   chev: (c) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>`,
+  bot: (c) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>`,
   check: (c, s = 14, w = 2.4) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>`,
   ask: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><path d="M12 17h.01"></path></svg>`,
   terms: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 11 2-2-2-2"></path><path d="M11 13h4"></path><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg>`,
@@ -746,6 +775,7 @@ function show(next) {
   const prev = S.screen;
   if (prev === next) { render(); return; }
   S.screen = next;
+  if (TABS.some((t) => t[0] === next)) remember("wireTab", next);
   const a = $("#s-" + prev), b = $("#s-" + next);
   const paired = next !== "pair";
   $("#bar").hidden = !paired; $("#stage").hidden = !paired; $("#s-pair").hidden = paired;
@@ -907,6 +937,7 @@ function renderChat() {
   keyed($("#msgs"), items, (m) => m.key, (m) => {
     if (m.k === "me") return `<div class="me">${esc(m.text)}</div>`;
     if (m.k === "say") return `<div class="say">${said(m.text)}</div>`;
+    if (m.k === "took") return `<div class="took">${esc(m.text)}</div>`;
     const tool = (m) => {
       const color = m.live ? "#f0b44c" : "#4fd08a", note = m.live ? (s.menu ? "esperando" : "rodando") : m.body.length ? "ok" : "";
       const open = openedTools.has(m.key) && m.body.length;
@@ -934,8 +965,16 @@ function renderChat() {
 }
 /// Own (owner request 2026-12-02, BUGS #489, #491): the terminal's sub-agents and background shells under the
 /// conversation and under the screen (Tela) alike, each opened to its last lines, a running one with Parar.
+// Own (owner checklist 2026-12-09, BUGS #543: "olha como fica floodado ... precisa ficar igual o robozinho"): one chip
+// with the robot as the PC's tasks tab, how many and how many run; a press opens the list under it.
 function renderTasks(s) {
-  keyed($("#tasksWrap"), s.tasks || [], (tk) => "task:" + tk.id, (tk) => {
+  const list = s.tasks || [], running = list.filter((tk) => tk.running && tk.ended !== "stopping").length;
+  const chip = list.length ? [{ chip: true }] : [];
+  keyed($("#tasksWrap"), chip.concat(S.tasksOpen ? list : []), (tk) => tk.chip ? "tasks:chip" : "task:" + tk.id, (tk) => {
+    if (tk.chip) {
+      const color = running ? "#f0b44c" : "#4fd08a";
+      return `<button class="tool taskChip ${S.tasksOpen ? "open" : ""}" data-act="tasksOpen"><span class="r">${ICON.bot(color)}<span class="t">${running ? `${running} rodando · ` : ""}${list.length} ${list.length === 1 ? "tarefa" : "tarefas"}</span>${ICON.chev("#9d86ab")}</span></button>`;
+    }
     const key = "task:" + tk.id, color = tk.running ? "#f0b44c" : "#4fd08a", open = openedTools.has(key) && tk.lines.length;
     const kind = tk.kind === "agent" ? "Subagente" : tk.kind === "monitor" ? "Monitor" : "Shell";
     const state = tk.ended === "stopping" ? "parando…" : tk.running ? tk.elapsed || "rodando" : "ok";
@@ -1052,7 +1091,32 @@ async function attach(files) {
     if (S.screen === "chat") renderChat();
   }
 }
-for (const sel of ["#photoIn", "#galleryIn", "#fileIn"]) $(sel).addEventListener("change", (e) => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) attach(fs); });
+for (const sel of ["#photoIn", "#galleryIn", "#fileIn"]) $(sel).addEventListener("change", (e) => { const fs = [...e.target.files]; e.target.value = ""; if (fs.length) (S.screen === "list" ? listPics : attach)(fs); });
+/// Own (owner request 2026-12-09, BUGS #539): pictures put in a checklist: kept on the PC (not pruned), one new item with
+/// them and the words typed.
+async function listPics(files) {
+  const c = cardOf(S.open), input = $("#itemInput");
+  if (!c) return;
+  const paths = [];
+  toast("Enviando a foto…");
+  for (const f of files) {
+    if (f.size > 30 * 1024 * 1024) { toast(`${f.name}: mais de 30 MB.`); continue; }
+    try { paths.push((await post("/api/upload?keep=1&name=" + encodeURIComponent(f.name || "foto.jpg"), f)).path); }
+    catch (e) { if (e.message !== "code") toast("Não foi: " + e.message); }
+  }
+  if (!paths.length) return;
+  const text = input.value.trim();
+  input.value = "";
+  const now = cardOf(S.open) || c;
+  edit({ op: "items", id: now.id, items: (now.items || []).concat([{ id: uuid(), text, done: false, files: paths }]) });
+  buzz("success");
+}
+function listPic() {
+  openSheet("Foto no checklist", [
+    { label: "Tirar foto", sub: "Abre a câmera", icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#ff8fb1" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3z"></path><circle cx="12" cy="13" r="3"></circle></svg>`, run: () => $("#photoIn").click() },
+    { label: "Da galeria", sub: "Uma ou mais fotos", icon: `<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="#2ab3c0" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect width="18" height="18" x="3" y="3" rx="2"></rect><circle cx="9" cy="9" r="2"></circle><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"></path></svg>`, run: () => $("#galleryIn").click() },
+  ]);
+}
 
 // Own (owner request 2026-11-27, BUGS #336): the microphone records here and the PC's own dictation (the voice pack of
 // Configurações › Voz) hears it; the text goes into the field, not sent. Without a microphone the page may use (a page
@@ -1252,17 +1316,21 @@ function cardInner(c) {
   if (c.kind === "terminal") return head + termBody(c.term);
   // Own (owner request 2026-11-27, BUGS #338): the whole text, scrolled inside the chosen card.
   if (c.kind === "stickyNote" || c.kind === "textBlock") return head + `<span class="nb">${esc((c.text || "").slice(0, 20000))}</span>`;
-  if (c.kind === "checklist") return head + `<span class="lb">${(c.items || []).map((i) => `<span class="li ${i.done ? "done" : ""}"><i></i><span>${esc(i.text)}</span></span>`).join("")}</span>`;
+  if (c.kind === "checklist") return head + `<span class="lb">${(c.items || []).map((i) => `<span class="li ${i.done ? "done" : ""}"><i></i><span>${esc(i.text.replace(MARKS, ""))}${(i.files || []).length ? " 🖼" : ""}</span></span>`).join("")}</span>`;
   // Any other kind, an extension's too: its kind's name and its text.
   return head + `<span class="ob">${esc(kindName(c.kind))}${c.text ? `<small>${esc(c.text.split("\n").slice(0, 4).join("\n"))}</small>` : ""}</span>`;
 }
 /// Own (owner request 2026-11-27, BUGS #379): what a terminal's card shows on the canvas: its conversation as the chat
 /// reads it (what was asked, what the agent said, its tools folded), a question or the work going on at the end.
 function termBody(t) {
-  const items = foldTools(blocks((t && t.tail) || []).map((b) => ({ k: b.kind === "user" ? "me" : b.kind, text: b.kind === "tool" ? b.title : b.body.join("\n") })));
+  // Own (owner request 2026-12-09, BUGS #540): the messages its chat mode shows on the PC (the agent's own transcript),
+  // when it has them; else what its screen says.
+  const chat = (t && t.chat) || [];
+  const items = foldTools(chat.length ? chat.map((m) => ({ k: m.role === "user" ? "me" : m.role === "tool" ? "tool" : "say", text: m.text || "" }))
+    : blocks((t && t.tail) || []).map((b) => ({ k: b.kind === "user" ? "me" : b.kind, text: b.kind === "tool" ? b.title : b.body.join("\n") })));
   if (!items.length) { const [a, b] = lastTwo(t && t.tail); return `<span class="tb mono"><span>${esc(a) || "&nbsp;"}</span><span>${esc(b) || "&nbsp;"}</span></span>`; }
   const rows = items.slice(-30).map((m) => m.k === "me" ? `<span class="m">${esc(m.text)}</span>` : m.k === "tool" ? `<span class="t mono">› ${esc(m.text)}</span>`
-    : m.k === "tools" ? `<span class="t mono">› ${esc(m.name)} ×${m.list.length}</span>` : `<span class="s">${esc(m.text)}</span>`);
+    : m.k === "tools" ? `<span class="t mono">› ${esc(m.name)} ×${m.list.length}</span>` : m.k === "took" ? `<span class="k">${esc(m.text)}</span>` : `<span class="s">${said(m.text)}</span>`);
   if (t.state === "ask") rows.push(`<span class="q">${esc(t.question || "Esperando sua resposta")}</span>`);
   else if (t.state === "working") rows.push(`<span class="w">trabalhando…</span>`);
   return `<span class="tc">${rows.join("")}</span>`;
@@ -1298,6 +1366,20 @@ function applyView() {
   world.style.transform = `translate3d(${S.panX}px, ${S.panY}px, 0) scale(${S.zoom})`;
   world.style.setProperty("--hz", (1 / S.zoom).toFixed(4));
   linkG.setAttribute("stroke-width", (2 / S.zoom).toFixed(2));
+  if (S.fitted === S.ws && S.ws) { clearTimeout(viewTimer); const ws = S.ws, v = { z: S.zoom, x: S.panX, y: S.panY }; viewTimer = setTimeout(() => remember("wireView:" + ws, JSON.stringify(v)), 400); }
+}
+/// Own (owner checklist 2026-12-09, BUGS #541): the phone keeps how each workspace's canvas was left (its zoom and place),
+/// which workspace and which tab, and opens them so again.
+let viewTimer = 0;
+const remember = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
+const recall = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+function restoreView() {
+  let v = null;
+  try { v = JSON.parse(recall("wireView:" + S.ws) || "null"); } catch (e) {}
+  if (!v || !isFinite(v.z) || !isFinite(v.x) || !isFinite(v.y) || !S.view.cards.length) return false;
+  S.fitted = S.ws; S.zoom = Math.min(3, Math.max(0.1, v.z)); S.panX = v.x; S.panY = v.y;
+  applyView();
+  return true;
 }
 function frame() {
   raf = 0;
@@ -1390,6 +1472,8 @@ function renderCanvas() {
 function fit(ease) {
   const r = cv.getBoundingClientRect(), cs = S.view.cards;
   if (!r.width) return;
+  // Opened (not the Fit button): as it was left (BUGS #541).
+  if (!ease && restoreView()) return;
   // Framed for good only once its cards are in (a first fit before the snapshot arrives would stick).
   if (!cs.length) { S.zoom = 1; S.panX = r.width / 2; S.panY = r.height / 3; } else {
     S.fitted = S.ws;
@@ -1688,7 +1772,9 @@ function renderList() {
   if (!c) return S.base && S.base.id === S.ws ? gone() : null;
   const items = c.items || [];
   $("#listLinks").textContent = `Ligado a: ${linksText(c.id)} · ${items.filter((i) => i.done).length} de ${items.length} feitos`;
-  keyed($("#items"), items, (i) => i.id, (i) => `<button class="item ${i.done ? "done" : ""}" data-act="toggleItem" data-id="${esc(i.id)}"><span class="box">${ICON.check("#ffffff", 14, 3)}</span><span class="t">${esc(i.text)}</span></button>`,
+  // Own (BUGS #539): with its pictures (a tap shows one whole) and its other files by name.
+  const files = (i) => (i.files || []).length ? `<span class="pics">${i.files.map((p) => PIC.test(p) ? `<img src="${esc(picUrl(p))}" loading="lazy" alt="" data-act="pic" data-src="${esc(picUrl(p))}">` : `<small>${esc(p.split(/[\\/]/).pop())}</small>`).join("")}</span>` : "";
+  keyed($("#items"), items, (i) => i.id + ":" + (i.files || []).length, (i) => `<button class="item ${i.done ? "done" : ""}" data-act="toggleItem" data-id="${esc(i.id)}"><span class="box">${ICON.check("#ffffff", 14, 3)}</span><span class="t">${i.text.replace(MARKS, "").trim() ? `<span>${esc(i.text.replace(MARKS, ""))}</span>` : ""}${files(i)}</span></button>`,
     (n, old) => !old && anim(n, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 280 }));
 }
 function renderCard() {
@@ -2022,6 +2108,11 @@ const ACT = {
     t.contentEditable = "true"; t.focus();
     document.getSelection().selectAllChildren(t);
   },
+  // Own (BUGS #539): a checklist's picture, whole, over everything; a tap closes it.
+  listPic,
+  tasksOpen: () => { S.tasksOpen = !S.tasksOpen; buzz("tick"); renderChat(); },
+  pic: (t) => { $("#picView img").src = t.dataset.src; $("#picView").hidden = false; },
+  unpic: () => { $("#picView").hidden = true; $("#picView img").removeAttribute("src"); },
 };
 document.addEventListener("click", (e) => {
   const t = e.target.closest("[data-act]");
@@ -2047,6 +2138,7 @@ function openTerm(id) {
   deeper("chat");
 }
 function pickWs(id) {
+  remember("wireWs", id);
   S.ws = id; S.base = null; S.etag = ""; S.selected = null; S.bar = false; S.connectFrom = null; S.fitted = null; drawn = false;
   for (const el of cardEls.values()) el.remove();
   for (const p of linkEls.values()) p.remove();
@@ -2061,6 +2153,8 @@ async function loadWorkspaces() {
   const r = await api("/api/workspaces");
   S.wsList = r.workspaces; S.kinds = r.kinds; S.presets = r.presets || []; S.version = r.version; lastWsList = Date.now();
   S.groups = await api("/api/groups").catch(() => S.groups);
+  const kept = recall("wireWs");
+  if (!S.ws && kept && S.wsList.some((w) => w.id === kept)) S.ws = kept;
   if (!S.ws || !S.wsList.some((w) => w.id === S.ws)) S.ws = (S.wsList.find((w) => w.active) || S.wsList[0] || {}).id || null;
 }
 async function pollTerms() {
@@ -2110,13 +2204,14 @@ async function start() {
   $("#tabs").hidden = false;
   S.screen = "pair";
   // A tab by its name after # (an installed shortcut, a test).
-  const want = location.hash.slice(1);
+  const want = location.hash.slice(1) || recall("wireTab") || "";
   show(TABS.some((t) => t[0] === want) ? want : "terms");
   clearInterval(pollTimer);
   pollTimer = setInterval(() => { if (!document.hidden || flags.asks || flags.done) poll(); }, 2000);
 }
 /// The phone's back button in the app: a sheet closes, a screen goes back; false leaves the app.
 window.wireBack = () => {
+  if (!$("#picView").hidden) { ACT.unpic(); return true; }
   if (!$("#sheet").hidden) { closeSheet(); return true; }
   if (!$("#create").hidden) { closeCreate(); return true; }
   if (S.screen === "pair" || (S.screen === "terms" && !S.stack.length)) return false;

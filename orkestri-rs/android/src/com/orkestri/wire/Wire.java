@@ -111,22 +111,33 @@ final class Wire {
     }
 
     static void forget(Context c) {
-        prefs(c).edit().remove("code").remove("public").remove("lan").remove("base").apply();
+        prefs(c).edit().remove("code").remove("public").remove("lan").remove("overlay").remove("base").apply();
     }
 
-    /// The address that answers now: the home one first (fast, no internet), else the public one. Learns the tunnel's
-    /// new address from the PC while home (it changes when Orkestri restarts). Null when neither answers.
+    /// A text field of the PC's answer; "" when it is null (optString gives "null" then).
+    private static String text(JSONObject r, String k) {
+        return r.isNull(k) ? "" : r.optString(k, "");
+    }
+
+    /// The address that answers now: the home one first (fast, no internet), the last one that did, the public one, then
+    /// the PC's overlay network's (NetBird, owner request 2026-12-09, BUGS #538: for when the phone has it on). Learns the
+    /// tunnel's new address and the overlay's from the PC. Null when none answers.
     static String reach(Context c) {
         SharedPreferences p = prefs(c);
-        String lan = p.getString("lan", ""), pub = p.getString("public", "");
-        String[] tries = lan.isEmpty() ? new String[] { pub } : new String[] { "http://" + lan, pub };
+        String lan = p.getString("lan", ""), pub = p.getString("public", ""), over = p.getString("overlay", ""), last = p.getString("base", "");
+        java.util.LinkedHashSet<String> tries = new java.util.LinkedHashSet<>();
+        if (!lan.isEmpty()) tries.add("http://" + lan);
+        if (!last.isEmpty()) tries.add(last);
+        if (!pub.isEmpty() && !"null".equals(pub)) tries.add(pub);
+        if (!over.isEmpty()) tries.add("http://" + over);
         for (String base : tries) {
-            if (base.isEmpty()) continue;
             try {
                 JSONObject r = new JSONObject(get(c, base, "/api/ping", 2500));
-                String now = r.optString("public", "");
-                if (!now.isEmpty() && !now.equals(pub)) p.edit().putString("public", now).apply();
-                p.edit().putString("base", base).apply();
+                String now = text(r, "public"), overlay = text(r, "overlay");
+                SharedPreferences.Editor e = p.edit().putString("base", base);
+                if (!now.isEmpty()) e.putString("public", now);
+                if (!overlay.isEmpty()) e.putString("overlay", overlay);
+                e.apply();
                 return base;
             } catch (Exception e) {
                 // It answers, the code is old: the page shows its pairing screen.

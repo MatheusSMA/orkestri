@@ -82,6 +82,33 @@ pub fn local_address() -> Option<String> {
 /// The tunnel: its process and the public address it printed (once it did).
 static TUNNEL: Mutex<Option<(std::process::Child, Arc<Mutex<Option<String>>>)>> = Mutex::new(None);
 static TUNNEL_ERROR: Mutex<Option<String>> = Mutex::new(None);
+static TUNNEL_AT: Mutex<Option<Instant>> = Mutex::new(None);
+
+/// Own (owner request 2026-12-09, BUGS #538): this computer's address on an overlay network (NetBird, Tailscale:
+/// 100.64.0.0/10), the phone app's last way in when neither home nor the tunnel answers. Read off `ipconfig` (`ip -4 -o
+/// addr` elsewhere) at most once a minute.
+pub fn overlay_address() -> Option<String> {
+    static SEEN: Mutex<Option<(Instant, Option<String>)>> = Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap();
+    if let Some((at, ip)) = seen.as_ref() && at.elapsed() < Duration::from_secs(60) {
+        return ip.clone();
+    }
+    let mut c = std::process::Command::new(if cfg!(windows) { "ipconfig" } else { "ip" });
+    if !cfg!(windows) {
+        c.args(["-4", "-o", "addr"]);
+    }
+    #[cfg(windows)]
+    ork_os::NoWindow::no_window(&mut c);
+    let text = c.output().map(|o| String::from_utf8_lossy(&o.stdout).into_owned()).unwrap_or_default();
+    let ip = overlay_in(&text);
+    *seen = Some((Instant::now(), ip.clone()));
+    ip
+}
+
+fn overlay_in(text: &str) -> Option<String> {
+    text.split(|c: char| !(c.is_ascii_digit() || c == '.')).filter_map(|w| w.parse::<std::net::Ipv4Addr>().ok())
+        .find(|v| v.octets()[0] == 100 && (64..128).contains(&v.octets()[1])).map(|v| v.to_string())
+}
 
 /// cloudflared: on PATH or where its installer puts it.
 fn cloudflared() -> Option<std::path::PathBuf> {
@@ -108,9 +135,17 @@ fn tunnel(on: bool) {
         *TUNNEL_ERROR.lock().unwrap() = None;
         return;
     }
+    // Own (owner report 2026-12-09, BUGS #538): a cloudflared that ended (the network gone long enough) was never started
+    // again: away from home the phone could not come back until Orkestri restarted. It starts again, at most every 30 s;
+    // its new address goes out on the beacon.
+    let ended = t.as_mut().is_some_and(|(child, _)| child.try_wait().is_ok_and(|s| s.is_some()));
+    if ended && TUNNEL_AT.lock().unwrap().is_none_or(|at| at.elapsed() >= Duration::from_secs(30)) {
+        *t = None;
+    }
     if t.is_some() || TUNNEL_ERROR.lock().unwrap().is_some() {
         return;
     }
+    *TUNNEL_AT.lock().unwrap() = Some(Instant::now());
     let Some(exe) = cloudflared() else {
         *TUNNEL_ERROR.lock().unwrap() = Some("cloudflared".into());
         return;
@@ -282,8 +317,12 @@ pub fn frame(app: &mut App, ui: &egui::Ui) {
     let p = &app.store.state.preferences;
     let on = p["wireEnabled"] == true;
     *CODE.lock().unwrap() = p["wireCode"].as_str().unwrap_or_default().to_owned();
-    *DEVICES.lock().unwrap() = p["wireDevices"].as_array().into_iter().flatten()
-        .filter_map(|d| Some((d["id"].as_str()?.to_owned(), d["hash"].as_str()?.to_owned()))).collect();
+    // Own (BUGS #538): a device's last tokens (one per address of this PC it reached) all let it in.
+    *DEVICES.lock().unwrap() = p["wireDevices"].as_array().into_iter().flatten().flat_map(|d| {
+        let id = d["id"].as_str().unwrap_or_default();
+        d["hashes"].as_array().cloned().unwrap_or_else(|| vec![d["hash"].clone()]).into_iter()
+            .filter_map(move |h| Some((id.to_owned(), h.as_str()?.to_owned())))
+    }).collect();
     tunnel(on);
     let running = RUNNING.lock().unwrap().is_some();
     if on && !running {
@@ -391,9 +430,11 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             let mut list = app.store.state.preferences["wireDevices"].as_array().cloned().unwrap_or_default();
             let client = job.body["client"].as_str().unwrap_or_default();
             let name = device_name(job.body["ua"].as_str().unwrap_or_default());
-            // A pairing made before the app named itself, from this same model, is taken over (it was this phone).
+            // A pairing made before the app named itself (no client, or the address it came from: BUGS #538, the app's id
+            // was never read), from this same model, is taken over (it was this phone).
+            let legacy = |d: &Value| d["client"].as_str().is_none_or(|c| c.parse::<IpAddr>().is_ok());
             let same = (!client.is_empty()).then(|| list.iter().position(|d| d["client"] == client)
-                .or_else(|| list.iter().position(|d| d["client"].is_null() && d["name"] == name.as_str()))).flatten();
+                .or_else(|| list.iter().position(|d| legacy(d) && d["name"] == name.as_str()))).flatten();
             if same.is_none() && list.len() >= MAX_DEVICES {
                 return (409, "text/plain", b"full".to_vec());
             }
@@ -401,6 +442,10 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             let hash = ork_ext::sha256_hex(token.as_bytes());
             let id = match same {
                 Some(i) => {
+                    // Own (BUGS #538): its tokens of the other addresses (home, tunnel, overlay) stay good: the last 4.
+                    let mut hashes = list[i]["hashes"].as_array().cloned().unwrap_or_else(|| vec![list[i]["hash"].clone()]);
+                    hashes.push(json!(hash));
+                    list[i]["hashes"] = json!(hashes[hashes.len().saturating_sub(4)..]);
                     list[i]["hash"] = json!(hash);
                     list[i]["at"] = json!(ork_store::iso_now());
                     list[i]["client"] = json!(client);
@@ -413,9 +458,7 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
                 }
             };
             let _ = app.store.set_preferences(json!({ "wireDevices": list }));
-            let mut devices = DEVICES.lock().unwrap();
-            devices.retain(|(d, _)| *d != id);
-            devices.push((id, hash));
+            DEVICES.lock().unwrap().push((id, hash));
             ok(json!({ "token": token }))
         }
         // Own (BUGS #378): the portal's page loaded again on the PC.
@@ -592,7 +635,11 @@ fn terminal_of(app: &App, ui: &egui::Ui, t: &Value) -> Value {
 /// note's text (the desktop's editor's while it is open there, else its file).
 fn live(app: &mut App, ui: &egui::Ui, ws: &str, n: &Value) -> Value {
     match n["content"]["kind"].as_str() {
-        Some("terminal") => json!({ "term": terminal_of(app, ui, &n["content"]["terminal"]) }),
+        Some("terminal") => {
+            let mut term = terminal_of(app, ui, &n["content"]["terminal"]);
+            term["chat"] = recent_chat(app, ws, n["content"]["terminal"]["id"].as_str().unwrap_or_default());
+            json!({ "term": term })
+        }
         Some("stickyNote") => {
             let id = n["id"].as_str().unwrap_or_default();
             if let Some(e) = app.editors.open.get(id).filter(|e| e.loaded) {
@@ -620,6 +667,29 @@ fn live(app: &mut App, ui: &egui::Ui, ws: &str, n: &Value) -> Value {
     }
 }
 
+/// Own (owner request 2026-12-09, BUGS #540): a terminal's last messages as its chat mode shows them (`chat.read`: the
+/// agent's own transcript and the chat's), for its card on the phone's canvas. Read again at most every 5 s, and at most
+/// `CHAT_READS` terminals a snapshot (a chat file holds the whole history).
+fn recent_chat(app: &mut App, ws: &str, id: &str) -> Value {
+    let mut cache = CHATS.lock().unwrap();
+    let kept = cache.get(id).map(|(at, v)| (at.elapsed() < Duration::from_secs(5), v.clone()));
+    if let Some((true, v)) = kept {
+        return v;
+    }
+    if CHAT_READS.load(Relaxed) == 0 {
+        return kept.map_or(Value::Null, |(_, v)| v);
+    }
+    CHAT_READS.fetch_sub(1, Relaxed);
+    let messages = app.store.call("chat.read", vec![json!(ws), json!(id)]).ok().and_then(|c| c["messages"].as_array().cloned()).unwrap_or_default();
+    let last = json!(messages[messages.len().saturating_sub(16)..].iter()
+        .map(|m| json!({ "role": m["role"], "text": m["text"].as_str().unwrap_or_default().chars().take(800).collect::<String>() })).collect::<Vec<_>>());
+    cache.insert(id.to_owned(), (Instant::now(), last.clone()));
+    last
+}
+
+static CHATS: Mutex<std::collections::BTreeMap<String, (Instant, Value)>> = Mutex::new(std::collections::BTreeMap::new());
+static CHAT_READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
 /// The notes' texts as last read (when), and how many more this snapshot may read.
 static NOTES: Mutex<std::collections::BTreeMap<String, (Instant, String)>> = Mutex::new(std::collections::BTreeMap::new());
 static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -635,6 +705,7 @@ pub fn forget(ids: &[String]) {
 /// and an etag of it all.
 fn snapshot(ws: &Value, live: &mut dyn FnMut(&Value) -> Value) -> Value {
     READS.store(4, Relaxed);
+    CHAT_READS.store(3, Relaxed);
     let nodes = ws["nodes"].as_array().map(Vec::as_slice).unwrap_or_default();
     let held: Vec<&Value> = nodes.iter().filter(|n| matches!(n["content"]["kind"].as_str(), Some("band" | "noteStack")))
         .flat_map(|h| h["content"][h["content"]["kind"].as_str().unwrap_or_default()]["memberNodeIds"].as_array().into_iter().flatten()).collect();
@@ -670,7 +741,12 @@ fn card(n: &Value) -> Value {
     let mut c = json!({ "id": n["id"], "kind": kind, "title": crate::cards::title_of(n), "x": frame.x, "y": frame.y, "w": frame.width, "h": frame.height, "z": n["zIndex"] });
     match kind {
         "terminal" | "stickyNote" => {}
-        "checklist" => c["items"] = f["items"].as_array().into_iter().flatten().map(|i| json!({ "id": i["id"], "text": i["text"], "done": i["done"] == true })).collect(),
+        // Own (owner request 2026-12-09, BUGS #539): with its files (paths on this PC), which the phone may then fetch.
+        "checklist" => c["items"] = f["items"].as_array().into_iter().flatten().map(|i| {
+            let files = i["files"].as_array().cloned().unwrap_or_default();
+            SHOWN_FILES.lock().unwrap().extend(files.iter().filter_map(|p| p.as_str().map(str::to_owned)));
+            json!({ "id": i["id"], "text": i["text"], "done": i["done"] == true, "files": files })
+        }).collect(),
         "textBlock" => c["text"] = f["text"].clone(),
         "portal" => c["text"] = f["url"].clone(),
         "fileTree" => c["text"] = f["rootPath"].clone(),
@@ -861,8 +937,20 @@ fn check(op: &Value, ws: &Value) -> Result<Op, String> {
             let (id, kind) = card("id")?;
             only(&kind, "checklist")?;
             let list = op["items"].as_array().filter(|l| l.len() <= 500).ok_or("bad items")?;
+            let had = nodes.iter().find(|n| n["id"] == id.as_str()).and_then(|n| n["content"]["checklist"]["items"].as_array()).cloned().unwrap_or_default();
+            // Own (BUGS #539): an item's files are kept (a phone page without them keeps the PC's); a new one only from
+            // what the phone sent to this PC.
+            let files = |i: &Value| -> Result<Value, String> {
+                let before = had.iter().find(|h| h["id"] == i["id"]).map_or(json!([]), |h| h["files"].clone());
+                let Some(asked) = i["files"].as_array() else { return Ok(before) };
+                let old: Vec<&Value> = had.iter().flat_map(|h| h["files"].as_array().into_iter().flatten()).collect();
+                if asked.len() > 20 || !asked.iter().all(|f| old.contains(&f) || f.as_str().is_some_and(phone_file)) {
+                    return Err("bad file".into());
+                }
+                Ok(json!(asked))
+            };
             let items = list.iter().map(|i| match (i["id"].as_str(), i["text"].as_str()) {
-                (Some(id), Some(text)) if !id.is_empty() && id.len() <= 100 && text.chars().count() <= 2000 => Ok(json!({ "id": id, "text": text, "done": i["done"] == true })),
+                (Some(id), Some(text)) if !id.is_empty() && id.len() <= 100 && text.chars().count() <= 2000 => Ok(json!({ "id": id, "text": text, "done": i["done"] == true, "files": files(i)? })),
                 _ => Err("bad item".to_owned()),
             }).collect::<Result<Vec<_>, _>>()?;
             Op::Items { id, items }
@@ -1066,17 +1154,48 @@ fn stamp() -> u128 {
     std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis())
 }
 
+/// Own (BUGS #539): the files of checklist items the phone was shown, which it may fetch (`/api/img`).
+static SHOWN_FILES: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+
+/// Own (BUGS #539): a picture the phone put in a checklist (`/api/upload?keep=1`): kept, never pruned.
+fn phone_file(path: &str) -> bool {
+    !path.contains("..") && std::path::Path::new(path).starts_with(wire_folder().join("imagens"))
+}
+
+/// Own (BUGS #539): a checklist item's picture, for the phone: only one it was shown or sent.
+fn picture(query: &str) -> Reply {
+    let path = query.split('&').find_map(|kv| kv.strip_prefix("path=")).map(decode).unwrap_or_default();
+    if !SHOWN_FILES.lock().unwrap().contains(&path) && !phone_file(&path) {
+        return (403, "text/plain", b"not shown".to_vec());
+    }
+    let kind = match path.rsplit('.').next().unwrap_or_default().to_ascii_lowercase().as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        _ => "application/octet-stream",
+    };
+    match std::fs::metadata(&path) {
+        Ok(m) if m.len() <= 30 << 20 => std::fs::read(&path).map_or((404, "text/plain", b"gone".to_vec()), |b| (200, kind, b)),
+        _ => (404, "text/plain", b"gone".to_vec()),
+    }
+}
+
 /// Own (BUGS #336): a photo or file sent from the phone, saved on this computer; its path goes into the message.
 fn upload(query: &str, body: &[u8]) -> Reply {
     if body.is_empty() {
         return (400, "text/plain", b"empty".to_vec());
     }
     let name = query.split('&').find_map(|kv| kv.strip_prefix("name=")).map(decode).unwrap_or_default();
-    let dir = wire_folder().join("arquivos");
+    let keep = query.split('&').any(|kv| kv == "keep=1");
+    let dir = wire_folder().join(if keep { "imagens" } else { "arquivos" });
     let path = dir.join(format!("{}-{}", stamp(), safe_name(&name)));
     match std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&path, body)) {
         Ok(()) => {
-            prune(&dir, std::time::SystemTime::now(), Some(&path));
+            if !keep {
+                prune(&dir, std::time::SystemTime::now(), Some(&path));
+            }
             ok(json!({ "path": path.display().to_string() }))
         }
         Err(e) => (500, "text/plain", e.to_string().into_bytes()),
@@ -1198,7 +1317,8 @@ fn serve(mut stream: TcpStream, peer: IpAddr) {
     let cookie = headers.iter().find(|(k, _)| k == "cookie").map(|(_, v)| v.as_str()).unwrap_or_default();
     let given = query.split('&').find_map(|kv| kv.strip_prefix("k=")).map(decode);
     // BUGS #444: the phone app's own id (`d=`), the same whichever address of this PC it reaches.
-    let client = query.split('&').find_map(|kv| kv.strip_prefix("d=")).map(decode)
+    // Own (owner report 2026-12-09, BUGS #538): it was shadowed by the address below and never reached the pairing.
+    let app_id = query.split('&').find_map(|kv| kv.strip_prefix("d=")).map(decode)
         .filter(|d| (8..=64).contains(&d.len()) && d.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).unwrap_or_default();
     let header = |name: &str| headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
     // Away from home every request comes through cloudflared on this computer: the address is the one it names.
@@ -1223,7 +1343,7 @@ fn serve(mut stream: TcpStream, peer: IpAddr) {
     let (mut known, mut full, mut set_cookie) = (device.is_some(), false, String::new());
     if !known && code_ok {
         if browser {
-            let (status, _, body) = ask_app("/internal/pair", json!({ "ua": header("user-agent"), "client": client }));
+            let (status, _, body) = ask_app("/internal/pair", json!({ "ua": header("user-agent"), "client": if app_id.is_empty() { &client } else { &app_id } }));
             match serde_json::from_slice::<Value>(&body).ok().and_then(|v| v["token"].as_str().map(str::to_owned)) {
                 Some(token) if status == 200 => {
                     set_cookie = format!("Set-Cookie: ork_dev={token}; Max-Age=31536000; HttpOnly; SameSite=Strict\r\nSet-Cookie: ork_wire=; Max-Age=0; HttpOnly; SameSite=Strict\r\n");
@@ -1252,8 +1372,10 @@ fn serve(mut stream: TcpStream, peer: IpAddr) {
         _ if full => (409, "text/plain", b"full".to_vec()),
         _ if !known => (401, "text/plain", b"code".to_vec()),
         // Own (BUGS #339): the tunnel's address, new each time Orkestri starts: the Android app learns it while home.
-        ("GET", "/api/ping") => ok(json!({ "ok": true, "public": external().ok().flatten() })),
+        // Own (BUGS #538): and its overlay network's (NetBird), tried last.
+        ("GET", "/api/ping") => ok(json!({ "ok": true, "public": external().ok().flatten(), "overlay": overlay_address().map(|ip| format!("{ip}:{}", port())) })),
         ("POST", "/api/upload") => upload(query, &body),
+        ("GET", "/api/img") => picture(query),
         // Own (BUGS #352): the phone's last touches before a frozen canvas, kept for reading (200 KB at most).
         ("POST", "/api/diag") => {
             let path = wire_folder().join("diag.log");
@@ -1406,6 +1528,15 @@ mod tests {
         }
     }
 
+    // BUGS #538: the overlay's address read off ipconfig (Portuguese) and `ip -4 -o addr`; not a home or a mask.
+    #[test]
+    fn the_overlay_address_is_found() {
+        let win = "Adaptador Ethernet Ethernet:\r\n   Endereço IPv4. . . . . . . .  . . . . . . . : 192.168.0.12\r\n   Máscara de Sub-rede . . . . . . . . . . . . : 255.255.255.0\r\n\r\nAdaptador desconhecido wt0:\r\n   Endereço IPv4. . . . . . . .  . . . . . . . : 100.97.96.26\r\n   Máscara de Sub-rede . . . . . . . . . . . . : 255.255.0.0\r\n";
+        assert_eq!(super::overlay_in(win).as_deref(), Some("100.97.96.26"));
+        assert_eq!(super::overlay_in("2: wt0    inet 100.64.3.4/16 brd 100.64.255.255 scope global wt0").as_deref(), Some("100.64.3.4"));
+        assert_eq!(super::overlay_in("inet 192.168.1.5/24\ninet 100.128.0.1/16"), None);
+    }
+
     fn workspace() -> serde_json::Value {
         let f = |x: i64| json!({ "x": x, "y": 10, "width": 300, "height": 200 });
         json!({ "id": "W", "name": "Casa", "generation": "W@3", "nodes": [
@@ -1440,7 +1571,7 @@ mod tests {
         let card = |id: &str| snap["cards"].as_array().unwrap().iter().find(|c| c["id"] == id).unwrap().clone();
         assert_eq!((card("T")["title"].clone(), card("T")["x"].clone(), card("T")["w"].clone()), (json!("Claude"), json!(0.0), json!(300.0)));
         assert_eq!((card("N")["title"].clone(), card("N")["text"].clone()), (json!("plano"), json!("oi")));
-        assert_eq!(card("C")["items"], json!([{ "id": "i1", "text": "Testar", "done": true }]));
+        assert_eq!(card("C")["items"], json!([{ "id": "i1", "text": "Testar", "done": true, "files": [] }]));
         assert_eq!(card("D")["text"], "name: web\nimage: nginx:1.27\nport: 8080\nenv: 1 itens");
         assert_eq!(snap["links"], json!([{ "id": "L1", "a": "T", "b": "N" }, { "id": "L2", "a": "T", "b": "C" }]), "an area's link is not drawn");
         let again = super::snapshot(&ws, &mut |n| if n["id"] == "N" { json!({ "text": "oi" }) } else { json!({}) });
@@ -1479,8 +1610,19 @@ mod tests {
         assert!(check(&json!({ "op": "note", "id": "C", "text": "a" }), &ws).is_err(), "a checklist has no note text");
         assert_eq!(check(&json!({ "op": "note", "id": "N", "text": "" }), &ws), Ok(Op::Note { id: "N".into(), text: "".into() }), "a note may be emptied");
         assert_eq!(check(&json!({ "op": "items", "id": "C", "items": [{ "id": "a", "text": "b", "done": 1, "evil": 2 }] }), &ws),
-            Ok(Op::Items { id: "C".into(), items: vec![json!({ "id": "a", "text": "b", "done": false })] }));
+            Ok(Op::Items { id: "C".into(), items: vec![json!({ "id": "a", "text": "b", "done": false, "files": [] })] }));
         assert!(check(&json!({ "op": "items", "id": "C", "items": [{ "text": "b" }] }), &ws).is_err(), "an item without its id");
+        // BUGS #539: an item's files: the PC's kept when the phone sends none; a new one only a picture the phone sent.
+        let mut ws = ws;
+        ws["nodes"][2]["content"]["checklist"]["items"][0]["files"] = json!([r"C:\fotos\a.png"]);
+        let sent = super::wire_folder().join("imagens").join("1-foto.jpg").display().to_string();
+        assert_eq!(check(&json!({ "op": "items", "id": "C", "items": [{ "id": "i1", "text": "Testar", "done": true }] }), &ws),
+            Ok(Op::Items { id: "C".into(), items: vec![json!({ "id": "i1", "text": "Testar", "done": true, "files": [r"C:\fotos\a.png"] })] }));
+        assert_eq!(check(&json!({ "op": "items", "id": "C", "items": [{ "id": "i2", "text": "", "files": [r"C:\fotos\a.png", sent] }] }), &ws),
+            Ok(Op::Items { id: "C".into(), items: vec![json!({ "id": "i2", "text": "", "done": false, "files": [r"C:\fotos\a.png", sent] })] }));
+        assert!(check(&json!({ "op": "items", "id": "C", "items": [{ "id": "i1", "text": "x", "files": [r"C:\Windows\win.ini"] }] }), &ws).is_err(), "a file of the PC's own");
+        let escape = super::wire_folder().join("imagens").join("..").join("..").join("x.png").display().to_string();
+        assert!(!super::phone_file(&escape), "out of the folder");
         assert!(check(&json!({ "op": "drop", "id": "C" }), &ws).is_err(), "not an op of the list");
         assert!(check(&json!({ "op": "delete" }), &ws).is_err());
     }

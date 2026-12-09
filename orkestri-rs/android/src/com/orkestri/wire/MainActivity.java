@@ -56,6 +56,8 @@ public final class MainActivity extends Activity {
     private ValueCallback<Uri[]> chooser;
     private Uri shot;
     private long reached;
+    /// The PC stopped answering (the wait screen shows): coming to the front looks again.
+    private boolean lost;
 
     @Override protected void onCreate(Bundle saved) {
         super.onCreate(saved);
@@ -94,6 +96,8 @@ public final class MainActivity extends Activity {
         visible = true;
         if (web != null) web.onResume();
         if (pair != null) pair.resume();
+        // Own (BUGS #538): back in front after a network change while away: the address that answers now.
+        if (Wire.paired(this) && (lost || (web != null && web.getParent() != null)) && System.currentTimeMillis() - reached > 3000) connect(true);
     }
 
     @Override protected void onPause() {
@@ -109,6 +113,7 @@ public final class MainActivity extends Activity {
     // ---- Pairing (Pair: the QR code, a pasted link or the code) -----------------------------------------------------
     /// The pairing screen; `scan` opens the camera's card at once (the page's "Ler QR code").
     private void showPair(boolean scan) {
+        lost = false;
         clear();
         pair = new Pair(this, () -> connect(false));
         root.addView(pair, new FrameLayout.LayoutParams(-1, -1));
@@ -124,20 +129,32 @@ public final class MainActivity extends Activity {
     /// address did not change (a network change).
     private void connect(boolean quiet) {
         reached = System.currentTimeMillis();
+        root.removeCallbacks(retry);
         if (!quiet) showWait("Procurando o PC…", true);
         new Thread(() -> {
             final String found = Wire.reach(this);
             runOnUiThread(() -> {
-                if (found == null) { if (!quiet) showWait("O PC não respondeu. O Orkestri está aberto com o Wire ligado?", false); return; }
-                if (quiet && found.equals(base)) return;
+                // Own (owner report 2026-12-09, BUGS #538: from 5G to Wi-Fi it never came back): nothing answered, so it
+                // tries again by itself every 5 s while the app is in front (and again each time it comes to the front).
+                if (found == null) {
+                    if (!quiet) showWait("O PC não respondeu. Tentando de novo… (o Orkestri está aberto com o Wire ligado?)", false);
+                    if (!quiet) lost = true;
+                    if (visible) root.postDelayed(retry, 5000);
+                    return;
+                }
+                // The same address answers: the page keeps going, unless it is not the one shown (the wait screen).
+                if (quiet && found.equals(base) && web != null && web.getParent() != null) return;
                 load(found);
             });
         }).start();
     }
 
+    private final Runnable retry = () -> { if (visible && Wire.paired(this)) connect(true); };
+
     @SuppressLint({ "SetJavaScriptEnabled", "JavascriptInterface" })
     private void load(String to) {
         base = to;
+        lost = false;
         host = Uri.parse(to).getHost();
         if (web == null) {
             web = new WebView(this);
@@ -158,7 +175,11 @@ public final class MainActivity extends Activity {
                     return true;
                 }
                 @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
-                    if (r.isForMainFrame()) showWait("O PC não respondeu. O Orkestri está aberto com o Wire ligado?", false);
+                    if (r.isForMainFrame()) {
+                        showWait("O PC não respondeu. Tentando de novo… (o Orkestri está aberto com o Wire ligado?)", false);
+                        lost = true;
+                        if (visible) root.postDelayed(retry, 5000);
+                    }
                 }
             });
             web.setWebChromeClient(new WebChromeClient() {
@@ -185,6 +206,7 @@ public final class MainActivity extends Activity {
 
     /// Takes every screen off (the WebView is kept, with its page, for the next load).
     private void clear() {
+        root.removeCallbacks(retry);
         if (pair != null) pair.closeScan();
         root.removeAllViews();
         pair = null;
