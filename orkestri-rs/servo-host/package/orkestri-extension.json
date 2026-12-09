@@ -1,0 +1,17 @@
+{
+  "id": "orkestri.servo",
+  "name": "Servo",
+  "version": "0.1.0",
+  "publisher": "orkestri",
+  "description": "Servo, a web engine that is not Chromium, for the portals: choose it in a portal's Edit (Engine).",
+  "minAppVersion": "0.1.152",
+  "kinds": ["app"],
+  "permissions": ["process", "network", "files"],
+  "icon": "globe",
+  "agents": false,
+  "contributes": {
+    "cards": [
+      { "id": "servo", "kind": "portalEngine", "os": "windows", "path": "bin", "controller": { "command": "${appPath}/servo-host.exe" } }
+    ]
+  }
+}

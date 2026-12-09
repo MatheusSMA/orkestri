@@ -29,6 +29,10 @@ pub enum Step {
 /// On the window's thread: one step on the page of portal card `node`, answered to `done` when the page answers (at once
 /// for what does not ask the page). Own (BUGS #131): never waited for here; the caller bounds the wait (`NOT_RESPONDING`).
 pub fn serve(node: &str, step: Step, done: impl FnOnce(Result<Value, String>) + 'static) {
+    // Own (BUGS #537): a Servo portal's page answers through its program.
+    if crate::servo_view::is(node) {
+        return crate::servo_view::serve(node, step, done);
+    }
     let gone = || GONE.to_string();
     match step {
         Step::Act(a) => done(webview::act(node, a).then_some(Value::Null).ok_or_else(gone)),

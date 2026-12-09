@@ -1,0 +1,23 @@
+# Orkestri's Servo engine for portals, the program of the extension orkestri.servo (docs/store.md, "Servo"). A project
+# of its own, outside the app's workspace: Servo takes minutes to build and 100 MB, and only who installs the extension
+# downloads it.
+[package]
+name = "servo-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+servo = { version = "0.8.0", features = ["baked-in-resources"] }
+dpi = "0.1"
+euclid = "0.22"
+url = "2.5"
+serde_json = "1"
+memmap2 = "0.9"
+rustls = { version = "0.23", default-features = false, features = ["ring", "logging", "std", "tls12"] }
+
+[profile.release]
+debug = false
+strip = true

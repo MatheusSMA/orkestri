@@ -1484,6 +1484,41 @@ what each can and cannot do (`PROVIDERS`), a press adds or takes one off (never 
   video with its cover ("Tocando no Navegador"), the sign-in portal made and Pronto answering "Ainda não entrou" before a
   login. The Google sign-in itself needs the owner's account.
 
+## Servo, a portal engine (built 2026-12-09, BUGS #537)
+
+The owner wanted portals off Chromium ("todo motor do meu seja só firefox"). Gecko cannot be embedded on Windows
+(GeckoView is Android only, the old XULRunner embedding is gone); Servo, a Rust engine published as the `servo` crate,
+can. It ships as the extension `orkestri.servo`, so only who wants it downloads it:
+
+```json
+"kinds": ["app"], "permissions": ["process", "network", "files"],
+"contributes": { "cards": [{ "id": "servo", "kind": "portalEngine", "os": "windows", "path": "bin",
+                             "controller": { "command": "${appPath}/servo-host.exe" } }] }
+```
+
+- **The program** is `orkestri-rs/servo-host`, a project of its own outside the app's workspace (`cargo build --release`
+  there: about 7 minutes the first time, 112 MB, nothing to install besides Visual Studio's C++ tools; SpiderMonkey comes
+  prebuilt). One process for every Servo portal, one Servo view per card, drawn by software. Its main.rs documents the
+  protocol: JSON lines in (`open`, `resize`, `load`, `back`, `forward`, `reload`, `focus`, `mouse`, `wheel`, `key`,
+  `text`, `eval` with `async` for a promise, `shot`, `logs`, `dialog`, `close`), JSON lines out (`frame`, `url`,
+  `history`, `title`, `loading`, `cursor`, `dialog`, `popup`, `crashed`). `--profile <folder>` keeps cookies and logins
+  (`<profile>\servo\profile`, one for every Servo portal); `--user-agent` sets Servo's.
+- **Frames** go through a file each page's program maps and the app maps read-only: 16 bytes (frame number, width,
+  height) and the RGBA pixels. Windows refuses to resize a file someone maps, so each size is a file of its own, named in
+  every `frame` event.
+- **The app** (`servo_view.rs`): `portal.rs` draws a portal whose `engine` is `"servo"` through it while the extension is
+  installed, enabled and prepared (`servo_engine`), else through Chromium; `webview.rs` asks it first for a Servo page
+  (address, history, act, asked, answer, shown), and `portal_ops::serve` sends it the agents' steps: a script's promise is
+  waited for (Servo answers with the promise itself), the DevTools protocol's mouse, key and text events become Servo
+  input, the other protocol calls (file upload) are refused with a line that says to use Chromium.
+- **Measured quirks**, kept in the code: text typed as a composition's end typed nothing (it goes as keys); Servo's
+  wheel deltas are up-positive; resizing the context before the page left the viewport as it was; starting a script
+  from another script's answer panics Servo.
+- **Known limits**: some sites fail in Servo (the Formify app shows "Something went wrong"); a `<select>`'s list, the
+  page's DevTools and the element picker are Chromium's only; copy goes through the page's selection.
+- **Publishing**: zip the package (manifest, README.md, `bin/servo-host.exe`; about 42 MB, under the registry's 50 MB),
+  then as any package: a release asset of the registry, `node tools/registry.mjs add`, `index`.
+
 ## WebAssembly plugins: measured cost, recommendation
 
 A probe (release, `opt-level = "s"`, thin LTO, strip; one module that adds two numbers and calls one host function,

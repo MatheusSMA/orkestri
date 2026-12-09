@@ -3748,6 +3748,7 @@ dependencies = [
  "image",
  "latex-rust",
  "libc",
+ "memmap2",
  "mermaid-rs-renderer",
  "ork-core",
  "ork-desktop",

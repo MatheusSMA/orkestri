@@ -72,6 +72,7 @@ pub fn preference_defaults() -> Map<String, Value> {
         "voiceKeyElevenLabs": null,
         "allowComputerUse": true,
         "portalDefaultUserAgent": "",             // Own (owner request 2026-12-02, BUGS #483): the user agent of the last portal made
+        "portalDefaultEngine": "",                // Own (owner request 2026-12-09, BUGS #537): the engine of the last portal made ("servo" or "")
         "portalDefaultScope": "global",          // Own (BUGS #257): new portals share the profile's logins ('isolated', 'workspace', 'global')                // Own (BUGS #239): agents may run `orkestri computer`
         "cardCloseButtons": "both",              // Own (BUGS #214): 'both' (header X and toolbar trash), 'x' or 'trash'
         "portalSizeReadout": "onResize",         // 'never', 'onResize' (while it is resized) or 'always'

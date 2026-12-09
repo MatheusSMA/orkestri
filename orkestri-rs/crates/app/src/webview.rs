@@ -138,6 +138,9 @@ pub fn page_has_pointer(p: egui::Pos2) -> bool {
 static SHOWN: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
 
 pub fn shown(node: &str) -> bool {
+    if crate::servo_view::shown(node) {
+        return true;
+    }
     SHOWN.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|n| n == node)
 }
 
@@ -625,6 +628,10 @@ pub(crate) fn webview_of(node: &str) -> Option<ICoreWebView2> {
 
 /// canGoBack, canGoForward of the card's page; both false while it has none.
 pub fn history(node: &str) -> (bool, bool) {
+    // Own (BUGS #537): a Servo portal's page is servo_view's.
+    if crate::servo_view::is(node) {
+        return crate::servo_view::history(node);
+    }
     let Some(webview) = webview_of(node) else { return (false, false) };
     let (mut back, mut forward) = (BOOL(0), BOOL(0));
     unsafe {
@@ -636,6 +643,9 @@ pub fn history(node: &str) -> (bool, bool) {
 
 /// The address the page last navigated to, and whether it is new since the card last asked (it then stores it).
 pub fn address(node: &str) -> Option<(String, bool)> {
+    if crate::servo_view::is(node) {
+        return crate::servo_view::address(node);
+    }
     VIEWS.with_borrow(|v| {
         let mut live = v.live.get(node)?.live.borrow_mut();
         let unread = std::mem::take(&mut live.unread);
@@ -645,6 +655,9 @@ pub fn address(node: &str) -> Option<(String, bool)> {
 
 /// goBack, goForward, reload, loadURL on the card's page; false while it has none.
 pub fn act(node: &str, act: Act) -> bool {
+    if crate::servo_view::is(node) {
+        return crate::servo_view::act(node, act);
+    }
     let Some(webview) = webview_of(node) else { return false };
     unsafe {
         let _ = match act {
@@ -808,6 +821,9 @@ pub(crate) fn call(node: &str, method: &str, params: Value, done: impl FnOnce(Re
 /// Own (BUGS #131): what the card's page waits for the person to answer, if anything: a dialog, a permission, a sign-in,
 /// or that it stopped (its process ended, or a call has waited STALL since the person last chose to wait).
 pub fn asked(node: &str) -> Option<Asked> {
+    if crate::servo_view::is(node) {
+        return crate::servo_view::asked(node);
+    }
     VIEWS.with_borrow(|v| {
         let live = v.live.get(node)?.live.borrow();
         if let Some((asked, _)) = live.asks.front() {
@@ -823,6 +839,13 @@ pub fn asked(node: &str) -> Option<Asked> {
 /// The person's (or an agent's) answer to what the page asked: `yes` (OK, Permitir, Entrar, Recarregar) or not
 /// (Cancelar, Negar, Aguardar), with what was typed. A page that stopped is made anew on yes, waited for on no.
 pub fn answer(node: &str, yes: bool, first: String, second: String) {
+    if crate::servo_view::is(node) {
+        // A page whose program ended is opened again on yes.
+        if yes && matches!(crate::servo_view::asked(node), Some(Asked::Stopped { .. })) {
+            return crate::servo_view::restart(node);
+        }
+        return crate::servo_view::answer(node, yes, first);
+    }
     let pending = VIEWS.with_borrow(|v| {
         let mut live = v.live.get(node)?.live.borrow_mut();
         let pending = live.asks.pop_front();

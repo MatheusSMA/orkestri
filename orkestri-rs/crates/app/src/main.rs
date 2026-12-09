@@ -43,6 +43,7 @@ mod voice; // Own (owner request 2026-11-24, BUGS #192): dictation and spoken re
 pub(crate) mod simple; // simple: the view without the canvas
 mod extensions;
 mod portal_ops;
+mod servo_view; // Own (owner request 2026-12-09, BUGS #537): portals drawn by Servo (extension orkestri.servo)
 mod modules; // Own (owner request 2026-11-19): the optional modules
 mod music; // Own (owner request 2026-11-27, BUGS #370): music players and their pill
 mod spotify; // Own (owner request 2026-11-27, BUGS #377): Spotify's Web API for the music card
@@ -515,6 +516,8 @@ impl eframe::App for App {
             .filter(|n| n["content"]["portal"]["keepInBackground"] == true).filter_map(|n| n["id"].as_str().map(str::to_owned)).collect();
         crashlog::at("webview::frame");
         webview::frame(ui, _frame, &kept);
+        crashlog::at("servo_view::pump");
+        servo_view::pump(ui.ctx());
         crashlog::at("native_window::frame");
         native_window::frame(self, ui);
         crashlog::at("wire::frame");

@@ -13,6 +13,7 @@ inspection = ["eframe/inspection"]
 
 [dependencies]
 ork-os = { path = "../os" }
+memmap2 = "0.9" # Own (BUGS #537): the frames Servo's program draws, mapped (servo_view.rs)
 # "clipboard": egui reads and writes the system's clipboard (without it a paste only saw what the app itself copied).
 eframe = { version = "0.37", default-features = false, features = ["glow", "wgpu_no_default_features", "default_fonts", "accesskit", "clipboard"] }
 # emoji.rs: the colour emoji rasterizer (the crates and features epaint already builds).

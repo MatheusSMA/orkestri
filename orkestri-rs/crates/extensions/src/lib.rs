@@ -42,6 +42,9 @@ pub const CARDS: &[&str] = &[
     "tokenMeter",
     // Own (owner request 2026-11-29, BUGS #403: "uptime é extensão, não nativo"): the Uptime card (orkestri.uptime).
     "uptime",
+    // Own (owner request 2026-12-09, BUGS #537): Servo as a portal's engine (orkestri.servo): its `controller` is the
+    // program that draws the pages (servo-host).
+    "portalEngine",
 ];
 /// The colour tokens a theme may set: the fields of the app's `Theme` (DESIGN.md, "Colours").
 pub const THEME_TOKENS: &[&str] = &[

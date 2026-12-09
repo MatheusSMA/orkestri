@@ -305,6 +305,8 @@ impl Management {
             let scope = prefs["portalDefaultScope"].as_str().filter(|s| ["isolated", "workspace", "global"].contains(s)).unwrap_or("global");
             let mut f = json!({ "id": id, "name": name.clone().unwrap_or_default(), "url": url, "agentTerminalId": at.terminal["id"], "storageScope": scope });
             if let Some(agent) = prefs["portalDefaultUserAgent"].as_str().filter(|a| !a.is_empty()) { f["customUserAgent"] = agent.into(); }
+            // Own (BUGS #537): and its engine (Servo), as the last portal the person made.
+            if prefs["portalDefaultEngine"] == "servo" { f["engine"] = "servo".into(); }
             f
         };
         let kind = if note { "stickyNote" } else { "portal" };

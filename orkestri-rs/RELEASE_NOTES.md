@@ -26,6 +26,7 @@ outside a bullet list, or an extension bullet without its id.
 
 - The list a workspace's terminal count opens shows the working terminals on top, then those waiting for you, and the stopped ones at the bottom.
 - A terminal's Custom theme works: pick any background colour, and a picture, animation or video behind its text.
+- Servo, a web engine that is not Chromium, for the portals: install the Servo extension from the store and choose Engine: Servo in a portal's Edit. You and the agents use the page as in any portal.
 
 ## 0.1.151 (2026-12-08)
 

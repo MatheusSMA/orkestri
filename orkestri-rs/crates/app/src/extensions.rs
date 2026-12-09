@@ -281,7 +281,8 @@ fn prepare_apps(app: &mut App, id: &str) {
     let apps = m["contributes"]["apps"].as_array().into_iter().flatten().filter(|a| !ork_ext::downloads(a).is_empty() || a["setup"].is_array());
     let cards = m["contributes"]["cards"].as_array().into_iter().flatten().filter(|c| ork_ext::for_this_os(c)).filter(|c| c["kind"] == "notebookCell"
         || c["kind"] == "ssh" // Own (owner verdict 2026-11-26): the SSH card's controller, in its package
-        || c["kind"] == "dictation"); // Own (BUGS #359): Handy, downloaded into Orkestri's own folder
+        || c["kind"] == "dictation" // Own (BUGS #359): Handy, downloaded into Orkestri's own folder
+        || c["kind"] == "portalEngine"); // Own (BUGS #537): Servo's program, in its package
     for spec in apps.chain(cards) {
         let key = format!("{id}/{}", spec["id"].as_str().unwrap_or_default());
         if app.extensions.preparing.get(&key).is_some_and(|p| p.answer.is_some()) {
@@ -290,8 +291,9 @@ fn prepare_apps(app: &mut App, id: &str) {
         let card = spec.get("kind").is_some();
         let ssh = spec["kind"] == "ssh";
         let dictation = spec["kind"] == "dictation";
+        let servo = spec["kind"] == "portalEngine";
         let (dir, data, apps, spec) = (root().join(id), data_of(id), apps_root(), spec.clone());
-        if card && !ssh && !dictation {
+        if card && !ssh && !dictation && !servo {
             crate::notebook::preparing(data.clone());
         }
         // Own (BUGS #94): the kernels are spoken to through the extension's own controller (its `kernel.py`).
@@ -304,6 +306,8 @@ fn prepare_apps(app: &mut App, id: &str) {
             let done = packaged(&dir, &spec, card).unwrap_or_else(|| ork_ext::prepare(&dir, &data, &apps, &spec, &p));
             if dictation {
                 crate::voice::handy_prepared(done.clone().ok().flatten(), controller);
+            } else if servo {
+                crate::servo_view::prepared(done.clone().ok().flatten(), controller);
             } else if ssh {
                 crate::cards::ssh::prepared(done.clone().and_then(|p| p.ok_or_else(|| "it has no folder".to_owned())), controller);
             } else if card {

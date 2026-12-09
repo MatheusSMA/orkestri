@@ -127,12 +127,22 @@ pub fn create(preferences: &Value, fields: &Value) -> ((f64, f64), Value) {
     if let Some(agent) = fields["customUserAgent"].as_str().filter(|a| !a.is_empty()) {
         out["customUserAgent"] = agent.into();
     }
+    // Own (BUGS #537): its engine (Servo), when not Chromium.
+    if let Some(engine) = fields["engine"].as_str().filter(|e| *e == "servo") {
+        out["engine"] = engine.into();
+    }
     // Own (BUGS #370): a music player (music.rs) plays on in the background.
     if let Some(player) = fields["player"].as_str() {
         out["player"] = player.into();
         out["keepInBackground"] = true.into();
     }
     ((size["width"].as_f64().unwrap_or(800.0), size["height"].as_f64().unwrap_or(600.0)), out)
+}
+
+/// Own (BUGS #537): whether portal `portal` is drawn by Servo: its engine is, and the extension that brings it is
+/// installed, enabled and ready.
+pub fn servo_engine(app: &App, portal: &Value) -> bool {
+    portal["engine"] == "servo" && crate::extensions::unlocks(app, "portalEngine") && crate::servo_view::ready()
 }
 
 fn patch(app: &mut App, workspace: &str, node: &str, fields: Value) {
@@ -374,7 +384,17 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         if let Some(zoom) = crate::webview::page_zoom(&node).filter(|z| (z - page_zoom).abs() > 1e-3) {
             patch(app, card.workspace_id, &node, json!({ "pageZoom": zoom }));
         }
-        crate::webview::want(crate::webview::Want { node: node.clone(), partition, agent, url: first, page, clip, zoom: z, muted, layer, fill, input, keep, page_zoom });
+        let want = crate::webview::Want { node: node.clone(), partition, agent, url: first, page, clip, zoom: z, muted, layer, fill, input, keep, page_zoom };
+        // Own (owner request 2026-12-09, BUGS #537): a portal of the Servo engine is drawn by it while its extension is
+        // ready; else, and once switched back, by Chromium.
+        if servo_engine(app, &portal) {
+            crate::servo_view::show(ui, &want);
+        } else {
+            if crate::servo_view::is(&node) {
+                crate::servo_view::close(&node);
+            }
+            crate::webview::want(want);
+        }
         if let Some(design) = design {
             design_layer(app, ui, card, &node, page, radius, design);
         }
@@ -673,6 +693,8 @@ struct Draft {
     refused: bool,
     agent_refused: bool,
     fresh: bool,
+    /// Own (BUGS #537): "servo", or "" for Chromium.
+    engine: String,
 }
 
 /// PortalForm, "Novo Portal" as the reference draws it (scene 94; run vela-portal2, scene 720): the address, an optional
@@ -706,6 +728,7 @@ pub fn form(app: &mut App, ui: &mut Ui, workspace: &str, node: Option<&Value>) -
             refused: false,
             agent_refused: false,
             fresh: true,
+            engine: if portal.is_some() { p["engine"].as_str().unwrap_or_default().to_owned() } else { app.store.state.preferences["portalDefaultEngine"].as_str().unwrap_or_default().to_owned() },
         }
     });
     let l = |pt: &'static str, en: &'static str| if x.english { en } else { pt };
@@ -785,6 +808,18 @@ pub fn form(app: &mut App, ui: &mut Ui, workspace: &str, node: Option<&Value>) -
             y = custom + 26.0;
         }
         y += 16.25;
+        // Own (owner request 2026-12-09, BUGS #537): the engine, while the Servo extension is installed and enabled.
+        if crate::extensions::unlocks(app, "portalEngine") {
+            label(ui, y, l("Motor", "Engine"));
+            let engines = [("", "Chromium (Edge)"), ("servo", "Servo")];
+            let options: Vec<(String, bool)> = engines.iter().map(|(_, n)| (n.to_string(), true)).collect();
+            let chosen = engines.iter().position(|(v, _)| *v == d.engine).unwrap_or(0);
+            let select = Rect::from_min_size(Pos2::new(left, y + 18.5714 + 4.875), Vec2::new(260.0, 26.0));
+            if let Some(k) = crate::shell::select(app, ui, id.with("engine"), select, 6.125, t.bg_elevated, sans(13.0, 400.0), 8.125, 6.5, &options, chosen, true) {
+                d.engine = engines[k].0.to_owned();
+            }
+            y = select.bottom() + 16.25;
+        }
         // Armazenamento: where the portal keeps its cookies. Own (owner item 128): named for what it means, the login.
         label(ui, y, x.get("portal.login"));
         let options: Vec<(String, bool)> = SCOPES.iter().map(|s| (x.get(&format!("portal.scope.{s}")).to_owned(), true)).collect();
@@ -815,7 +850,7 @@ pub fn form(app: &mut App, ui: &mut Ui, workspace: &str, node: Option<&Value>) -
                     let nid = n["id"].as_str().unwrap_or_default();
                     let agent = if sent.is_empty() { Value::Null } else { json!(sent) };
                     let stored = app.store.change("node.patch", workspace, vec![json!(nid), json!({ "content": { "kind": "portal",
-                        "patch": { "name": d.name.trim(), "url": url, "storageScope": d.scope, "customUserAgent": agent } } })]);
+                        "patch": { "name": d.name.trim(), "url": url, "storageScope": d.scope, "customUserAgent": agent, "engine": if d.engine.is_empty() { Value::Null } else { json!(d.engine) } } } })]);
                     // The page follows a changed address at once; another storage or user agent is another page, opened at the stored address.
                     if stored.is_ok() && p["url"] != url.as_str() && p["storageScope"].as_str().unwrap_or("global") == d.scope && p["customUserAgent"].as_str().map(str::to_owned) == agent.as_str().map(str::to_owned) {
                         crate::webview::act(nid, crate::webview::Act::Load(url)); // webview:
@@ -826,10 +861,13 @@ pub fn form(app: &mut App, ui: &mut Ui, workspace: &str, node: Option<&Value>) -
                 }
                 _ => {
                     // Own (owner request 2026-12-02, BUGS #483): what this portal was made with is the next one's default.
-                    let _ = app.store.set_preferences(json!({ "portalDefaultScope": d.scope, "portalDefaultUserAgent": sent }));
+                    let _ = app.store.set_preferences(json!({ "portalDefaultScope": d.scope, "portalDefaultUserAgent": sent, "portalDefaultEngine": d.engine }));
                     let mut fields = json!({ "name": d.name.trim(), "url": url, "storageScope": d.scope });
                     if !sent.is_empty() {
                         fields["customUserAgent"] = json!(sent);
+                    }
+                    if !d.engine.is_empty() {
+                        fields["engine"] = json!(d.engine);
                     }
                     answer = Some(Some(fields));
                 }
