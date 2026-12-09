@@ -11,6 +11,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### New
 
 - A lista que o número de terminais de um espaço abre mostra os terminais trabalhando em cima, depois os que aguardam você, e os desligados embaixo.
+- O tema Personalizado do terminal funciona: escolha qualquer cor de fundo, e uma foto, animação ou vídeo atrás do texto.
 
 ## 0.1.151 (2026-12-08)
 

@@ -201,17 +201,21 @@ pub fn page(app: &mut App, ui: &mut egui::Ui, left: f32, right: f32, y0: f32, ta
             s.source = Source::Template(id);
             target.set(app, s.json());
         }
-        Some(Tile::File) => {
-            // The system's box, on a thread: the window does not wait for it.
-            let (tx, rx) = channel();
-            let options = json!({ "title": x.get("backdrop.fileTitle"), "properties": ["openFile"],
-                "filters": [{ "name": x.get("backdrop.fileFilter"), "extensions": FILES }, { "name": x.get("backdrop.allFiles"), "extensions": ["*"] }] });
-            std::thread::spawn(move || drop(tx.send(crate::desktop_host::os::open_dialog(&options).unwrap_or_default())));
-            app.backdrops.choosing = Some((target.clone(), rx));
-        }
+        Some(Tile::File) => choose_file(app, target.clone()),
         None => {}
     }
     f.y + 12.0 - y0
+}
+
+/// The system's box, on a thread (the window does not wait for it): the file chosen becomes `target`'s backdrop (`poll`).
+/// Also the terminal box's "Foto…" (BUGS #536).
+pub fn choose_file(app: &mut App, target: Target) {
+    let x = app.texts;
+    let (tx, rx) = channel();
+    let options = json!({ "title": x.get("backdrop.fileTitle"), "properties": ["openFile"],
+        "filters": [{ "name": x.get("backdrop.fileFilter"), "extensions": FILES }, { "name": x.get("backdrop.allFiles"), "extensions": ["*"] }] });
+    std::thread::spawn(move || drop(tx.send(crate::desktop_host::os::open_dialog(&options).unwrap_or_default())));
+    app.backdrops.choosing = Some((target, rx));
 }
 
 /// The file the system's box answered becomes the backdrop of the place it was asked for, with the look it had. Each

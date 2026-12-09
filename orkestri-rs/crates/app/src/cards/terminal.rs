@@ -882,7 +882,8 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
             let _ = app.store.change("terminal.reload", card.workspace_id, vec![json!(id)]);
         }
     } else {
-        let (paper, text) = background(screen_theme(&theme_of_terminal(terminal), &preferences["defaultTerminalTheme"]));
+        // Own (owner request 2026-12-09, BUGS #536): a terminal of its own theme is drawn on its colour.
+        let (paper, text) = dialog::custom_paper(terminal).map(|p| (p, ink_on(p))).unwrap_or_else(|| background(screen_theme(&theme_of_terminal(terminal), &preferences["defaultTerminalTheme"])));
         let padding = &preferences["terminalPadding"];
         // Own (owner request 2026-11-20, BUGS #118): the terminal's backdrop under its text, the screen's paper left out.
         let bare = app.terminals.manager.is_some() && crate::backdrop::terminal(app, ui, screen, terminal, paper);

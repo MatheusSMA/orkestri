@@ -18,7 +18,7 @@ struct L {
     agent_about: &'static str, search_roles: &'static str, all: &'static str, global: &'static str, new_role: &'static str, show_prompt: &'static str,
     hide_prompt: &'static str, in_use: &'static str, discover: &'static str, discover_hint: &'static str, remove_role: &'static str, discover_none: &'static str,
     discover_about: &'static str, import_roles: &'static str, icon: &'static str, emoji: &'static str, theme: &'static str, themes: [&'static str; 3],
-    theme_custom: &'static str, views: [&'static str; 2], chat_start: &'static str, chat_font: &'static str, roles_note: &'static str, role_name: &'static str,
+    theme_custom: &'static str, paper: &'static str, photo: &'static str, photo_hint: &'static str, views: [&'static str; 2], chat_start: &'static str, chat_font: &'static str, roles_note: &'static str, role_name: &'static str,
     role_name_hint: &'static str, role_prompt: &'static str, role_scope: &'static str, role_global: &'static str, unavailable: &'static str, color: &'static str,
     colors: [&'static str; 8], custom_color: &'static str, font: &'static str, font_default: &'static str, inherits: &'static str, cancel: &'static str, save: &'static str,
 }
@@ -42,7 +42,7 @@ const PT: L = L {
     discover_hint: "Procura arquivos de responsabilidade compartilhados no diretório de trabalho deste espaço de trabalho.", remove_role: "Remover Responsabilidade",
     discover_none: "Nenhuma responsabilidade nova encontrada",
     discover_about: "O Orkestri verifica `.orkestri/roles/*/role.json` dentro do diretório de trabalho deste espaço de trabalho. Responsabilidades que você já tem são ignoradas.",
-    import_roles: "Importar", icon: "Ícone", emoji: "Emoji", theme: "Tema", themes: ["Sistema", "Escuro", "Claro"], theme_custom: "Personalizado", views: ["Terminal", "Chat"],
+    import_roles: "Importar", icon: "Ícone", emoji: "Emoji", theme: "Tema", themes: ["Sistema", "Escuro", "Claro"], theme_custom: "Personalizado", paper: "Fundo", photo: "Foto…", photo_hint: "Uma foto, animação ou vídeo atrás do texto deste terminal", views: ["Terminal", "Chat"],
     chat_start: "Iniciar no Modo de Chat", chat_font: "Sistema",
     roles_note: "As responsabilidades de agentes são gerenciadas pelo Orkestri. Uma cópia das instruções será criada em uma pasta `.orkestri` no projeto para o agente seguir ao iniciar. Considere adicionar `.orkestri` ao `.gitignore`.",
     role_name: "Nome", role_name_hint: "Nome da Responsabilidade", role_prompt: "Instruções", role_scope: "Espaço de trabalho", role_global: "Global (Todos os Espaços de Trabalho)",
@@ -65,7 +65,7 @@ const EN: L = L {
     show_prompt: "Show Description", hide_prompt: "Hide Description", in_use: "{} in use", discover: "Discover Roles",
     discover_hint: "Looks for shared role files in the working directory of this workspace.", remove_role: "Remove Role", discover_none: "No new role found",
     discover_about: "Orkestri checks `.orkestri/roles/*/role.json` inside the working directory of this workspace. Roles you already have are ignored.",
-    import_roles: "Import", icon: "Icon", emoji: "Emoji", theme: "Theme", themes: ["System", "Dark", "Light"], theme_custom: "Custom", views: ["Terminal", "Chat"],
+    import_roles: "Import", icon: "Icon", emoji: "Emoji", theme: "Theme", themes: ["System", "Dark", "Light"], theme_custom: "Custom", paper: "Background", photo: "Picture…", photo_hint: "A picture, animation or video behind this terminal's text", views: ["Terminal", "Chat"],
     chat_start: "Start in Chat Mode", chat_font: "System",
     roles_note: "Agent roles are managed by Orkestri. A copy of the instructions is created in a `.orkestri` folder of the project for the agent to follow when it starts. Consider adding `.orkestri` to `.gitignore`.",
     role_name: "Name", role_name_hint: "Role Name", role_prompt: "Instructions", role_scope: "Workspace", role_global: "Global (All Workspaces)", unavailable: "Unavailable",
@@ -123,19 +123,30 @@ pub fn glyph_of_icon(icon: Option<&str>) -> Option<&'static str> {
 
 const THEME_IDS: [(&str, &str); 2] = [("dark", "orkestri-dark"), ("light", "orkestri-light")];
 
-/// The theme of one terminal as it is stored: "system" for the one of Settings, or one of the two fixed ones.
+/// The theme of one terminal as it is stored: "system" for the one of Settings, or one of the two fixed ones. Own (owner
+/// request 2026-12-09, BUGS #536): or its own, `custom:#rrggbb`, its screen's colour.
 pub fn theme_of_terminal(terminal: &Value) -> String {
     if terminal["themeId"].is_null() {
         return "system".into();
     }
     // Terminals saved by older builds and the Electron app name the fixed themes after the old product: read as ours.
     let id = terminal["themeId"]["custom"]["id"].as_str().unwrap_or_default();
+    if id.strip_prefix("custom:").and_then(draw::css_color).is_some() {
+        return id.into();
+    }
     let id = id.strip_prefix(&ork_store::old_name()).map_or(id.to_string(), |rest| format!("orkestri{rest}"));
     THEME_IDS.iter().find(|(_, known)| id == *known).map_or("custom".into(), |(key, _)| (*key).into())
 }
 
 fn theme_id(theme: &str) -> Value {
-    THEME_IDS.iter().find(|(key, _)| *key == theme).map_or(Value::Null, |(_, id)| json!({ "type": "custom", "custom": { "id": id, "kind": "fixed" } }))
+    let own = theme.strip_prefix("custom:").and_then(draw::css_color).is_some().then_some(theme);
+    own.or_else(|| THEME_IDS.iter().find(|(key, _)| *key == theme).map(|(_, id)| *id))
+        .map_or(Value::Null, |id| json!({ "type": "custom", "custom": { "id": id, "kind": "fixed" } }))
+}
+
+/// BUGS #536: the colour of a terminal's own theme, when it has one.
+pub fn custom_paper(terminal: &Value) -> Option<Color32> {
+    theme_of_terminal(terminal).strip_prefix("custom:").and_then(draw::css_color)
 }
 
 fn same_id(a: &Value, b: &Value) -> bool {
@@ -947,7 +958,7 @@ fn look(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, panel: Rect, mut y: f
     let w = (454.0 - 3.0 * 6.5) / 4.0;
     for (index, name) in ["system", "dark", "light", "custom"].iter().enumerate() {
         let button = Rect::from_min_size(Pos2::new(x + index as f32 * (w + 6.5), y + 18.5714), Vec2::new(w, 74.0));
-        let chosen = d.draft.theme == *name;
+        let chosen = d.draft.theme == *name || index == 3 && d.draft.theme.starts_with("custom:");
         if chosen {
             draw::fill(u.ui, button, 6.125, t.accent.gamma_multiply(0.15));
             u.ui.painter().rect_stroke(button, 6.125, Stroke::new(1.5, t.accent), StrokeKind::Outside);
@@ -955,10 +966,22 @@ fn look(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, panel: Rect, mut y: f
         let sample = Rect::from_min_size(button.min + Vec2::splat(3.25), Vec2::new(w - 6.5, 50.0));
         let text = if index < 3 { l.themes[index] } else { l.theme_custom };
         if index == 3 {
-            // A theme of other colours is chosen from a list this app does not have yet.
-            u.ui.painter().add(egui::Shape::dashed_line(&draw::rounded_path(sample.shrink(0.5), 4.125), Stroke::new(1.0, t.border.gamma_multiply(0.45)), 3.0, 3.0));
-            super::paint_glyph(&mut app.glyphs, u.ui, "plus", sample.center() - Vec2::splat(6.5), 13.0, 2.0, t.fg_muted.gamma_multiply(0.45));
-            u.ui.interact(button, Id::NULL.with("theme-custom"), Sense::hover()).on_hover_text(format!("{} ({})", l.theme_custom, l.unavailable));
+            // Own (owner request 2026-12-09, BUGS #536): its own theme, a colour of the person's (and a picture, below).
+            match d.draft.theme.strip_prefix("custom:").and_then(draw::css_color) {
+                Some(paper) => {
+                    draw::fill(u.ui, sample, 4.125, paper);
+                    let ink = super::ink_on(paper);
+                    u.text(sample.left() + 8.125, sample.top() + 15.4, 8.0, "~/dev", mono(8.0), ink, Align2::LEFT_TOP, None);
+                    u.text(sample.left() + 8.125, sample.top() + 26.6, 8.0, "$", mono(8.0), ink, Align2::LEFT_TOP, None);
+                }
+                None => {
+                    u.ui.painter().add(egui::Shape::dashed_line(&draw::rounded_path(sample.shrink(0.5), 4.125), Stroke::new(1.0, t.border), 3.0, 3.0));
+                    super::paint_glyph(&mut app.glyphs, u.ui, "plus", sample.center() - Vec2::splat(6.5), 13.0, 2.0, t.fg_muted);
+                }
+            }
+            if u.click(button, ("theme", index)).clicked() && !d.draft.theme.starts_with("custom:") {
+                d.draft.theme = "custom:#1E1E2E".into();
+            }
         } else {
             let (paper, ink, prompt) = match *name {
                 "dark" => (Color32::from_rgb(0x1a, 0x1a, 0x1e), Color32::from_rgb(0xe5, 0xe5, 0xeb), Color32::from_rgb(0x32, 0xd7, 0x4b)),
@@ -972,9 +995,27 @@ fn look(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, panel: Rect, mut y: f
                 d.draft.theme = (*name).into();
             }
         }
-        u.text(button.center().x, sample.bottom() + 3.25, 14.2857, text, sans(10.0, 400.0), if index == 3 { t.fg.gamma_multiply(0.45) } else { t.fg }, Align2::CENTER_TOP, None);
+        u.text(button.center().x, sample.bottom() + 3.25, 14.2857, text, sans(10.0, 400.0), t.fg, Align2::CENTER_TOP, None);
     }
     y += 18.5714 + 74.0 + 16.25;
+    // BUGS #536: its own theme's colour, and a picture behind its text (the card's backdrop, chosen at once in the
+    // system's box; only a card that exists has one).
+    if let Some(paper) = d.draft.theme.strip_prefix("custom:").map(str::to_owned) {
+        label(u, x, y, l.paper);
+        if let Some(color) = swatches(u, Pos2::new(x, y + 18.5714), &paper, "paper", l) {
+            d.draft.theme = format!("custom:{color}");
+        }
+        if let Some(node) = d.node.as_ref().and_then(|n| n["id"].as_str()).map(str::to_owned) {
+            let w = draw::width(u.ui, l.photo, sans(11.375, 500.0)) + 2.0 * 8.125;
+            let photo = Rect::from_min_size(Pos2::new(x + 9.0 * 26.0 + 13.0, y + 18.5714 - 3.25), Vec2::new(w, 26.0));
+            draw::rounded(u.ui, photo, 6.125, t.bg_elevated, Stroke::new(1.0, t.border));
+            u.text(photo.center().x, photo.top() + 4.0, 18.0, l.photo, sans(11.375, 500.0), t.fg, Align2::CENTER_TOP, None);
+            if u.click(photo, "photo").on_hover_text(l.photo_hint).clicked() {
+                crate::backdrop::picker::choose_file(app, crate::backdrop::Target::Terminal(d.workspace_id.clone(), node));
+            }
+        }
+        y += 18.5714 + 19.5 + 16.25;
+    }
     label(u, x, y, l.font);
     let family = Rect::from_min_size(Pos2::new(x, y + 18.5714), Vec2::new(454.0 - 6.5 - 52.0 - 6.5 - 12.5 + 3.25, 26.0));
     let response = u.input(family, "family", &mut d.draft.font_family, 13.0, false, l.font_default, 8.125, true);
@@ -1490,6 +1531,12 @@ mod tests {
         assert_eq!(theme_of_terminal(&json!({ "themeId": { "type": "custom", "custom": { "id": "orkestri-dark", "kind": "fixed" } } })), "dark");
         assert_eq!(theme_of_terminal(&json!({ "themeId": { "type": "custom", "custom": { "id": format!("{}-light", ork_store::old_name()), "kind": "fixed" } } })), "light", "an id of older builds");
         assert_eq!(theme_of_terminal(&json!({ "themeId": { "custom": { "id": "other" } } })), "custom");
+        // BUGS #536: its own theme keeps its colour, stored and read back.
+        let own = json!({ "themeId": theme_id("custom:#1E1E2E") });
+        assert_eq!(theme_of_terminal(&own), "custom:#1E1E2E");
+        assert_eq!(custom_paper(&own), Some(Color32::from_rgb(0x1e, 0x1e, 0x2e)));
+        assert_eq!(theme_id("custom:not a colour"), Value::Null);
+        assert_eq!(custom_paper(&json!({ "themeId": theme_id("dark") })), None);
         assert_eq!(dragged_to(13, 9.0), 15);
         assert_eq!(dragged_to(2, -40.0), 1);
     }
