@@ -1089,28 +1089,47 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
         };
         let (claude_dirs, codex_homes) = (folders("CLAUDE_CONFIG_DIR", ".claude"), folders("CODEX_HOME", ".codex"));
         let mut watches: std::collections::HashMap<String, Watch> = Default::default();
+        // BUGS #532: what the WSL distro of each terminal said last, and when: its Claude's Linux pid and transcript.
+        let mut in_wsl: std::collections::HashMap<String, (std::time::Instant, Option<(u32, String)>)> = Default::default();
         loop {
             std::thread::sleep(Duration::from_secs(1));
             let Some(w) = w.upgrade() else { return };
             let Some(service) = w.service().cloned() else { continue };
             watches.retain(|id, _| service.manager().is_running(id));
-            let shown: Vec<(String, u32, Value)> = CoreDesktop::workspaces(&*w).iter().flat_map(|row| {
+            let shown: Vec<(String, u32, Value, Value)> = CoreDesktop::workspaces(&*w).iter().flat_map(|row| {
                 let ws = row["workspace"]["id"].as_str().unwrap_or_default().to_owned();
+                let wsl = json!({ "wslConfig": row["workspace"]["wslConfig"] });
                 // Own (BUGS #395, #468, #224): an agent's terminal is read for the meter, the tasks it leaves running and its
                 // chat. BUGS #493: every terminal, its process tree telling whether an agent runs in it: one typed into a
                 // plain shell (`claude` in PowerShell) has no agentType and was never read, so its tasks never showed.
                 let terminals = row["workspace"]["nodes"].as_array().into_iter().flatten().map(|n| &n["content"]["terminal"]["_0"]);
-                terminals.filter_map(|t| Some((ws.clone(), service.manager().pid(t["id"].as_str()?)?, t.clone()))).collect::<Vec<_>>()
+                terminals.filter_map(|t| Some((ws.clone(), service.manager().pid(t["id"].as_str()?)?, t.clone(), wsl.clone()))).collect::<Vec<_>>()
             }).collect();
             // A chat switched off forgets its watch: switched on again it reads the conversation as it is then.
             watches.retain(|id, _| shown.iter().any(|s| s.2["id"] == id.as_str()));
+            in_wsl.retain(|id, _| shown.iter().any(|s| s.2["id"] == id.as_str()));
             if shown.is_empty() { continue; }
             let Some(trees) = ork_proc::trees(&shown.iter().map(|s| s.1).collect::<Vec<_>>()) else { continue };
-            for (ws, pid, t) in shown {
+            for (ws, pid, t, wsl) in shown {
                 let id = t["id"].as_str().unwrap_or_default().to_owned();
                 // The agent nearest the shell: the tree is breadth first, the shell itself first.
-                let found = trees.iter().find(|tree| tree.0 == pid).and_then(|tree| tree.2.iter().skip(1).find_map(|p| transcript::agent_of(&p.exe, p.pid, &claude_dirs).map(|kind| (kind, p))));
-                let Some((kind, process)) = found else {
+                let tree = trees.iter().find(|tree| tree.0 == pid).map(|tree| &tree.2);
+                let windows = tree.and_then(|ps| ps.iter().skip(1).find_map(|p| transcript::agent_of(&p.exe, p.pid, &claude_dirs).map(|kind| (kind, (p.pid, p.creation_time.clone()), None))));
+                // Own (owner report 2026-12-08, BUGS #532): a Claude Code installed in the WSL distro of a terminal that runs
+                // wsl.exe is no Windows process: it is asked of the distro, every 5 s, with the transcript it writes there.
+                let runs_wsl = tree.is_some_and(|ps| ps.iter().any(|p| p.exe.rsplit(['\\', '/']).next().is_some_and(|n| n.eq_ignore_ascii_case("wsl.exe"))));
+                let linux = if windows.is_some() || !runs_wsl { in_wsl.remove(&id); None } else {
+                    if in_wsl.get(&id).is_none_or(|(at, _)| at.elapsed() >= Duration::from_secs(5)) {
+                        let shell = t["shellPath"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).unwrap_or_else(|| CoreDesktop::preferences(&*w)["preferredShellPath"].as_str().unwrap_or_default().to_owned());
+                        // Its workspace's or its own distro, the one its shell or command names, else (`wsl` typed in it) the default.
+                        let distro = ork_pty::wsl::place(&wsl, &t).or_else(|| ork_pty::wsl::runs_wsl(&shell, t["command"].as_str()).map(|d| (d, None)))
+                            .or_else(|| ork_pty::wsl::distros().into_iter().next().map(|d| (d, None)));
+                        let claude = distro.and_then(|(d, user)| ork_pty::wsl::claude_transcript(&d, user.as_deref(), &id));
+                        in_wsl.insert(id.clone(), (std::time::Instant::now(), claude));
+                    }
+                    in_wsl[&id].1.clone().map(|(pid, path)| (Agent::Claude, (pid, "wsl".to_owned()), Some(PathBuf::from(path))))
+                };
+                let Some((kind, agent, linux_path)) = windows.or(linux) else {
                     crate::tasks::forget(&id);
                     // Own (owner report 2026-12-02, BUGS #479): the agent left (an error, an exit): a chat that waited on it
                     // is told, with the last lines of its screen, and stops waiting.
@@ -1130,9 +1149,8 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
                     continue;
                 };
                 let taken: Vec<PathBuf> = watches.iter().filter(|(other, _)| **other != id).filter_map(|(_, w)| Some(w.tail.as_ref()?.path.clone())).collect();
-                let agent = (process.pid, process.creation_time.clone());
                 let watch = watches.entry(id.clone()).or_insert_with(|| Watch { agent: agent.clone(), tail: None, told: None, looked: None, chat: false });
-                if watch.agent != agent { *watch = Watch { agent, tail: None, told: None, looked: None, chat: false }; }
+                if watch.agent != agent { *watch = Watch { agent: agent.clone(), tail: None, told: None, looked: None, chat: false }; }
                 // Own (owner report 2026-12-02, BUGS #478): while the chat is not shown its transcript is read for the meter
                 // and the tasks only; the chat shown again reads it from its start, so what was said in the terminal is
                 // there (what the chat holds already is not kept twice).
@@ -1140,11 +1158,11 @@ fn watch_chats(w: std::sync::Weak<Wiring>) {
                 if chat && !watch.chat { (watch.tail, watch.looked) = (None, None); }
                 watch.chat = chat;
                 let path = match kind {
-                    Agent::Claude => transcript::claude_transcript(&claude_dirs, process.pid, &process.creation_time),
+                    Agent::Claude => linux_path.or_else(|| transcript::claude_transcript(&claude_dirs, agent.0, &agent.1)),
                     // Own (owner request 2026-11-24): looked for again every 5 s, so that a `/new` is followed.
                     Agent::Codex if watch.looked.is_none_or(|at| at.elapsed() >= Duration::from_secs(5)) => {
                         watch.looked = Some(std::time::Instant::now());
-                        let started = process.creation_time.parse::<u64>().map_or(0, |ft| (ft / 10_000).saturating_sub(11_644_473_600_000));
+                        let started = agent.1.parse::<u64>().map_or(0, |ft| (ft / 10_000).saturating_sub(11_644_473_600_000));
                         let cwd = Host::cwd_of(&*w, &ws, &t).or_else(|| t["workingDirectory"].as_str().map(str::to_owned));
                         transcript::codex_rollout(&codex_homes, started, cwd.as_deref(), &taken)
                     }

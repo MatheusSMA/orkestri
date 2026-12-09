@@ -117,13 +117,27 @@ pub fn install_skills(distro: &str, skills: &[(&str, String)]) {
 /// which Windows' process table does not have: the process whose environment holds the terminal's id is the one (WSLENV
 /// hands ORKESTRI_TERMINAL_ID in), and only a conversation with its transcript is answered.
 pub fn claude_session(distro: &str, user: Option<&str>, terminal_id: &str) -> Option<String> {
-    const SCRIPT: &str = r#"for f in "$HOME"/.claude/sessions/*.json; do p=${f##*/}; p=${p%.json}; tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep -qx "ORKESTRI_TERMINAL_ID=$1" || continue; id=$(sed -n 's/.*"sessionId" *: *"\([^"]*\)".*/\1/p' "$f"); [ -n "$id" ] && ls "$HOME"/.claude/projects/*/"$id.jsonl" >/dev/null 2>&1 && echo "$id" && exit 0; done"#;
+    let (_, path) = claude_transcript(distro, user, terminal_id)?;
+    path.rsplit('\\').next()?.strip_suffix(".jsonl").map(str::to_owned)
+}
+
+/// Own (owner report 2026-12-08, BUGS #532: a Claude Code installed in the distro left the tasks tab, the chat and the
+/// meter empty): that Claude Code's Linux pid and its transcript, as Windows reads it (`\\wsl$\<distro>\…`).
+pub fn claude_transcript(distro: &str, user: Option<&str>, terminal_id: &str) -> Option<(u32, String)> {
+    const SCRIPT: &str = r#"for f in "$HOME"/.claude/sessions/*.json; do p=${f##*/}; p=${p%.json}; tr '\0' '\n' < /proc/$p/environ 2>/dev/null | grep -qx "ORKESTRI_TERMINAL_ID=$1" || continue; id=$(sed -n 's/.*"sessionId" *: *"\([^"]*\)".*/\1/p' "$f"); [ -n "$id" ] || continue; for t in "$HOME"/.claude/projects/*/"$id.jsonl"; do [ -f "$t" ] && echo "$p $t" && exit 0; done; done"#;
     let mut args = vec!["-d", distro];
     if let Some(user) = user { args.extend(["-u", user]); }
     args.extend(["--exec", "sh", "-c", SCRIPT, "sh", terminal_id]);
     let out = Command::new("wsl.exe").args(args).no_window().output().ok()?;
-    let id = String::from_utf8_lossy(&out.stdout).trim().to_owned();
-    (!id.is_empty() && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')).then_some(id)
+    found(distro, &String::from_utf8_lossy(&out.stdout))
+}
+
+/// The script's answer, `<pid> <Linux path of the transcript>`, as (pid, the path Windows opens).
+fn found(distro: &str, said: &str) -> Option<(u32, String)> {
+    let (pid, path) = said.trim().split_once(' ')?;
+    let id = path.rsplit('/').next()?.strip_suffix(".jsonl")?;
+    if !path.starts_with('/') || id.is_empty() || !id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-') { return None; }
+    Some((pid.parse().ok()?, format!(r"\\wsl$\{distro}{}", path.replace('/', "\\"))))
 }
 
 #[cfg(test)]
@@ -170,6 +184,16 @@ mod tests {
         assert_eq!(runs_wsl("powershell.exe", Some("wsl -d Ubuntu-24.04 -- claude")), Some("Ubuntu-24.04".into()));
         assert_eq!(runs_wsl("powershell.exe", Some("wsl.exe --distribution \"Debian\" claude")), Some("Debian".into()));
         assert_eq!(runs_wsl(r"C:\Windows\System32\wsl.exe", Some("-d Arch")), Some("Arch".into()));
+    }
+
+    // BUGS #532: the Claude Code of a WSL terminal, as the distro's script names it.
+    #[test]
+    fn a_claude_in_the_distro_is_read_from_windows() {
+        let said = "4321 /home/dev/.claude/projects/-home-dev-my-app/0b7f3c2e-1a2b-4c3d-9e8f-0123456789ab.jsonl\n";
+        assert_eq!(found("Ubuntu-24.04", said), Some((4321, r"\\wsl$\Ubuntu-24.04\home\dev\.claude\projects\-home-dev-my-app\0b7f3c2e-1a2b-4c3d-9e8f-0123456789ab.jsonl".into())));
+        assert_eq!(found("Ubuntu", ""), None);
+        assert_eq!(found("Ubuntu", "12 /home/a/.claude/projects/x/notes.txt"), None);
+        assert_eq!(found("Ubuntu", "x /home/a/.claude/projects/x/a1.jsonl"), None);
     }
 
     #[test]
