@@ -6,6 +6,23 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.153 (2026-12-09)
+
+### New
+
+- Orkestri Wire: adicione uma foto a um checklist pelo celular (o botão de imagem ao lado do +); as fotos do checklist aparecem no celular, e um toque abre a foto inteira.
+- Orkestri Wire: o card de um terminal no canvas do celular mostra a conversa como o modo de chat do PC, as respostas do agente em balões com código e negrito.
+- Orkestri Wire: o canvas de cada espaço abre como você deixou (zoom e lugar), no espaço e na aba em que você estava.
+- Orkestri Wire: os subagentes e shells em segundo plano de um terminal ficam num chip de robô (quantos, quantos rodando); um toque abre a lista.
+- Orkestri Wire: quando nem a rede de casa nem o túnel respondem, o app do celular também tenta o endereço NetBird (ou Tailscale) do PC, se o celular estiver com ele ligado.
+
+### Fixes
+
+- Orkestri Wire: trocar de 5G para Wi-Fi (ou o contrário) não deixa mais o app do celular preso na tela de parear ou em "o PC não respondeu": o app continua o mesmo aparelho pareado em qualquer endereço do PC, tenta de novo sozinho a cada poucos segundos e procura de novo quando você abre.
+- Orkestri Wire: o túnel de fora de casa volta sozinho quando cai, e o celular acha o novo endereço.
+- Marcar um item do checklist pelo celular mantém as fotos do item no PC.
+- Chat do Orkestri Wire: o "Brewed for 4m 13s" do Claude Code aparece pequeno embaixo da resposta, o recap não aparece mais, e uma ferramenta rodando não pisca mais dentro da sua mensagem.
+
 ## 0.1.152 (2026-12-09)
 
 ### New

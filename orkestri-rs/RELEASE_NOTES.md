@@ -20,6 +20,23 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.153 (2026-12-09)
+
+### New
+
+- Orkestri Wire: add a photo to a checklist from the phone (the picture button beside +); the checklist's pictures show on the phone, a tap opens one whole.
+- Orkestri Wire: a terminal's card on the phone's canvas shows its conversation as the PC's chat mode does, the agent's answers as bubbles with code and bold.
+- Orkestri Wire: each workspace's canvas opens as you left it (zoom and place), in the workspace and tab you were on.
+- Orkestri Wire: a terminal's sub-agents and background shells sit in one robot chip (how many, how many running); a tap opens the list.
+- Orkestri Wire: when neither the home network nor the tunnel answers, the phone app also tries the PC's NetBird (or Tailscale) address, if the phone has it on.
+
+### Fixes
+
+- Orkestri Wire: going from 5G to Wi-Fi (or back) no longer leaves the phone app stuck on the pairing screen or on "the PC did not answer": the app stays the same paired device on every address of the PC, tries again by itself every few seconds, and looks again when you open it.
+- Orkestri Wire: the tunnel for away from home starts again by itself when it drops, and the phone finds its new address.
+- Ticking a checklist from the phone keeps the item's pictures on the PC.
+- Orkestri Wire chat: Claude Code's "Brewed for 4m 13s" shows small under the answer, its recap no longer shows, and a running tool no longer flickers into your own message.
+
 ## 0.1.152 (2026-12-09)
 
 ### New
