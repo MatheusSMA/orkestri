@@ -6,6 +6,17 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.151 (2026-12-08)
+
+### New
+
+- Configurações > Dados > Portais > Navegador dos novos portais: escolha como os sites veem o navegador de um portal novo (Firefox, Chrome, Edge...); os portais que um agente abre também seguem essa escolha.
+
+### Fixes
+
+- A resposta de um agente a uma mensagem assíncrona agora chega no terminal que perguntou: o loop do DevOps review segue rodada após rodada até aprovar, sem você precisar repassar mensagens.
+- Um portal aberto por um agente usa o login e o navegador escolhidos para o perfil, em vez do padrão simples.
+
 ## 0.1.150 (2026-12-08)
 
 ### New

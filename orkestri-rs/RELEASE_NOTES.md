@@ -20,6 +20,17 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.151 (2026-12-08)
+
+### New
+
+- Settings > Data > Portals > Browser of new portals: pick how sites see a new portal's browser (Firefox, Chrome, Edge...); portals an agent opens follow it too.
+
+### Fixes
+
+- An agent's answer to an async message now reaches the terminal that asked: the DevOps review loop goes on round after round until it approves, without you passing messages along.
+- A portal an agent opens keeps the profile's login choice and browser instead of the plain default.
+
 ## 0.1.150 (2026-12-08)
 
 ### New

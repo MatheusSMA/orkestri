@@ -151,6 +151,16 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     if let Some(Out::Pick(v)) = row(app, ui, f, if english { "Login of new portals" } else { "Login dos novos portais" }, Some(hint), false, vec![Ctl::Select { value: &scope, options, disabled: false }]).pop() {
         super::set(app, json!({ "portalDefaultScope": v }));
     }
+    // Own (owner request 2026-12-08, BUGS #534): the browser new portals show the sites (their user agent), those an agent
+    // opens too; the portal form starts on it and makes it the last one chosen.
+    let agent = app.store.state.preferences["portalDefaultUserAgent"].as_str().unwrap_or_default().to_owned();
+    let mut options: Vec<(String, String)> = vec![(String::new(), (if english { "Default (Chromium)" } else { "Padrão (Chromium)" }).to_owned())];
+    options.extend(crate::cards::portal::AGENTS.iter().map(|(name, text)| (text.to_string(), name.to_string())));
+    if !options.iter().any(|(v, _)| *v == agent) { options.push((agent.clone(), (if english { "Custom" } else { "Personalizado" }).to_owned())); }
+    let hint = if english { "How sites see the browser of a new portal, one an agent opens included. Each portal's Edit changes its own." } else { "Como os sites veem o navegador de um portal novo, também os que um agente abre. O Editar de cada portal muda o dele." };
+    if let Some(Out::Pick(v)) = row(app, ui, f, if english { "Browser of new portals" } else { "Navegador dos novos portais" }, Some(hint), false, vec![Ctl::Select { value: &agent, options, disabled: false }]).pop() {
+        super::set(app, json!({ "portalDefaultUserAgent": v }));
+    }
     f.end();
     section(app, ui, f, Some(d("danger")));
     if clicked(row(app, ui, f, d("portal"), Some(d("portalHint")), false, vec![button(d("clear"))])) {

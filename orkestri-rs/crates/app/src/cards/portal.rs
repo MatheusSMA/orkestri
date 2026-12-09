@@ -644,7 +644,7 @@ fn device_row(app: &mut App, ui: &mut Ui, card: &Card, at: At, portal: &Value, n
 // ---- PortalForm --------------------------------------------------------------------------------------------------------
 
 /// The user agents offered, with the exact text each one sends (run vela-portal, scene 500); "Personalizado…" opens a field.
-const AGENTS: [(&str, &str); 7] = [
+pub(crate) const AGENTS: [(&str, &str); 7] = [
     ("Chrome", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36"),
     ("Firefox", "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:126.0) Gecko/20100101 Firefox/126.0"),
     ("Microsoft Edge", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36 Edg/125.0.0.0"),

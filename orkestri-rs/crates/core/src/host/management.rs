@@ -299,7 +299,14 @@ impl Management {
             if crate::truthy(prefs.get("defaultNoteFontFamily")) { f["fontName"] = prefs["defaultNoteFontFamily"].clone(); }
             for (k, v) in [("isPreviewing", json!(prefs["defaultNoteIsPreviewing"] != false)), ("hasCustomName", json!(name.is_some())), ("isContentLocked", json!(false)), ("storageMode", json!({ "managed": {} }))] { f[k] = v; }
             f
-        } else { json!({ "id": id, "name": name.clone().unwrap_or_default(), "url": url, "agentTerminalId": at.terminal["id"] }) };
+        } else {
+            // Own (owner report 2026-12-08, BUGS #534: "o portal n fica padrão, eu quero que o meu matheus seja Firefox"): a
+            // portal an agent opens keeps its login and shows its browser as the profile's new portals do.
+            let scope = prefs["portalDefaultScope"].as_str().filter(|s| ["isolated", "workspace", "global"].contains(s)).unwrap_or("global");
+            let mut f = json!({ "id": id, "name": name.clone().unwrap_or_default(), "url": url, "agentTerminalId": at.terminal["id"], "storageScope": scope });
+            if let Some(agent) = prefs["portalDefaultUserAgent"].as_str().filter(|a| !a.is_empty()) { f["customUserAgent"] = agent.into(); }
+            f
+        };
         let kind = if note { "stickyNote" } else { "portal" };
         let node = json!({ "id": id, "zIndex": Self::z(w), "isLocked": false, "isRedacted": false, "createdAt": created, "lastModifiedAt": created,
             "frame": [[placed["frame"]["x"], placed["frame"]["y"]], [placed["frame"]["width"], placed["frame"]["height"]]], "content": { kind: { "_0": fields } } });
@@ -836,7 +843,8 @@ mod tests {
     // Own (owner, 2026-11-23, BUGS #171): a portal an agent opens is connected to its terminal, as its notes are.
     fn portals_made_by_a_terminal_stack_keep_address_and_name_and_are_connected_to_it() {
         let w = plain();
-        w.store.set_preferences(json!({ "defaultPortalSize": { "width": 500, "height": 400 } }));
+        // BUGS #534: with the profile's login and browser of new portals.
+        w.store.set_preferences(json!({ "defaultPortalSize": { "width": 500, "height": 400 }, "portalDefaultScope": "workspace", "portalDefaultUserAgent": "Gecko Firefox" }));
         assert_eq!(w.cli(Some(M), &["portalCreate", "create", "http://127.0.0.1:9/page", "--name", "Docs"]), r(200, "Created portal \"Docs\"."));
         assert_eq!(w.cli(Some(M), &["portalCreate", "create", "https://example.invalid/"])["status"], 200);
         assert_eq!(w.cli(Some(P), &["portalCreate", "create", "http://127.0.0.1:9/peer"])["status"], 200);
@@ -847,6 +855,7 @@ mod tests {
         let doc = w.document();
         let first = &arr(&doc, "nodes").iter().find(|n| n["content"]["portal"].is_object()).unwrap()["content"]["portal"]["_0"];
         assert_eq!((first["name"].clone(), first["url"].clone(), first["agentTerminalId"].clone()), (json!("Docs"), json!("http://127.0.0.1:9/page"), json!(M)));
+        assert_eq!((first["storageScope"].clone(), first["customUserAgent"].clone()), (json!("workspace"), json!("Gecko Firefox")));
         assert!(arr(&doc, "noteConnections").is_empty());
         let links = arr(&doc, "portalConnections");
         assert_eq!(links.len(), 3);
