@@ -381,7 +381,7 @@ fn pet(app: &mut App, ui: &egui::Ui, at: Rect, list: &[Maestro], hovered: bool, 
         ui.ctx().data_mut(|d| d.insert_temp(Id::new("ork-pet"), tex.clone()));
         tex
     });
-    let states: Vec<crate::simple::agents::Mark> = list.iter().filter(|m| m.maestro).map(|m| crate::simple::agents::status(app, ui, &m.terminal)).collect();
+    let states: Vec<crate::simple::agents::Mark> = list.iter().filter(|m| m.maestro).map(|m| crate::simple::agents::status(app, ui.ctx(), &m.terminal)).collect();
     let working = states.contains(&crate::simple::agents::Mark::Working);
     let waiting = states.iter().filter(|m| **m == crate::simple::agents::Mark::Ready).count();
     let time = ui.input(|i| i.time) as f32;
@@ -410,7 +410,7 @@ fn pet(app: &mut App, ui: &egui::Ui, at: Rect, list: &[Maestro], hovered: bool, 
 /// badge; no motion, so it never asks for a frame.
 fn crown(app: &mut App, ui: &egui::Ui, at: Rect, list: &[Maestro], lit: bool) {
     let t = app.theme;
-    let waiting = list.iter().filter(|m| m.maestro && crate::simple::agents::status(app, ui, &m.terminal) == crate::simple::agents::Mark::Ready).count();
+    let waiting = list.iter().filter(|m| m.maestro && crate::simple::agents::status(app, ui.ctx(), &m.terminal) == crate::simple::agents::Mark::Ready).count();
     let r = Rect::from_center_size(at.center(), Vec2::splat(34.0));
     ui.painter().circle(r.center(), 17.0, if lit { t.bg_hover } else { t.bg_elevated }, Stroke::new(1.0, t.border));
     app.glyphs.paint(ui, "crown", r.center() - Vec2::splat(8.0), 16.0, 2.0, if lit { t.accent } else { t.icon });
@@ -537,7 +537,7 @@ fn panel(app: &mut App, ui: &mut egui::Ui, r: Rect, list: &[Maestro], open_id: I
             }
             for &i in members {
                 let m = &list[i];
-                let state = crate::simple::agents::status(app, ui, &m.terminal);
+                let state = crate::simple::agents::status(app, ui.ctx(), &m.terminal);
                 let on = named.contains(&i);
                 let (row, hit) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click());
                 let mark_hit = at_button(ui, row, Id::new("ork-lead-at").with(i), on);

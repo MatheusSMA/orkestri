@@ -468,7 +468,7 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             }
             let start = lines.iter().position(|l| !l.is_empty()).unwrap_or(lines.len());
             // Own (BUGS #317): whether it works now, for the page's "pensando…".
-            let working = status(app, ui, &id) == crate::simple::agents::Mark::Working;
+            let working = status(app, ui.ctx(), &id) == crate::simple::agents::Mark::Working;
             // Own (BUGS #330): the question it waits on, as buttons.
             let menu = menu_of(app, &id).map(|m| json!({ "question": m.question, "at": m.at,
                 "choices": m.choices.iter().map(|c| json!({ "label": c.0, "detail": c.1 })).collect::<Vec<_>>() }));
@@ -573,7 +573,7 @@ pub(crate) const PHONE_KINDS: [(&str, &str); 16] = [("terminal", "Terminal"), ("
 fn terminal_of(app: &App, ui: &egui::Ui, t: &Value) -> Value {
     use crate::simple::agents::{label, status};
     let id = t["id"].as_str().unwrap_or_default();
-    let mark = status(app, ui, id);
+    let mark = status(app, ui.ctx(), id);
     let menu = menu_of(app, id);
     let state = if menu.is_some() { "ask".to_owned() } else { format!("{mark:?}").to_lowercase() };
     let lines: Vec<String> = app.terminals.manager.as_ref().and_then(|g| g.logical_lines(id, 60)).unwrap_or_default().into_iter()

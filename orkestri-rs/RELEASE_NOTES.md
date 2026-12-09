@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.152 (2026-12-09)
+
+### New
+
+- The list a workspace's terminal count opens shows the working terminals on top, then those waiting for you, and the stopped ones at the bottom.
+
 ## 0.1.151 (2026-12-08)
 
 ### New

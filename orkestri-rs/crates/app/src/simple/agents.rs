@@ -293,7 +293,7 @@ static TRACK: std::sync::LazyLock<std::sync::Mutex<std::collections::HashMap<Str
 
 /// Own (BUGS #299): the state of terminal `terminal` as the lists show it: working; waiting for the person (it worked
 /// and they have not looked since, or its notification is unseen); fresh (started, no work yet); idle; stopped.
-pub(crate) fn status(app: &App, ui: &egui::Ui, terminal: &str) -> Mark {
+pub(crate) fn status(app: &App, ctx: &egui::Context, terminal: &str) -> Mark {
     let quiet = app.terminals.manager.as_ref().and_then(|m| m.still_ms(terminal));
     let mut all = TRACK.lock().unwrap();
     let Some(quiet) = quiet else {
@@ -301,7 +301,7 @@ pub(crate) fn status(app: &App, ui: &egui::Ui, terminal: &str) -> Mark {
         return Mark::Stopped;
     };
     let t = all.entry(terminal.to_owned()).or_insert(Track { first: std::time::Instant::now(), worked: false, owed: false });
-    let looked = ui.memory(|m| m.has_focus(crate::terminal_view::focus_id(terminal)));
+    let looked = ctx.memory(|m| m.has_focus(crate::terminal_view::focus_id(terminal)));
     if quiet < QUIET_MS {
         if t.first.elapsed() > std::time::Duration::from_secs(15) {
             t.worked = true;

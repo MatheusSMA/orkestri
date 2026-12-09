@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.152 (2026-12-09)
+
+### New
+
+- A lista que o número de terminais de um espaço abre mostra os terminais trabalhando em cima, depois os que aguardam você, e os desligados embaixo.
+
 ## 0.1.151 (2026-12-08)
 
 ### New

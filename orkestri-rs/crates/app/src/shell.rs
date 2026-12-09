@@ -711,7 +711,15 @@ fn count_popup(app: &mut App, ctx: &egui::Context) {
     let t = app.theme;
     let preferences = app.store.state.preferences.clone();
     let mut cards: Vec<&Value> = ws["nodes"].as_array().into_iter().flatten().filter(|n| !matches!(n["content"]["kind"].as_str(), Some("textBlock" | "band"))).collect();
-    cards.sort_by_key(|n| n["content"]["kind"] != "terminal");
+    // Own (owner request 2026-12-09, BUGS #535): the terminals first, those working on top, then those waiting for you,
+    // the idle ones, and the stopped ones at the bottom; the workspace's order within each.
+    let rank = |n: &Value| n["content"]["terminal"]["id"].as_str().map_or(0, |id| match crate::simple::agents::status(app, ctx, id) {
+        crate::simple::agents::Mark::Working => 0,
+        crate::simple::agents::Mark::Ready => 1,
+        crate::simple::agents::Mark::Fresh | crate::simple::agents::Mark::Idle => 2,
+        crate::simple::agents::Mark::Stopped => 3,
+    });
+    cards.sort_by_cached_key(|n| (n["content"]["kind"] != "terminal", rank(n)));
     // Own (owner request 2026-11-28, BUGS #381): as the Lead's `@` tree, what a terminal is connected to sits under it,
     // folded; the arrow at the row's right unfolds it, the row itself still takes the canvas there.
     let links = crate::canvas::links_of(&ws);
@@ -791,7 +799,7 @@ fn count_popup(app: &mut App, ctx: &egui::Context) {
                     let terminal = node["content"]["terminal"]["id"].as_str().unwrap_or_default();
                     // Own (BUGS #299): working, waiting for you, not used yet, idle or stopped.
                     let dot = Pos2::new(end - 5.0, r.center().y);
-                    let state = crate::simple::agents::status(app, ui, terminal);
+                    let state = crate::simple::agents::status(app, ui.ctx(), terminal);
                     if crate::simple::agents::paint_mark(ui, dot, state, &t).is_finite() {
                         ui.ctx().request_repaint_after(std::time::Duration::from_millis(80));
                     }
