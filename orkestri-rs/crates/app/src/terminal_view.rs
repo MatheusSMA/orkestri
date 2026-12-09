@@ -377,12 +377,9 @@ fn ordered(a: Point, b: Point) -> (Point, Point) {
 impl View {
     /// Draws the screen of terminal `id` in `rect` (on screen; `zoom` points per css px), fits the terminal to it, and
     /// while it has the keyboard sends what is typed. Nothing is drawn but the paper when the terminal does not run.
-    pub fn show(&mut self, ui: &mut egui::Ui, rect: Rect, zoom: f32, id: &str, manager: &Manager, look: &Look) -> egui::Response {
-        let focus = focus_id(id);
-        let response = ui.interact(rect, focus, Sense::click_and_drag()).on_hover_cursor(CursorIcon::Text);
-        if !look.bare {
-            ui.painter().rect_filled(rect, 0.0, look.background);
-        }
+    /// The terminal sized to `rect` (its columns and rows); its cell's size. Own (owner report 2026-12-08, BUGS #531): all
+    /// a terminal in chat mode needs of its screen, which the chat covers.
+    pub fn fit_to(ui: &egui::Ui, rect: Rect, zoom: f32, id: &str, manager: &Manager, look: &Look) -> Vec2 {
         let cell = cell_size(ui, look.font_size);
         // The fit is computed in the card's own px, as the browser computes it under the canvas's scale.
         if rect.width() / zoom >= 20.0 && rect.height() / zoom >= 20.0 {
@@ -392,6 +389,16 @@ impl View {
                 let _ = manager.resize(id, cols as i64, rows as i64);
             }
         }
+        cell
+    }
+
+    pub fn show(&mut self, ui: &mut egui::Ui, rect: Rect, zoom: f32, id: &str, manager: &Manager, look: &Look) -> egui::Response {
+        let focus = focus_id(id);
+        let response = ui.interact(rect, focus, Sense::click_and_drag()).on_hover_cursor(CursorIcon::Text);
+        if !look.bare {
+            ui.painter().rect_filled(rect, 0.0, look.background);
+        }
+        let cell = Self::fit_to(ui, rect, zoom, id, manager, look);
         if self.told != Some((look.foreground, look.background)) {
             self.told = Some((look.foreground, look.background));
             let rgb = |c: Color32| [c.r(), c.g(), c.b()];

@@ -160,6 +160,17 @@ struct Chat {
     content: f32,
     fresh: bool,
     stale: bool,
+    /// Own (owner report 2026-12-08, BUGS #531): its log laid out, dropped when the chat is read again.
+    laid: Option<Laid>,
+}
+
+/// BUGS #531: a chat's rows, their text parsed, and the sizes of its text, code and rich rows for a width and size of
+/// the log (`at`).
+struct Laid {
+    rows: Vec<Row>,
+    parsed: Vec<Option<Vec<rich::Block>>>,
+    at: Option<(f32, f32)>,
+    sizes: Vec<(f32, f32)>,
 }
 
 struct Processes {
@@ -888,10 +899,15 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
             Some(manager) => {
                 mention::keys(app, ui, card.workspace_id, &id);
                 let view = app.terminals.views.entry(id.clone()).or_default();
-                ui.scope(|ui| {
-                    ui.set_clip_rect(screen.intersect(ui.clip_rect()));
-                    view.show(ui, screen, z, &id, &manager, &look);
-                });
+                // Own (owner report 2026-12-08, BUGS #531): under the chat the screen is only sized, never drawn.
+                if chat {
+                    crate::terminal_view::View::fit_to(ui, screen, z, &id, &manager, &look);
+                } else {
+                    ui.scope(|ui| {
+                        ui.set_clip_rect(screen.intersect(ui.clip_rect()));
+                        view.show(ui, screen, z, &id, &manager, &look);
+                    });
+                }
                 // Own (owner request 2026-11-24, BUGS #222): with the docked bar, the agent's own input box (Claude
                 // Code's, Codex's) is covered with the screen's paper: the bar stands in for it; the lines under it (the
                 // permission mode, the model, the chat's name) stay.
@@ -1272,17 +1288,23 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
         // Read again where the person is (the same topic): its place kept.
         let kept = app.terminals.chats.remove(&id).filter(|c| c.key == key);
         let (up, count, content, fresh) = kept.map_or((0.0, 0, 0.0, false), |c| (c.up, c.count, c.content, c.fresh));
-        app.terminals.chats.insert(id.clone(), Chat { key, value, up, count, content, fresh, stale: false });
+        app.terminals.chats.insert(id.clone(), Chat { key, value, up, count, content, fresh, stale: false, laid: None });
     }
     let painter = ui.painter_at(rect);
     painter.rect_filled(rect, 0.0, t.terminal_paper);
     let (strong, soft) = if t.dark { (Color32::from_white_alpha(0x80), Color32::from_white_alpha(0x42)) } else { (Color32::from_black_alpha(0x80), Color32::from_black_alpha(0x42)) };
-    let chat = app.terminals.chats.get(&id).and_then(|c| c.value.clone()).unwrap_or(Value::Null);
-    let messages = chat["messages"].as_array().cloned().unwrap_or_default();
+    // Own (owner report 2026-12-08, BUGS #531: the chat lagged with several terminals open): what each frame needs of the
+    // chat is read in place; its messages are copied only to be laid out again.
+    let (working, progress, empty, last_mine) = {
+        let chat = app.terminals.chats.get(&id).and_then(|c| c.value.as_ref());
+        let messages = chat.and_then(|c| c["messages"].as_array());
+        (chat.is_some_and(|c| c["working"] == true), chat.and_then(|c| c["progress"].as_str()).filter(|p| !p.is_empty()).map(str::to_owned),
+            messages.is_none_or(|m| m.is_empty()), messages.and_then(|m| m.last()).is_some_and(|m| m["role"] == "user"))
+    };
     let name = terminal["name"].as_str().unwrap_or_default();
     // Own (owner report 2026-12-02, BUGS #479): a terminal that ended waits on nothing.
     let ended = app.terminals.manager.as_ref().is_some_and(|m| !m.is_running(&id));
-    let line = (chat["working"] == true && !ended).then(|| chat["progress"].as_str().filter(|p| !p.is_empty()).map(str::to_owned).unwrap_or_else(|| l.working.replace("{}", name)));
+    let line = (working && !ended).then(|| progress.unwrap_or_else(|| l.working.replace("{}", name)));
     // Own (owner report 2026-12-07, BUGS #510): a shell with no agent in it is said over the chat (what is sent there
     // runs as a command), its process tree read again every 3 s.
     let every = std::time::Duration::from_secs(3);
@@ -1297,7 +1319,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     // holds no permission prompt), answered here with a press.
     let menu = app.terminals.manager.as_ref().and_then(|m| terminal_view::menu_on_screen(&View::screen_text(&id, m)).map(|menu| terminal_view::Menu { tab: View::current_tab(&id, m), ..menu }));
     let asked = menu.as_ref().map_or(0.0, |m| question(app, ui, rect, z, &id, m, false));
-    if messages.is_empty() && line.is_none() && menu.is_none() {
+    if empty && line.is_none() && menu.is_none() {
         // The glyph, then two lines, 8 apart, in the middle.
         let height = 26.0 + 8.0 + 18.2 + 8.0 + 15.4;
         let top = rect.center().y - height / 2.0 * z;
@@ -1312,18 +1334,27 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
         }
         return;
     }
-    let offset = local_offset_minutes();
-    let now = now_ms();
-    let rows = rows_of(&messages, |ms| (ms + offset * 60000).div_euclid(86400000), |ms| day_and_hour(ms, now, offset, l.today));
-    // BUGS #511: a picture that cannot be read stays its path, as text.
-    let rows: Vec<Row> = rows.into_iter().map(|row| match row {
-        Row::Picture { path } if composer::picture(app, ui, &path).is_none() => Row::Text { mine: true, value: path },
-        row => row,
-    }).collect();
+    // BUGS #531: the rows and their text parsed once per read of the chat (given back to it at the end).
+    let mut laid = match app.terminals.chats.get_mut(&id).and_then(|c| c.laid.take()) {
+        Some(laid) => laid,
+        None => {
+            let messages = app.terminals.chats.get(&id).and_then(|c| c.value.as_ref()).and_then(|c| c["messages"].as_array().cloned()).unwrap_or_default();
+            let offset = local_offset_minutes();
+            let now = now_ms();
+            let rows = rows_of(&messages, |ms| (ms + offset * 60000).div_euclid(86400000), |ms| day_and_hour(ms, now, offset, l.today));
+            // BUGS #511: a picture that cannot be read stays its path, as text.
+            let rows: Vec<Row> = rows.into_iter().map(|row| match row {
+                Row::Picture { path } if composer::picture(app, ui, &path).is_none() => Row::Text { mine: true, value: path },
+                row => row,
+            }).collect();
+            let parsed = rows.iter().map(|row| match row { Row::Rich { value } => Some(rich::parse(value)), _ => None }).collect();
+            Laid { rows, parsed, at: None, sizes: vec![] }
+        }
+    };
     // The log: padding 10 above and under, rows 12 in from the sides, a gutter of 8 kept for its scroll bar.
     let inner = rect.width() / z - 8.0 - 24.0;
     let mut y = 10.0;
-    let mut shapes: Vec<(f32, &Row, f32, f32)> = vec![];
+    let mut shapes: Vec<(usize, f32, &Row, f32, f32)> = vec![];
     // Own (BUGS #169): the theme's colours: the person's bubbles in its accent, the agent's in its raised paper.
     // Own (owner report 2026-11-24): the person's words in white or black, whichever reads on the accent (the theme's
     // accent_text is the accent as text on the paper: pink on pink in the main theme).
@@ -1337,39 +1368,44 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let mut glyphs = std::mem::take(&mut app.glyphs); // given back at the end
     let mut copy_glyph = |ui: &egui::Ui, at: Pos2, size: f32, color: Color32| paint_glyph(&mut glyphs, ui, "copy", at, size, 2.0, color);
     let mut tools = rich::Tools { copy: &mut copy_glyph, code: l.code, copy_code: l.copy_code };
-    let parsed: Vec<Option<Vec<rich::Block>>> = rows.iter().map(|row| match row { Row::Rich { value } => Some(rich::parse(value)), _ => None }).collect();
-    let mut galleys = vec![];
-    for (index, row) in rows.iter().enumerate() {
-        y += gap_before(&rows, index);
-        let (w, h, galley) = match row {
-            Row::Date(_) => (inner, 14.0 + 15.4 + 6.0, None),
+    // BUGS #531: the sizes of the text, code and rich rows measured once per width and size of the log.
+    if laid.at != Some((inner, z)) {
+        laid.sizes = laid.rows.iter().zip(&laid.parsed).map(|(row, parsed)| match row {
             Row::Text { mine, value } => {
                 let lh = if *mine { 18.25 } else { 18.2 };
                 let galley = wrapped(ui, value, sans(13.0, 400.0), if *mine { user_ink } else { agent_ink }, lh, inner - 48.0 - 24.0);
                 let w = if galley.rows.len() > value.lines().count().max(1) { inner - 48.0 } else { galley.size().x + 24.0 };
-                (w, galley.rows.len() as f32 * lh + 14.0, Some(galley))
+                (w, galley.rows.len() as f32 * lh + 14.0)
             }
             Row::Code { value, .. } => {
                 let lines = value.split('\n').count() as f32;
                 let w = value.split('\n').map(|s| draw::width(ui, s, mono(11.5))).fold(0.0, f32::max) + 22.0;
-                (w.min(inner - 48.0), 31.0 + lines * 16.1 + 20.0 + 2.0, None)
+                (w.min(inner - 48.0), 31.0 + lines * 16.1 + 20.0 + 2.0)
             }
             Row::Rich { .. } => {
-                let blocks = parsed[index].as_deref().unwrap_or_default();
                 let w = inner - 24.0;
-                let h = rich::show(ui, blocks, Pos2::ZERO, (w - 24.0) * z, z, &look, false, &mut tools, Id::NULL) / z;
-                (w, h + 14.0, None)
+                let h = rich::show(ui, parsed.as_deref().unwrap_or_default(), Pos2::ZERO, (w - 24.0) * z, z, &look, false, &mut tools, Id::NULL) / z;
+                (w, h + 14.0)
             }
-            Row::Tool { .. } => (inner, tool_height(row, &app.terminals.opened_tools), None),
+            _ => (0.0, 0.0),
+        }).collect();
+        laid.at = Some((inner, z));
+    }
+    let rows = &laid.rows;
+    for (index, row) in rows.iter().enumerate() {
+        y += gap_before(rows, index);
+        let (w, h) = match row {
+            Row::Date(_) => (inner, 14.0 + 15.4 + 6.0),
+            Row::Tool { .. } => (inner, tool_height(row, &app.terminals.opened_tools)),
             // At most 240 by 240 (and the bubbles' width), its shape kept, never enlarged.
             Row::Picture { path } => {
                 let size = composer::picture(app, ui, path).map_or(Vec2::splat(1.0), |p| p.1);
                 let s = (240.0f32.min(inner - 48.0) / size.x).min(240.0 / size.y).min(1.0);
-                (size.x * s, size.y * s, None)
+                (size.x * s, size.y * s)
             }
+            _ => laid.sizes[index],
         };
-        shapes.push((y, row, w, h));
-        galleys.push(galley);
+        shapes.push((index, y, row, w, h));
         y += h;
     }
     if line.is_some() {
@@ -1381,8 +1417,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     if chat_state.count != rows.len() + line.is_some() as usize {
         // Own (owner 2026-11-28, BUGS #389): scrolled up, the log stays where the person reads and says something came;
         // at its end (or after the person's own message) it follows.
-        let mine = messages.last().is_some_and(|m| m["role"] == "user");
-        if chat_state.count > 0 && chat_state.up > 1.0 && !mine {
+        if chat_state.count > 0 && chat_state.up > 1.0 && !last_mine {
             chat_state.up += (content - chat_state.content).max(0.0);
             chat_state.fresh = true;
         } else {
@@ -1403,23 +1438,25 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let clip = ui.clip_rect();
     ui.scope(|ui| {
         ui.set_clip_rect(rect.intersect(clip));
-        for ((y, row, w, h), galley) in shapes.into_iter().zip(galleys) {
+        for (index, y, row, w, h) in shapes {
             let y = top + y * z;
+            // BUGS #531: only the rows in view are drawn.
+            if y > rect.bottom() || y + h * z < rect.top() {
+                continue;
+            }
             match row {
                 Row::Date(text) => {
                     draw::text(ui, rect.left() + (12.0 + inner / 2.0) * z, y + 14.0 * z, 15.4 * z, text, sans(11.0 * z, 600.0), strong, Align2::CENTER_TOP, None);
                 }
-                Row::Text { mine, .. } => {
+                Row::Text { mine, value } => {
                     let x = if *mine { rect.left() + (12.0 + inner - w) * z } else { rect.left() + 12.0 * z };
-                    let index = rows.iter().position(|r| std::ptr::eq(r, row)).unwrap_or(0);
                     let fill = if *mine { user_fill } else { agent_fill };
-                    bubble(&mut app.terminals, ui, Pos2::new(x, y), w, h, *mine, has_tail(&rows, index), fill, z);
+                    bubble(&mut app.terminals, ui, Pos2::new(x, y), w, h, *mine, has_tail(rows, index), fill, z);
                     let lh = if *mine { 18.25 } else { 18.2 };
-                    let galley = galley.unwrap();
                     // Own (owner request 2026-11-28, BUGS #385): selectable, its web addresses links.
                     let ink = if *mine { user_ink } else { agent_ink };
-                    let links = rich::addresses(&galley.job.text);
-                    let scaled = linked(ui, &galley.job.text, sans(13.0 * z, 400.0), ink, lh * z, (inner - 48.0 - 24.0) * z, &links);
+                    let links = rich::addresses(value);
+                    let scaled = linked(ui, value, sans(13.0 * z, 400.0), ink, lh * z, (inner - 48.0 - 24.0) * z, &links);
                     rich::selectable(ui, scaled, Pos2::new(x + 12.0 * z, y + 7.0 * z), ink, &links, Id::NULL.with(("chat-text", &id, index)));
                 }
                 Row::Code { mine, value } => {
@@ -1451,15 +1488,13 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                     }
                 }
                 Row::Tool { .. } => {
-                    let index = rows.iter().position(|r| std::ptr::eq(r, row)).unwrap_or(0);
                     let live = line.is_some() && last_tool == Some(index);
                     paint_tool(&mut app.terminals.opened_tools, ui, Pos2::new(rect.left() + 12.0 * z, y), w, z, row, live, &look, &l);
                 }
                 Row::Rich { .. } => {
-                    let index = rows.iter().position(|r| std::ptr::eq(r, row)).unwrap_or(0);
                     let x = rect.left() + 12.0 * z;
-                    bubble(&mut app.terminals, ui, Pos2::new(x, y), w, h, false, has_tail(&rows, index), agent_fill, z);
-                    let blocks = parsed[index].as_deref().unwrap_or_default();
+                    bubble(&mut app.terminals, ui, Pos2::new(x, y), w, h, false, has_tail(rows, index), agent_fill, z);
+                    let blocks = laid.parsed[index].as_deref().unwrap_or_default();
                     rich::show(ui, blocks, Pos2::new(x + 12.0 * z, y + 7.0 * z), (w - 24.0) * z, z, &look, true, &mut tools, Id::NULL.with(("chat-rich", &id, index)));
                 }
             }
@@ -1480,6 +1515,9 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(33));
         }
     });
+    if let Some(c) = app.terminals.chats.get_mut(&id) {
+        c.laid = Some(laid);
+    }
     app.glyphs = glyphs;
     if let Some(menu) = &menu {
         question(app, ui, rect, z, &id, menu, true);
