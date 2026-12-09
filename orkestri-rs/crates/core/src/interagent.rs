@@ -38,7 +38,8 @@ fn key(v: Option<&Value>) -> Result<String, String> {
     v.and_then(Value::as_str).filter(|s| crate::is_uuid(s)).map(str::to_lowercase).ok_or_else(|| "Invalid terminal id".into())
 }
 
-struct Req { id: String, from: String, to: String, target_name: Value, connection_id: String, status: &'static str, result: Value, waiters: Vec<Sender<Value>>, cancel: Option<Sender<()>>, expires: Option<Instant> }
+/// `waited`: asked with a wait (the asker's call blocks on its answer); an `--async` ask is not.
+struct Req { id: String, from: String, to: String, target_name: Value, connection_id: String, status: &'static str, result: Value, waiters: Vec<Sender<Value>>, cancel: Option<Sender<()>>, expires: Option<Instant>, waited: bool }
 struct Receiver_ { token: u64, tx: Sender<Result<Value, String>> }
 #[derive(Default)]
 struct State { requests: Vec<Req>, receivers: Vec<(String, Receiver_)>, next: u64 }
@@ -176,6 +177,14 @@ impl Broker {
         let mut result = json!({ "requestId": r.id, "status": status, "from": r.target_name });
         result[if status == "answered" { "output" } else { "error" }] = json!(output);
         r.result = result.clone();
+        // Own (owner report 2026-12-08, BUGS #533: a DevOps review never came back): the answer to an `--async` ask that no
+        // `wait` takes is typed into the asker's terminal, as a message is; it was kept where nobody read it.
+        if status == "answered" && !r.waited && r.waiters.is_empty() {
+            let text = format!("{}:
+{output}", r.target_name.as_str().unwrap_or("undefined"));
+            let (me, to) = (self.me.clone(), r.from.clone());
+            std::thread::spawn(move || if let Some(me) = me.upgrade() { let _ = me.q("deliverPrompt", json!({ "terminalId": to, "text": text })); });
+        }
         for w in r.waiters.drain(..) { let _ = w.send(result.clone()); }
         r.expires = Some(Instant::now() + self.timeout);
         let (connection, asker, replier) = (r.connection_id.clone(), r.from.clone(), r.to.clone());
@@ -243,7 +252,7 @@ impl Broker {
         let (cancel, cancelled) = channel::<()>();
         let connection_id = target["connectionId"].as_str().unwrap().to_string();
         st.requests.push(Req { id: id.clone(), from: caller_id.clone(), to: target_id.clone(), target_name: target.get("name").cloned().unwrap_or(Value::Null), connection_id: connection_id.clone(),
-            status: "pending", result: Value::Null, waiters: vec![], cancel: Some(cancel), expires: None });
+            status: "pending", result: Value::Null, waiters: vec![], cancel: Some(cancel), expires: None, waited: wait });
         let (me, timer_id, timeout) = (self.me.clone(), id.clone(), self.timeout);
         std::thread::spawn(move || {
             if cancelled.recv_timeout(timeout) != Err(RecvTimeoutError::Timeout) { return; }
@@ -524,6 +533,14 @@ pub(crate) mod tests {
         assert!(!frames.lock().unwrap().iter().any(|f| f["type"] == "deliverPrompt"));
         assert_eq!(b.ask(Some(&s(B)), Some(&s("Sender")), Some(&s("world")), true, false).unwrap()["status"], "replied");
         assert_eq!(answer.join().unwrap().unwrap()["output"], "world");
+        // BUGS #533: the answer to an `--async` ask, by a reply or by an ask back, is typed into the asker.
+        let queued = b.ask(Some(&s(A)), Some(&s("Receiver")), Some(&s("review this")), false, false).unwrap();
+        while frames.lock().unwrap().iter().filter(|f| f["type"] == "deliverPrompt").count() < 1 { std::thread::sleep(Duration::from_millis(2)); }
+        assert_eq!(b.ask(Some(&s(B)), Some(&s("Sender")), Some(&s("APROVADO")), false, false).unwrap(), json!({ "status": "replied", "requestId": queued["requestId"] }));
+        let end = Instant::now() + Duration::from_secs(5);
+        while frames.lock().unwrap().iter().filter(|f| f["type"] == "deliverPrompt").count() < 2 { assert!(Instant::now() < end, "the answer was not typed"); std::thread::sleep(Duration::from_millis(2)); }
+        assert_eq!(typed(&frames), json!({ "terminalId": A, "text": "Receiver:
+APROVADO" }));
         assert!(b.ask(Some(&s(A)), Some(&s("Unconnected")), Some(&s("denied")), true, false).unwrap_err().contains("unreachable"));
         assert!(b.ask(Some(&s("missing")), Some(&s("Receiver")), Some(&s("denied")), true, false).unwrap_err().contains("terminal id"));
         b.close();

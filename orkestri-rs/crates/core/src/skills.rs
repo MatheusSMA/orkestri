@@ -13,7 +13,7 @@ pub const MANIFEST: &str = ".orkestri/skills.json";
 
 pub const COMMUNICATION: &[(&[&str], &str)] = &[
     (&["list"], "you and everything linked to you: agents (stopped ones marked), notes, portals, other items (a file with its path)"),
-    (&["ask", "Name", "message"], "send a message and wait for its reply: one blocking call (5 min at most); a target still starting gets it once it is up. A message that starts with / (/handoff, /pickup, /clear) is typed as a command and the call returns when the agent's turn ends (3 s of silence): no polling with check. `--async` returns once typed (`queued ID`); collect the reply with `wait ID`"),
+    (&["ask", "Name", "message"], "send a message and wait for its reply: one blocking call (5 min at most); a target still starting gets it once it is up. A message that starts with / (/handoff, /pickup, /clear) is typed as a command and the call returns when the agent's turn ends (3 s of silence): no polling with check. `--async` returns once typed (`queued ID`); its reply is typed into your terminal when it comes (or collect it with `wait ID`)"),
     (&["ask", "--batch", "{\"Name A\":\"message\",\"Name B\":\"message\"}"], "ask up to 16 agents in parallel; one `[Name] answer` line each"),
     (&["ask", "Name", "--raw", "2\\n"], "type raw keys into its terminal (`\\n` `\\e` `\\xNN`), for menus; nothing confirms them"),
     (&["check", "Name", "100"], "the last lines of its screen (40 without a number), without sending anything"),
