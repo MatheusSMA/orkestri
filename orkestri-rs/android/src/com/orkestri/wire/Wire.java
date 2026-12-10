@@ -119,6 +119,20 @@ final class Wire {
         return r.isNull(k) ? "" : r.optString(k, "");
     }
 
+    /// Own (owner checklist 2026-12-10, BUGS #545: a friend on Claro's 5G never reached the PC): why each address did not
+    /// answer the last time `reach` ran, shown on the wait screen. Empty when one answered.
+    static volatile String why = "";
+
+    /// An error in words: a name the network's DNS does not find, no answer, refused, TLS, or the HTTP status.
+    static String cause(Exception e) {
+        if (e instanceof java.net.UnknownHostException) return "o DNS da rede não acha o nome";
+        if (e instanceof java.net.SocketTimeoutException) return "sem resposta";
+        if (e instanceof java.net.ConnectException) return "recusou";
+        if (e instanceof javax.net.ssl.SSLException) return "erro de TLS";
+        String m = e.getMessage();
+        return m != null && m.startsWith("HTTP ") ? m : e.getClass().getSimpleName();
+    }
+
     /// The address that answers now: the home one first (fast, no internet), the last one that did, the public one, then
     /// the PC's overlay network's (NetBird, owner request 2026-12-09, BUGS #538: for when the phone has it on). Learns the
     /// tunnel's new address and the overlay's from the PC. Null when none answers.
@@ -130,6 +144,8 @@ final class Wire {
         if (!last.isEmpty()) tries.add(last);
         if (!pub.isEmpty() && !"null".equals(pub)) tries.add(pub);
         if (!over.isEmpty()) tries.add("http://" + over);
+        StringBuilder log = new StringBuilder();
+        boolean dns = false;
         for (String base : tries) {
             try {
                 JSONObject r = new JSONObject(get(c, base, "/api/ping", 2500));
@@ -138,47 +154,67 @@ final class Wire {
                 if (!now.isEmpty()) e.putString("public", now);
                 if (!overlay.isEmpty()) e.putString("overlay", overlay);
                 e.apply();
+                why = "";
                 return base;
             } catch (Exception e) {
                 // It answers, the code is old: the page shows its pairing screen.
-                if ("HTTP 401".equals(e.getMessage())) return base;
+                if ("HTTP 401".equals(e.getMessage())) { why = ""; return base; }
+                log.append(Uri.parse(base).getHost()).append(": ").append(cause(e)).append('\n');
+                dns |= e instanceof java.net.UnknownHostException;
             }
         }
         // Own (owner request 2026-11-29, BUGS #417): away from home after the PC restarted, its new address is on ntfy.sh,
         // sealed with the access code (wire.rs `beacon`).
-        String found = beacon(p.getString("code", ""));
-        if (found == null || found.equals(pub)) return null;
+        String found = null;
         try {
-            get(c, found, "/api/ping", 4000);
+            found = beacon(p.getString("code", ""));
         } catch (Exception e) {
-            if (!"HTTP 401".equals(e.getMessage())) return null;
+            log.append("ntfy.sh: ").append(cause(e)).append('\n');
+            dns |= e instanceof java.net.UnknownHostException;
         }
-        p.edit().putString("public", found).putString("base", found).apply();
-        return found;
+        if (found != null && !found.equals(pub)) {
+            boolean answered;
+            try {
+                get(c, found, "/api/ping", 4000);
+                answered = true;
+            } catch (Exception e) {
+                answered = "HTTP 401".equals(e.getMessage());
+                if (!answered) log.append(Uri.parse(found).getHost()).append(": ").append(cause(e)).append('\n');
+                dns |= e instanceof java.net.UnknownHostException;
+            }
+            if (answered) {
+                p.edit().putString("public", found).putString("base", found).apply();
+                why = "";
+                return found;
+            }
+        }
+        why = log + (dns ? "Se for o DNS da operadora: Configurações do Android › Conexões › DNS privado › dns.google." : "");
+        return null;
     }
 
-    /// The newest address the PC posted for this code, or null. Topic and key as wire.rs `beacon_topic` and `seal`.
-    static String beacon(String code) {
+    /// The newest address the PC posted for this code, or null (none yet). Topic and key as wire.rs `beacon_topic` and
+    /// `seal`. Throws when ntfy.sh does not answer.
+    static String beacon(String code) throws Exception {
         if (code.isEmpty()) return null;
-        try {
-            java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
-            StringBuilder topic = new StringBuilder("orkestri-wire-");
-            byte[] t = sha.digest(("orkestri-wire-topic:" + code.toUpperCase()).getBytes("UTF-8"));
-            for (int i = 0; i < 16; i++) topic.append(String.format("%02x", t[i] & 255));
-            byte[] key = sha.digest(("orkestri-wire-key:" + code.toUpperCase()).getBytes("UTF-8"));
-            HttpURLConnection h = (HttpURLConnection) new URL("https://ntfy.sh/" + topic + "/json?poll=1&since=all").openConnection();
-            h.setConnectTimeout(5000);
-            h.setReadTimeout(8000);
-            String last = null;
-            try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(h.getInputStream(), "UTF-8"))) {
-                for (String line; (line = r.readLine()) != null; ) {
-                    JSONObject m = new JSONObject(line);
-                    if ("message".equals(m.optString("event"))) last = m.optString("message", null);
-                }
-            } finally {
-                h.disconnect();
+        java.security.MessageDigest sha = java.security.MessageDigest.getInstance("SHA-256");
+        StringBuilder topic = new StringBuilder("orkestri-wire-");
+        byte[] t = sha.digest(("orkestri-wire-topic:" + code.toUpperCase()).getBytes("UTF-8"));
+        for (int i = 0; i < 16; i++) topic.append(String.format("%02x", t[i] & 255));
+        byte[] key = sha.digest(("orkestri-wire-key:" + code.toUpperCase()).getBytes("UTF-8"));
+        HttpURLConnection h = (HttpURLConnection) new URL("https://ntfy.sh/" + topic + "/json?poll=1&since=all").openConnection();
+        h.setConnectTimeout(5000);
+        h.setReadTimeout(8000);
+        String last = null;
+        try (java.io.BufferedReader r = new java.io.BufferedReader(new java.io.InputStreamReader(h.getInputStream(), "UTF-8"))) {
+            for (String line; (line = r.readLine()) != null; ) {
+                JSONObject m = new JSONObject(line);
+                if ("message".equals(m.optString("event"))) last = m.optString("message", null);
             }
-            if (last == null) return null;
+        } finally {
+            h.disconnect();
+        }
+        if (last == null) return null;
+        try {
             byte[] sealed = android.util.Base64.decode(last, android.util.Base64.DEFAULT);
             javax.crypto.Cipher aes = javax.crypto.Cipher.getInstance("AES/GCM/NoPadding");
             aes.init(javax.crypto.Cipher.DECRYPT_MODE, new javax.crypto.spec.SecretKeySpec(key, "AES"), new javax.crypto.spec.GCMParameterSpec(128, sealed, 0, 12));

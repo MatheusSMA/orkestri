@@ -8,6 +8,14 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.154 (2026-12-10)
 
+### New
+
+- Sem nada tocando, a pílula da música fica no canto como uma nota: um clique faz ela crescer até a pílula e o player sobe.
+
+### Fixes
+
+- Orkestri Wire (app do celular): quando o PC não responde, a tela diz por quê em cada endereço (o DNS da rede não acha o nome, sem resposta, recusou, código HTTP) e indica o DNS privado quando a causa é o DNS da operadora.
+
 ### Extensions
 
 - orkestri.figcraft: FigCraft 0.20.0 (emoji colorido, placas de vídeo sem D3D12 de novo); a porta de controle só aceita os agentes do próprio card, por um token.

@@ -137,7 +137,9 @@ public final class MainActivity extends Activity {
                 // Own (owner report 2026-12-09, BUGS #538: from 5G to Wi-Fi it never came back): nothing answered, so it
                 // tries again by itself every 5 s while the app is in front (and again each time it comes to the front).
                 if (found == null) {
-                    if (!quiet) showWait("O PC não respondeu. Tentando de novo… (o Orkestri está aberto com o Wire ligado?)", false);
+                    // Own (BUGS #545): with why each address failed; the retries keep it current.
+                    if (!quiet || (pair != null && pair.getParent() != null))
+                        showWait("O PC não respondeu. Tentando de novo… (o Orkestri está aberto com o Wire ligado?)\n\n" + Wire.why, false);
                     if (!quiet) lost = true;
                     if (visible) root.postDelayed(retry, 5000);
                     return;
@@ -176,7 +178,7 @@ public final class MainActivity extends Activity {
                 }
                 @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                     if (r.isForMainFrame()) {
-                        showWait("O PC não respondeu. Tentando de novo… (o Orkestri está aberto com o Wire ligado?)", false);
+                        showWait("O PC não respondeu. Tentando de novo… (o Orkestri está aberto com o Wire ligado?)\n\n" + host + ": " + e.getDescription(), false);
                         lost = true;
                         if (visible) root.postDelayed(retry, 5000);
                     }

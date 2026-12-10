@@ -133,10 +133,21 @@ const SPOTIFY_GREEN: Color32 = Color32::from_rgb(0x1d, 0xb9, 0x54);
 
 // ---- the pill, in the corner ----
 
-/// The width the pill takes in the corner: while the extension is on and something plays or a music card exists.
+const PILL: f32 = 280.0;
+const NOTE: f32 = 34.0;
+
+/// The width the pill takes in the corner while the extension is on: whole while something plays, a music card exists
+/// or its player is open; else (owner request 2026-12-10, BUGS #546: with no media the pill went away, and the music
+/// with it) a note that grows into the pill when pressed.
 pub fn pill_width(app: &App, ctx: &egui::Context) -> Option<f32> {
+    if !on(app) {
+        return None;
+    }
     let card = || app.store.state.workspaces.iter().flat_map(|w| w["nodes"].as_array().into_iter().flatten()).any(|n| n["content"]["kind"] == "music");
-    (on(app) && (playing_now(ctx).is_some() || card())).then_some(280.0)
+    let open = ctx.data(|d| d.get_temp(Id::NULL.with("ork-music-open"))).unwrap_or(false);
+    let whole = open || playing_now(ctx).is_some() || card();
+    let k = ctx.animate_bool_with_time_and_easing(Id::NULL.with("ork-music-grow"), whole, crate::ui::motion::DURATION * 1.6, crate::ui::motion::ease);
+    Some(NOTE + (PILL - NOTE) * k)
 }
 
 /// The pill at `rect`: what plays (its cover, title, artist), back, play/pause, next. A press on it opens the card's
@@ -154,33 +165,42 @@ pub fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, overlays: &mut Vec<R
     overlays.push(rect);
     let open_id = Id::NULL.with("ork-music-open");
     let mut open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(false);
-    let body = ui.interact(Rect::from_min_max(rect.min, Pos2::new(rect.right() - 84.0, rect.bottom())), Id::NULL.with("ork-music-pill"), Sense::click())
+    // The note (BUGS #546), or the pill growing from it: a press anywhere on it opens the player.
+    let whole = rect.width() >= PILL - 0.5;
+    let body = ui.interact(if whole { Rect::from_min_max(rect.min, Pos2::new(rect.right() - 84.0, rect.bottom())) } else { rect }, Id::NULL.with("ork-music-pill"), Sense::click())
         .on_hover_cursor(egui::CursorIcon::PointingHand);
     if body.clicked() {
         open = !open;
     }
+    if !whole {
+        app.glyphs.paint(ui, "music", Pos2::new(rect.left() + 10.0, rect.center().y - 7.0), 14.0, 2.0, if body.hovered() { t.fg } else { t.fg_muted });
+    }
     let (title, artist, playing, file, _, source) = now.clone().unwrap_or((String::new(), String::new(), false, String::new(), String::new(), Source::System));
-    let pic = Rect::from_center_size(Pos2::new(rect.left() + 19.0, rect.center().y), Vec2::splat(24.0));
-    cover(app, ui, pic, 1.0, &file, t.accent);
-    let (line1, line2) = if title.is_empty() { ("Música".to_owned(), "nada tocando".to_owned()) } else { (title, artist) };
-    let room = rect.width() - 38.0 - 84.0;
-    let (f1, f2) = (egui::FontId::proportional(11.5), egui::FontId::proportional(10.0));
-    let (l1, l2) = (cut(ui, &line1, &f1, room), cut(ui, &line2, &f2, room));
-    let p = ui.painter();
-    p.text(Pos2::new(rect.left() + 37.0, rect.center().y - if l2.is_empty() { 0.0 } else { 6.5 }), Align2::LEFT_CENTER, l1, f1, t.fg);
-    if !l2.is_empty() {
-        p.text(Pos2::new(rect.left() + 37.0, rect.center().y + 7.0), Align2::LEFT_CENTER, l2, f2, t.fg_muted);
+    if whole {
+        let pic = Rect::from_center_size(Pos2::new(rect.left() + 19.0, rect.center().y), Vec2::splat(24.0));
+        cover(app, ui, pic, 1.0, &file, t.accent);
+        let (line1, line2) = if title.is_empty() { ("Música".to_owned(), "nada tocando".to_owned()) } else { (title, artist) };
+        let room = rect.width() - 38.0 - 84.0;
+        let (f1, f2) = (egui::FontId::proportional(11.5), egui::FontId::proportional(10.0));
+        let (l1, l2) = (cut(ui, &line1, &f1, room), cut(ui, &line2, &f2, room));
+        let p = ui.painter();
+        p.text(Pos2::new(rect.left() + 37.0, rect.center().y - if l2.is_empty() { 0.0 } else { 6.5 }), Align2::LEFT_CENTER, l1, f1, t.fg);
+        if !l2.is_empty() {
+            p.text(Pos2::new(rect.left() + 37.0, rect.center().y + 7.0), Align2::LEFT_CENTER, l2, f2, t.fg_muted);
+        }
+        if let Some(action) = controls(app, ui, Pos2::new(rect.right() - 44.0, rect.center().y), 1.0, playing, Id::NULL.with("ork-music-pill-tools"))
+            && now.is_some() {
+            act(ui.ctx(), &source, action);
+        }
     }
-    if let Some(action) = controls(app, ui, Pos2::new(rect.right() - 44.0, rect.center().y), 1.0, playing, Id::NULL.with("ork-music-pill-tools"))
-        && now.is_some() {
-        act(ui.ctx(), &source, action);
-    }
-    if !open {
+    // The player rises and fades in (BUGS #546), and out when closed.
+    let shown = ui.ctx().animate_bool_with_time_and_easing(Id::NULL.with("ork-music-panel-shown"), open, crate::ui::motion::DURATION * 1.6, crate::ui::motion::ease);
+    if shown <= 0.0 {
         ui.data_mut(|d| d.insert_temp(open_id, false));
         return;
     }
     // The player above the pill, its right edge with the pill's: the provider of what plays.
-    let panel = Rect::from_min_size(Pos2::new(rect.right() - 380.0, rect.top() - 8.0 - 500.0), Vec2::new(380.0, 500.0));
+    let panel = Rect::from_min_size(Pos2::new(rect.right() - 380.0, rect.top() - 8.0 - 500.0 + (1.0 - shown) * 16.0), Vec2::new(380.0, 500.0));
     overlays.push(panel);
     let service_id = Id::NULL.with("ork-music-panel-service");
     let fallback = match source { Source::Spotify => "spotify", Source::System if now.is_some() => "system", _ => "youtube" };
@@ -188,6 +208,7 @@ pub fn corner(app: &mut App, ui: &mut egui::Ui, rect: Rect, overlays: &mut Vec<R
     let all: Vec<String> = PROVIDERS.iter().map(|p| p.0.to_owned()).collect();
     egui::Area::new(Id::NULL.with("ork-music-panel")).order(egui::Order::Foreground).fixed_pos(panel.min).constrain(false).show(ui.ctx(), |ui| {
         ui.set_min_size(panel.size());
+        ui.set_opacity(shown);
         let _ = ui.interact(panel, Id::NULL.with("ork-music-panel-bg"), Sense::click());
         draw::rounded(ui, panel, 12.0, t.bg_elevated, Stroke::new(1.0, t.border));
         let head = Rect::from_min_size(panel.min, Vec2::new(panel.width(), 36.0));

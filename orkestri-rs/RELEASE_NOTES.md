@@ -22,6 +22,14 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.154 (2026-12-10)
 
+### New
+
+- With nothing playing, the music pill stays in the corner as a note: a press grows it into the pill and the player rises in.
+
+### Fixes
+
+- Orkestri Wire (phone app): when the PC does not answer, the screen says why for each address (the network's DNS does not find the name, no answer, refused, HTTP status), and points to Private DNS when the carrier's DNS is the cause.
+
 ### Extensions
 
 - orkestri.figcraft: FigCraft 0.20.0 (colour emoji, graphics cards without D3D12 again); its control port takes only the card's own agents, by a token.
