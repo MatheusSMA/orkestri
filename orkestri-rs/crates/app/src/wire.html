@@ -1585,7 +1585,7 @@ function down(e) {
   // Own (owner report 2026-11-27, BUGS #367): the chosen card moves by its title row (or held down); a finger on its
   // body (a terminal's lines) pans as on any card, the window staying where it is.
   const head = !!e.target.closest(".ch");
-  g = c ? { type: "card", id: c.id, x0: p.x, y0: p.y, cx: c.x, cy: c.y, nx: c.x, ny: c.y, moved: false, move: S.selected === c.id && head } : { type: "pan", x0: p.x, y0: p.y, px: S.panX, py: S.panY, moved: false };
+  g = c ? { type: "card", id: c.id, x0: p.x, y0: p.y, cx: c.x, cy: c.y, nx: c.x, ny: c.y, moved: false, move: S.selected === c.id && head, trail: [] } : { type: "pan", x0: p.x, y0: p.y, px: S.panX, py: S.panY, moved: false };
   const body = c && S.selected === c.id && e.target.closest(".nb, .lb, .tc");
   if (body && body.scrollHeight > body.clientHeight + 2) g.body = body;
   if (c) g.timer = setTimeout(() => { if (g && g.id === c.id && !g.moved) { g.long = true; g.move = true; buzz("lift"); S.connectFrom = null; select(c.id, true); } }, 460);
@@ -1628,7 +1628,11 @@ function move(e) {
   if (g.type === "card" && !g.moved && !g.long && g.body && Math.abs(dy) > Math.abs(dx)) { clearTimeout(g.timer); g = { type: "scroll", el: g.body, y0: g.y0, st: g.body.scrollTop, moved: true }; }
   if (g.type === "scroll") { g.el.scrollTop = g.st - (p.y - g.y0); return; }
   if (!g.moved) { g.moved = true; clearTimeout(g.timer); if (g.type === "card") { const el = cardEls.get(g.id); if (el) el.classList.add("drag"); } }
-  if (g.type === "card") { g.nx = g.cx + dx / (S.zoom * U); g.ny = g.cy + dy / (S.zoom * U); }
+  if (g.type === "card") {
+    g.nx = g.cx + dx / (S.zoom * U); g.ny = g.cy + dy / (S.zoom * U);
+    g.trail.push([performance.now(), g.nx, g.ny, p.x, p.y]);
+    if (g.trail.length > 40) g.trail.shift();
+  }
   else { S.panX = g.px + dx; S.panY = g.py + dy; }
   tick();
 }
@@ -1639,6 +1643,17 @@ function resized() {
   if (!r || r.type !== "resize") return;
   if (r.nx !== r.cx || r.ny !== r.cy) edit({ op: "move", id: r.id, x: r.nx, y: r.ny });
   if (r.nw !== r.w0 || r.nh !== r.h0) { edit({ op: "resize", id: r.id, w: r.nw, h: r.nh }); buzz("drop"); }
+}
+/// Own (owner checklist 2026-12-10, BUGS #547): a lifting finger slides its touch a few pixels (mostly up, the
+/// fingertip's way) in its last moves: the card stays where the finger rested 50 ms before the lift. A finger still
+/// moving then (more than 4 px in the 100 ms before) or one that slid 16 px or more is a real move, kept.
+function settle(d, now) {
+  const t = d.trail || [], end = t[t.length - 1];
+  let i = t.length - 1;
+  while (i >= 0 && now - t[i][0] < 50) i--;
+  const rest = t[i], off = (s) => Math.hypot(s[3] - rest[3], s[4] - rest[4]);
+  if (!end || !rest || off(end) >= 16 || t.slice(0, i).some((s) => rest[0] - s[0] < 100 && off(s) > 4)) return;
+  d.nx = rest[1]; d.ny = rest[2];
 }
 function drop() {
   const el = cardEls.get(g.id);
@@ -1661,7 +1676,7 @@ function release(e) {
   clearTimeout(g.timer);
   const was = g;
   if (was.type === "card") {
-    if (was.moved) drop();
+    if (was.moved) { if (e.pointerType === "touch") settle(was, performance.now()); drop(); }
     g = null;
     if (!was.moved && !was.long && e.type === "pointerup") tapCard(was.id);
     else if (was.moved) renderCanvas();

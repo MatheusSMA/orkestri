@@ -15,6 +15,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### Fixes
 
 - Orkestri Wire (app do celular): quando o PC não responde, a tela diz por quê em cada endereço (o DNS da rede não acha o nome, sem resposta, recusou, código HTTP) e indica o DNS privado quando a causa é o DNS da operadora.
+- Orkestri Wire: o card arrastado no celular fica exatamente onde o dedo soltou (o escorregão do dedo ao levantar não empurra mais ele pra cima).
 
 ### Extensions
 
