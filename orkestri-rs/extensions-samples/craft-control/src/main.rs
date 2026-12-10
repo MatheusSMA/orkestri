@@ -3,8 +3,8 @@
 //! `--control` port) and ORKESTRI_TOKEN (the token the package gave it). It speaks the apps' JSON-lines control
 //! protocol on 127.0.0.1 (one request, one reply line); its output is the reply's result, exit code 1 the error.
 //!
-//! `--auth`: how the app checks the token: `none` (FigCraft, VectorCraft, SoundCraft, DeckCraft), `line` (a first
-//! `auth` line: GridCraft, WordCraft, PhotoCraft), `field` (a `token` in each request: FilmCraft), `tools` (AniCraft:
+//! `--auth`: how the app checks the token: `none` (VectorCraft, SoundCraft, DeckCraft), `line` (a first
+//! `auth` line: GridCraft, WordCraft, PhotoCraft), `field` (a `token` in each request: FilmCraft, FigCraft), `tools` (AniCraft:
 //! `token` in each request, and everything through `tools.call`).
 //!
 //! Ops: `run <command> [json]` (an engine command), `call <method> [json]` (a control method), `commands [search]`,

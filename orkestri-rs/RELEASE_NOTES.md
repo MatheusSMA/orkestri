@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.154 (2026-12-10)
+
+### Extensions
+
+- orkestri.figcraft: FigCraft 0.20.0 (colour emoji, graphics cards without D3D12 again); its control port takes only the card's own agents, by a token.
+
 ## 0.1.153 (2026-12-09)
 
 ### New

@@ -11,7 +11,7 @@ OUT = os.path.dirname(HERE)
 # name, id, version, tag, sha256, size, strip, glyph, auth, token env, what it is (en), file types,
 # open / new / save, one visible example
 APPS = [
-    ("FigCraft", "figcraft", "0.18.1", "83bb030f37c3a28d80ca36c266ed743fc7247a985bc80ecbedac10f56088d007", 102096096, 1, "pencil-ruler", "none", None,
+    ("FigCraft", "figcraft", "0.20.0", "42d1f0e59fc63ee5003c84bc7c819774f07b975be873d7a792ba7f8aeb614e3c", 127910777, 1, "pencil-ruler", "field", "FIGCRAFT_CONTROL_TOKEN",
      "interface design and prototyping (a Figma-like editor)", ".figcraft (opens .fig, .penpot, .sketch, .svg; exports png, jpg, svg, pdf, webp)",
      "run file.open {\"path\":\"C:/x/a.figcraft\"}", "run file.new {}", "run file.saveAs {\"path\":\"C:/x/a.figcraft\"}",
      "run node.create {\"type\":\"rectangle\",\"x\":100,\"y\":100,\"width\":200,\"height\":120}"),
@@ -76,17 +76,21 @@ SCALE = {
     "gridcraft": {"scale": ["run", "view.interfaceScale", '{"percent":${scalePercent}}'], "scaleRange": [75, 200]},
 }
 
+# The packages that moved on alone: their version and the registry release that holds their build.
+PACKAGE = {"figcraft": ("1.3.0", "craft-orkestri-2026-12-10"), "photocraft": ("1.2.6", "craft-orkestri-2026-11-29")}
+
 for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open_, new_, save_, example) in APPS:
     ext = f"orkestri.{app}"
     dest = os.path.join(OUT, ext)
     os.makedirs(dest, exist_ok=True)
     # BUGS #397: our own builds (tools/craft in the registry repo): the apps take Orkestri's colours from ORKESTRI_THEME_FILE.
-    url = f"https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-29/{app}-{ver}-orkestri-windows-x64-portable.zip"
+    package, tag = PACKAGE.get(app, ("1.2.5", "craft-orkestri-2026-11-29"))
+    url = f"https://github.com/MatheusSMA/orkestri-extensions/releases/download/{tag}/{app}-{ver}-orkestri-windows-x64-portable.zip"
     exe = "${appPath}/" + f"{app}.exe"
     # BUGS #397: the folder of the apps' themes, where Orkestri writes its own (they follow the canvas's colours).
     env = {**({token_env: "${token}"} if token_env else {}), "CRAFT_SUITE_DIR": "${dataPath}/themes", "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json", "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"}
     manifest = {
-        "id": ext, "name": name, "version": "1.2.5", "publisher": "orkestri",
+        "id": ext, "name": name, "version": package, "publisher": "orkestri",
         "author": "ArtCraft (storytold)", "authorUrl": f"https://github.com/storytold/{app}",
         "description": f"{name}, {what}, open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. "
                        f"Installing it downloads {name} {ver} for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). "
@@ -97,8 +101,8 @@ for (name, app, ver, sha, size, strip, glyph, auth, token_env, what, files, open
         "contributes": {"apps": [{
             "id": app, "name": name, "icon": glyph, "window": True, "port": "auto",
             "download": {"url": url, "sha256": sha, "size": size, "version": f"{ver}-orkestri", **({"strip": strip} if strip else {})},
-            # PhotoCraft and FigCraft read and write files only under the folders given at launch: the card's folder.
-            "command": exe, "args": ["--control", "${port}", *(["--automation-read-root", "${folder}", "--automation-write-root", "${folder}"] if app in ("photocraft", "figcraft") else []), "${file}"],
+            # No --automation-read-root/--automation-write-root: agents open and export files in any folder (1.2.6).
+            "command": exe, "args": ["--control", "${port}", "${file}"],
             **({"env": env} if env else {}),
             "controller": {"command": "${extensionPath}/controller.exe", "args": ["--auth", auth]},
             **({"views": {"result": VIEWS[app][0], "tools": VIEWS[app][1], **SCALE.get(app, {})}} if app in VIEWS else {}),
@@ -134,8 +138,9 @@ It wears Orkestri's colours (its theme "Orkestri", kept in step with the canvas)
 [{name}](https://github.com/storytold/{app}) by ArtCraft, {what}, as its own window inside an Orkestri card: no web
 page, no server you open. MIT or Apache-2.0. Not made or endorsed by ArtCraft.
 
-- **Installing it** downloads `{app}-{ver}-windows-x64-portable.zip` from {name}'s GitHub release, checked against its
-  pinned size and sha256, unpacked into Orkestri's own folder. Nothing is installed on the computer.
+- **Installing it** downloads `{app}-{ver}-orkestri-windows-x64-portable.zip` ({name} {ver} built with Orkestri's
+  colours) from the registry's release, checked against its pinned size and sha256, unpacked
+  into Orkestri's own folder. Nothing is installed on the computer.
 - **Each card** runs its own {name}, started with `--control <port>` on 127.0.0.1 only{" and a token Orkestri makes for it (`" + token_env + "`)" if token_env else ""}.
   The person sees only the window; the port is how the card's agents reach it.
 - **Agents** (`AGENTS.md`): `orkestri app "{name}" [file]` opens the card beside the agent, linked to it;

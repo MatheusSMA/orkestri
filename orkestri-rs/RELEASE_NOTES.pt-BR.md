@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.154 (2026-12-10)
+
+### Extensions
+
+- orkestri.figcraft: FigCraft 0.20.0 (emoji colorido, placas de vídeo sem D3D12 de novo); a porta de controle só aceita os agentes do próprio card, por um token.
+
 ## 0.1.153 (2026-12-09)
 
 ### New

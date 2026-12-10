@@ -1,11 +1,11 @@
 {
   "id": "orkestri.figcraft",
   "name": "FigCraft",
-  "version": "1.2.5",
+  "version": "1.3.0",
   "publisher": "orkestri",
   "author": "ArtCraft (storytold)",
   "authorUrl": "https://github.com/storytold/figcraft",
-  "description": "FigCraft, interface design and prototyping (a Figma-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads FigCraft 0.18.1 for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
+  "description": "FigCraft, interface design and prototyping (a Figma-like editor), open source (MIT or Apache-2.0), as its own window inside a card: nothing runs in a browser. Installing it downloads FigCraft 0.20.0 for Windows x64, built by Orkestri from its source with Orkestri's colours (pinned sha256). Linked agents open it beside them and work in it while you watch. Not made or endorsed by ArtCraft.",
   "minAppVersion": "0.1.106",
   "icon": "icon.png",
   "kinds": [
@@ -29,23 +29,20 @@
         "window": true,
         "port": "auto",
         "download": {
-          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-11-29/figcraft-0.18.1-orkestri-windows-x64-portable.zip",
-          "sha256": "83bb030f37c3a28d80ca36c266ed743fc7247a985bc80ecbedac10f56088d007",
-          "size": 102096096,
-          "version": "0.18.1-orkestri",
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/craft-orkestri-2026-12-10/figcraft-0.20.0-orkestri-windows-x64-portable.zip",
+          "sha256": "42d1f0e59fc63ee5003c84bc7c819774f07b975be873d7a792ba7f8aeb614e3c",
+          "size": 127910777,
+          "version": "0.20.0-orkestri",
           "strip": 1
         },
         "command": "${appPath}/figcraft.exe",
         "args": [
           "--control",
           "${port}",
-          "--automation-read-root",
-          "${folder}",
-          "--automation-write-root",
-          "${folder}",
           "${file}"
         ],
         "env": {
+          "FIGCRAFT_CONTROL_TOKEN": "${token}",
           "CRAFT_SUITE_DIR": "${dataPath}/themes",
           "CRAFT_VERSIONS_FILE": "${dataPath}/versions.json",
           "ORKESTRI_THEME_FILE": "${dataPath}/themes/library/orkestri.json"
@@ -54,7 +51,7 @@
           "command": "${extensionPath}/controller.exe",
           "args": [
             "--auth",
-            "none"
+            "field"
           ]
         },
         "views": {
