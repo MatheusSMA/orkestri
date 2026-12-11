@@ -25,6 +25,7 @@ outside a bullet list, or an extension bullet without its id.
 ### Fixes
 
 - Orkestri Wire: up to 4 devices at once (it was 2): a tablet no longer takes the phone's place.
+- Orkestri Wire (phone app): a device paired once stays paired: it keeps its own key, so a PC restart, a new tunnel address or a new access code no longer asks for the QR code again (only Desconectar does).
 
 ## 0.1.154 (2026-12-10)
 

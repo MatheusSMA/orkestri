@@ -176,6 +176,9 @@ public final class MainActivity extends Activity {
                     try { startActivity(new Intent(Intent.ACTION_VIEW, r.getUrl())); } catch (Exception ignored) {}
                     return true;
                 }
+                @Override public void onPageFinished(WebView v, String url) {
+                    Wire.keepToken(MainActivity.this, url);
+                }
                 @Override public void onReceivedError(WebView v, WebResourceRequest r, WebResourceError e) {
                     if (r.isForMainFrame()) {
                         showWait("O PC não respondeu. Tentando de novo… (o Orkestri está aberto com o Wire ligado?)\n\n" + host + ": " + e.getDescription(), false);
@@ -192,6 +195,7 @@ public final class MainActivity extends Activity {
         }
         clear();
         root.addView(web, new FrameLayout.LayoutParams(-1, -1));
+        Wire.giveToken(this, to);
         web.loadUrl(to + "/?k=" + Uri.encode(Wire.prefs(this).getString("code", "")) + "&d=" + Uri.encode(Wire.client(this)));
         WatchService.update(this);
     }

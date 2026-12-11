@@ -53,6 +53,8 @@ struct Job {
 
 static JOBS: Mutex<Vec<Job>> = Mutex::new(Vec::new());
 static CODE: Mutex<String> = Mutex::new(String::new());
+/// Own (BUGS #551): preference `wireBeaconKey`, made once and kept through new codes.
+static BEACON_KEY: Mutex<String> = Mutex::new(String::new());
 static CONTEXT: OnceLock<egui::Context> = OnceLock::new();
 /// The server running: its stop flag.
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
@@ -200,17 +202,20 @@ fn beacon(address: String) {
         // Own (owner report 2026-12-11, BUGS #548): the post right after the computer started failed and was never tried
         // again, so ntfy had no address and the phone away from home lost the PC until the next start. It is tried again
         // every 30 s until ntfy takes it (`-f`: an HTTP error is a failure too).
-        let mut posted = false;
-        if !code.is_empty() {
+        // Own (owner request 2026-12-11, BUGS #551): also under the PC's beacon key, which a new code does not change: a
+        // device paired once (it learns the key from /api/ping) finds the PC with it even after the code changed.
+        let key = BEACON_KEY.lock().unwrap().clone();
+        let mut posted = true;
+        for secret in [code, key].into_iter().filter(|s| !s.is_empty()) {
             let mut c = std::process::Command::new("curl");
-            c.args(["-s", "-f", "-m", "20", "-d", &seal(&code, &address), &format!("https://ntfy.sh/{}", beacon_topic(&code))])
+            c.args(["-s", "-f", "-m", "20", "-d", &seal(&secret, &address), &format!("https://ntfy.sh/{}", beacon_topic(&secret))])
                 .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
             // Windows' curl checks the certificate's revocation, which fails while the network is still coming up.
             #[cfg(windows)]
             c.arg("--ssl-no-revoke");
             #[cfg(windows)]
             ork_os::NoWindow::no_window(&mut c);
-            posted = c.status().is_ok_and(|s| s.success());
+            posted &= c.status().is_ok_and(|s| s.success());
         }
         std::thread::sleep(Duration::from_secs(if posted { 6 * 3600 } else { 30 }));
         // ponytail: the address is posted again only while the tunnel still has it.
@@ -324,6 +329,15 @@ pub fn frame(app: &mut App, ui: &egui::Ui) {
     let p = &app.store.state.preferences;
     let on = p["wireEnabled"] == true;
     *CODE.lock().unwrap() = p["wireCode"].as_str().unwrap_or_default().to_owned();
+    match p["wireBeaconKey"].as_str().filter(|k| !k.is_empty()) {
+        Some(k) => *BEACON_KEY.lock().unwrap() = k.to_owned(),
+        None if on => {
+            let _ = app.store.set_preferences(json!({ "wireBeaconKey": ork_ext::new_id().replace('-', "") }));
+            return;
+        }
+        None => {}
+    }
+    let p = &app.store.state.preferences;
     // Own (BUGS #538): a device's last tokens (one per address of this PC it reached) all let it in.
     *DEVICES.lock().unwrap() = p["wireDevices"].as_array().into_iter().flatten().flat_map(|d| {
         let id = d["id"].as_str().unwrap_or_default();
@@ -1380,7 +1394,9 @@ fn serve(mut stream: TcpStream, peer: IpAddr) {
         _ if !known => (401, "text/plain", b"code".to_vec()),
         // Own (BUGS #339): the tunnel's address, new each time Orkestri starts: the Android app learns it while home.
         // Own (BUGS #538): and its overlay network's (NetBird), tried last.
-        ("GET", "/api/ping") => ok(json!({ "ok": true, "public": external().ok().flatten(), "overlay": overlay_address().map(|ip| format!("{ip}:{}", port())) })),
+        // Own (BUGS #551): and the beacon key, to a paired device only (not to a code alone).
+        ("GET", "/api/ping") => ok(json!({ "ok": true, "public": external().ok().flatten(), "overlay": overlay_address().map(|ip| format!("{ip}:{}", port())),
+            "beacon": device.is_some().then(|| BEACON_KEY.lock().unwrap().clone()).filter(|k| !k.is_empty()) })),
         ("POST", "/api/upload") => upload(query, &body),
         ("GET", "/api/img") => picture(query),
         // Own (BUGS #352): the phone's last touches before a frozen canvas, kept for reading (200 KB at most).

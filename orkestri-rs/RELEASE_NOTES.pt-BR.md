@@ -11,6 +11,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### Fixes
 
 - Orkestri Wire: até 4 aparelhos ao mesmo tempo (eram 2): o tablet não toma mais o lugar do celular.
+- Orkestri Wire (app do celular): o aparelho pareado uma vez fica pareado: ele guarda a própria chave, então reiniciar o PC, um endereço novo do túnel ou um código de acesso novo não pedem mais o QR code de novo (só o Desconectar).
 
 ## 0.1.154 (2026-12-10)
 

@@ -111,7 +111,7 @@ final class Wire {
     }
 
     static void forget(Context c) {
-        prefs(c).edit().remove("code").remove("public").remove("lan").remove("overlay").remove("base").apply();
+        prefs(c).edit().remove("code").remove("public").remove("lan").remove("overlay").remove("base").remove("token").remove("beacon").apply();
     }
 
     /// A text field of the PC's answer; "" when it is null (optString gives "null" then).
@@ -153,6 +153,9 @@ final class Wire {
                 SharedPreferences.Editor e = p.edit().putString("base", base);
                 if (!now.isEmpty()) e.putString("public", now);
                 if (!overlay.isEmpty()) e.putString("overlay", overlay);
+                // Own (BUGS #551): the PC's beacon key, given to a paired device; it outlives a new code.
+                String key = text(r, "beacon");
+                if (!key.isEmpty()) e.putString("beacon", key);
                 e.apply();
                 why = "";
                 return base;
@@ -167,7 +170,10 @@ final class Wire {
         // sealed with the access code (wire.rs `beacon`).
         String found = null;
         try {
-            found = beacon(p.getString("code", ""));
+            // Own (BUGS #551): the beacon key first (a code changed since does not lose the PC), then the code.
+            String key = p.getString("beacon", "");
+            if (!key.isEmpty()) found = beacon(key);
+            if (found == null) found = beacon(p.getString("code", ""));
         } catch (Exception e) {
             log.append("ntfy.sh: ").append(cause(e)).append('\n');
             dns |= e instanceof java.net.UnknownHostException;
@@ -225,6 +231,29 @@ final class Wire {
         }
     }
 
+    /// Own (owner request 2026-12-11, BUGS #551: "uma vez conectado nao perde o codigo nem desconecta"): the device's
+    /// token the PC gave the page (cookie `ork_dev`), kept by the app and given to each new address of the PC, so a new
+    /// tunnel address or a new access code does not make it pair again.
+    static void keepToken(Context c, String url) {
+        String jar = android.webkit.CookieManager.getInstance().getCookie(url);
+        if (jar == null) return;
+        for (String kv : jar.split(";")) {
+            kv = kv.trim();
+            if (kv.startsWith("ork_dev=") && kv.length() > 8) {
+                prefs(c).edit().putString("token", kv.substring(8)).apply();
+                return;
+            }
+        }
+    }
+
+    static void giveToken(Context c, String base) {
+        String token = prefs(c).getString("token", "");
+        if (token.isEmpty()) return;
+        android.webkit.CookieManager m = android.webkit.CookieManager.getInstance();
+        m.setCookie(base, "ork_dev=" + token + "; Max-Age=31536000; Path=/; HttpOnly");
+        m.flush();
+    }
+
     static String get(Context c, String base, String path, int timeout) throws Exception {
         return call(c, base, path, null, timeout);
     }
@@ -240,7 +269,9 @@ final class Wire {
             h.setReadTimeout(timeout * 2);
             // Own (BUGS #366): the device's own token, the cookie the page was given (the code alone no longer reads).
             String jar = android.webkit.CookieManager.getInstance().getCookie(base);
-            h.setRequestProperty("Cookie", jar != null ? jar : "ork_wire=" + prefs(c).getString("code", ""));
+            // Own (BUGS #551): the device's token, kept by the app, lets it in at any address of the PC.
+            String token = prefs(c).getString("token", "");
+            h.setRequestProperty("Cookie", !token.isEmpty() ? "ork_dev=" + token + "; ork_wire=" + prefs(c).getString("code", "") : jar != null ? jar : "ork_wire=" + prefs(c).getString("code", ""));
             if (json != null) {
                 h.setRequestMethod("POST");
                 h.setDoOutput(true);
