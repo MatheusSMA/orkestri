@@ -15,7 +15,8 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### Fixes
 
 - Orkestri Wire (app do celular): quando o PC não responde, a tela diz por quê em cada endereço (o DNS da rede não acha o nome, sem resposta, recusou, código HTTP) e indica o DNS privado quando a causa é o DNS da operadora.
-- Orkestri Wire: o card arrastado no celular fica exatamente onde o dedo soltou (o escorregão do dedo ao levantar não empurra mais ele pra cima).
+- Orkestri Wire: depois que o PC reinicia, o celular fora de casa acha ele de novo: o endereço novo do PC é postado até chegar (era tentado uma vez só, logo no início, e se perdia quando a rede ainda não estava pronta).
+- Orkestri Wire: o card arrastado no celular fica exatamente onde o dedo soltou (o escorregão do dedo ao levantar não empurra mais ele pra cima), e ele não encolhe mais de volta ao ser solto.
 
 ### Extensions
 

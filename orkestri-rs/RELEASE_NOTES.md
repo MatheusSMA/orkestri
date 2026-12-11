@@ -29,7 +29,8 @@ outside a bullet list, or an extension bullet without its id.
 ### Fixes
 
 - Orkestri Wire (phone app): when the PC does not answer, the screen says why for each address (the network's DNS does not find the name, no answer, refused, HTTP status), and points to Private DNS when the carrier's DNS is the cause.
-- Orkestri Wire: a card dragged on the phone stays exactly where the finger let it go (the finger's last slide as it lifts no longer nudges it up).
+- Orkestri Wire: after the PC restarts, the phone away from home finds it again: the PC's new address is posted until it goes through (it was tried once, right at start, and lost when the network was not up yet).
+- Orkestri Wire: a card dragged on the phone stays exactly where the finger let it go (the finger's last slide as it lifts no longer nudges it up), and it no longer shrinks back into place as it is let go.
 
 ### Extensions
 

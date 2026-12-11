@@ -197,15 +197,22 @@ pub fn seal(code: &str, text: &str) -> String {
 fn beacon(address: String) {
     std::thread::spawn(move || loop {
         let code = CODE.lock().unwrap().clone();
+        // Own (owner report 2026-12-11, BUGS #548): the post right after the computer started failed and was never tried
+        // again, so ntfy had no address and the phone away from home lost the PC until the next start. It is tried again
+        // every 30 s until ntfy takes it (`-f`: an HTTP error is a failure too).
+        let mut posted = false;
         if !code.is_empty() {
             let mut c = std::process::Command::new("curl");
-            c.args(["-s", "-m", "20", "-d", &seal(&code, &address), &format!("https://ntfy.sh/{}", beacon_topic(&code))])
+            c.args(["-s", "-f", "-m", "20", "-d", &seal(&code, &address), &format!("https://ntfy.sh/{}", beacon_topic(&code))])
                 .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+            // Windows' curl checks the certificate's revocation, which fails while the network is still coming up.
+            #[cfg(windows)]
+            c.arg("--ssl-no-revoke");
             #[cfg(windows)]
             ork_os::NoWindow::no_window(&mut c);
-            let _ = c.status();
+            posted = c.status().is_ok_and(|s| s.success());
         }
-        std::thread::sleep(Duration::from_secs(6 * 3600));
+        std::thread::sleep(Duration::from_secs(if posted { 6 * 3600 } else { 30 }));
         // ponytail: the address is posted again only while the tunnel still has it.
         let current = TUNNEL.lock().unwrap().as_ref().and_then(|(_, u)| u.lock().unwrap().clone());
         if current.as_deref() != Some(address.as_str()) {

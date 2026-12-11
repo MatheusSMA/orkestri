@@ -169,7 +169,8 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
   .rh[data-e=l], .rh[data-e=r] { top: var(--s); bottom: var(--s); width: var(--t); }
   .rh[data-e=l] { left: 0; } .rh[data-e=r] { right: 0; }
   .c.from { border: 2px dashed var(--accent); }
-  .c.drag { transition: scale .18s var(--ease), box-shadow .18s; scale: 1.04; box-shadow: 0 16px 36px rgba(0,0,0,.55), 0 0 0 1px var(--accent); z-index: 99999 !important; }
+  /* Own (owner checklist 2026-12-11, BUGS #549): no lift scale: the card no longer shifts as it is let go. */
+  .c.drag { transition: box-shadow .18s; box-shadow: 0 16px 36px rgba(0,0,0,.55), 0 0 0 1px var(--accent); z-index: 99999 !important; }
   .c .ch { height: 26px; padding: 0 9px; background: var(--head); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 6px; font-size: 11.5px; font-weight: 600; flex-shrink: 0; }
   .c .ch span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .c .tb { padding: 7px 9px; font-size: 10px; line-height: 1.5; color: var(--soft2); display: flex; flex-direction: column; min-width: 0; }
