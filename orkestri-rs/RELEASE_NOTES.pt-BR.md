@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.156 (2026-12-11)
+
+### Fixes
+
+- Um dropdown que ficou aberto quando o campo dele sumiu (o Motor do formulário do portal, ao remover a extensão Servo) não impede mais os outros dropdowns de abrirem.
+
 ## 0.1.155 (2026-12-11)
 
 ### Fixes

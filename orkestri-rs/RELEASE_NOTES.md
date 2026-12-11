@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.156 (2026-12-11)
+
+### Fixes
+
+- A dropdown left open when its field went away (the portal form's Engine as the Servo extension was removed) no longer keeps every other dropdown from opening.
+
 ## 0.1.155 (2026-12-11)
 
 ### Fixes

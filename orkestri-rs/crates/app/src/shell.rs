@@ -1372,7 +1372,9 @@ pub fn select(app: &mut App, ui: &mut egui::Ui, id: Id, rect: Rect, radius: f32,
     let label = options.get(chosen).map_or("", |o| o.0.as_str());
     draw::text(ui, rect.left() + 1.0 + pad, rect.center().y - line / 2.0, line, label, font, t.fg.gamma_multiply(a), Align2::LEFT_TOP, Some(rect.width() - pad - chevron - 12.0));
     app.glyphs.paint(ui, "chevron-down", Pos2::new(rect.right() - chevron - 9.75, rect.center().y - 4.875), 9.75, 2.0, t.fg_muted.gamma_multiply(a));
-    if r.clicked() && app.shell.select.is_none() {
+    // Own (owner report 2026-12-11, BUGS #552): another select left open (its field gone, as the portal form's Motor once
+    // the Servo extension was removed) no longer keeps every select shut: a click opens this one in its place.
+    if r.clicked() && !matches!(&app.shell.select, Some((open, _)) if *open == id) {
         app.shell.select = Some((id, crate::menu::Menu::new(rect.left_bottom())));
         return None;
     }
