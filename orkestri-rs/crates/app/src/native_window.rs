@@ -149,6 +149,45 @@ pub fn mute(program: &str, on: bool) {
     });
 }
 
+/// Own (owner report 2026-12-11, BUGS #553): the volume (0 to 1) of the program whose file name holds `key`, as its row
+/// of the volume mixer; with no such program (a browser's app id is a hash), of the other programs sounding now.
+/// `set` changes it first. Blocks: called off the window's thread. None when no program is found.
+/// ponytail: the default device only, as `mute`.
+pub fn app_volume(key: &str, set: Option<f32>) -> Option<f32> {
+    unsafe {
+        use windows::Win32::Media::Audio::{AudioSessionStateActive, IAudioSessionControl2, IAudioSessionManager2, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator, eMultimedia, eRender};
+        use windows::Win32::System::Com::{CLSCTX_ALL, COINIT_MULTITHREADED, CoCreateInstance, CoInitializeEx};
+        use windows::core::Interface;
+        let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        let devices: IMMDeviceEnumerator = CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL).ok()?;
+        let sessions: IAudioSessionManager2 = devices.GetDefaultAudioEndpoint(eRender, eMultimedia).ok()?.Activate(CLSCTX_ALL, None).ok()?;
+        let list = sessions.GetSessionEnumerator().ok()?;
+        let (key, own) = (key.to_lowercase(), std::process::id());
+        let (mut named, mut sounding) = (vec![], vec![]);
+        for i in 0..list.GetCount().ok()? {
+            let Ok(session) = list.GetSession(i) else { continue };
+            let Ok(control) = session.cast::<IAudioSessionControl2>() else { continue };
+            let pid = control.GetProcessId().unwrap_or(0);
+            if pid == 0 || pid == own {
+                continue;
+            }
+            let Ok(volume) = session.cast::<ISimpleAudioVolume>() else { continue };
+            if !key.is_empty() && program_of(pid).to_lowercase().contains(&key) {
+                named.push(volume);
+            } else if control.GetState() == Ok(AudioSessionStateActive) {
+                sounding.push(volume);
+            }
+        }
+        let chosen = if named.is_empty() { sounding } else { named };
+        if let Some(level) = set {
+            for v in &chosen {
+                let _ = v.SetMasterVolume(level.clamp(0.0, 1.0), std::ptr::null());
+            }
+        }
+        chosen.first().and_then(|v| v.GetMasterVolume().ok())
+    }
+}
+
 /// Gives card `card`'s window back.
 pub fn release(card: &str) {
     let gone: Vec<Host> = {

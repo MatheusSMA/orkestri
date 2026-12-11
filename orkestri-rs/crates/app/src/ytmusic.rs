@@ -33,6 +33,8 @@ pub struct State {
     /// The song is being fetched (or yt-dlp downloaded the first time).
     pub loading: String,
     pub pos: f32,
+    /// Own (BUGS #553): the volume set in the player (None: full).
+    pub volume: Option<f32>,
     pub error: String,
     /// The person's cookies for music.youtube.com (opened from the sealed preference), and their playlists.
     pub cookies: Option<String>,
@@ -51,6 +53,8 @@ enum Cmd {
     Resume,
     Seek(f32),
     Stop,
+    /// Own (BUGS #553): the player's volume, 0 to 1.
+    Volume(f32),
 }
 
 const ORIGIN: &str = "https://music.youtube.com";
@@ -329,6 +333,7 @@ fn start() -> mpsc::Sender<Cmd> {
             }
         };
         let player = rodio::Player::connect_new(sink.mixer());
+        player.set_volume(volume());
         let mut loaded = false;
         loop {
             match rx.recv_timeout(Duration::from_millis(250)) {
@@ -350,6 +355,7 @@ fn start() -> mpsc::Sender<Cmd> {
                 Ok(Cmd::Resume) => { player.play(); S.lock().unwrap().playing = loaded; }
                 Ok(Cmd::Seek(secs)) => { let _ = player.try_seek(Duration::from_secs_f32(secs.max(0.0))); }
                 Ok(Cmd::Stop) => { player.clear(); loaded = false; S.lock().unwrap().playing = false; }
+                Ok(Cmd::Volume(v)) => player.set_volume(v),
                 Err(mpsc::RecvTimeoutError::Timeout) => {}
                 Err(mpsc::RecvTimeoutError::Disconnected) => return,
             }
@@ -447,6 +453,15 @@ pub fn prev() {
 
 pub fn seek(secs: f32) {
     send(Cmd::Seek(secs));
+}
+
+pub fn set_volume(level: f32) {
+    S.lock().unwrap().volume = Some(level);
+    send(Cmd::Volume(level));
+}
+
+pub fn volume() -> f32 {
+    S.lock().unwrap().volume.unwrap_or(1.0)
 }
 
 /// What plays here: the song, playing or not, where it is.

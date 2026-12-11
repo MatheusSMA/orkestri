@@ -8,6 +8,10 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.156 (2026-12-11)
 
+### New
+
+- Player de música: a barra de progresso pode ser clicada ou arrastada para avançar ou voltar, e tem um controle de volume do lado (Spotify: o volume do aparelho; o que toca no PC: o volume daquele app; YouTube Music: o do player).
+
 ### Fixes
 
 - Um dropdown que ficou aberto quando o campo dele sumiu (o Motor do formulário do portal, ao remover a extensão Servo) não impede mais os outros dropdowns de abrirem.

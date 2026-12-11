@@ -13,6 +13,26 @@ pub struct Now {
     pub playing: bool,
     /// Its cover, a file on this computer (empty without one).
     pub cover: String,
+    /// Own (owner report 2026-12-11, BUGS #553): where it is and how long it is (seconds, 0 when the app does not say),
+    /// as of `read`; the app's volume (0 to 1, None when it cannot be read).
+    pub pos: f64,
+    pub len: f64,
+    pub read: Option<Instant>,
+    pub volume: Option<f32>,
+}
+
+impl Now {
+    /// Where it is now: moved on from the read while it plays.
+    pub fn position(&self) -> f64 {
+        let gone = if self.playing { self.read.map_or(0.0, |r| r.elapsed().as_secs_f64()) } else { 0.0 };
+        (self.pos + gone).min(self.len.max(self.pos))
+    }
+}
+
+/// The key of a media app's id that its program's file name holds (`Spotify.exe` spotify, `MSEdge` msedge).
+fn key_of(id: &str) -> String {
+    let base = id.rsplit(['\\', '/', '!']).next().unwrap_or(id).to_lowercase();
+    base.trim_end_matches(".exe").split('_').next().unwrap_or_default().to_owned()
 }
 
 struct State {
@@ -127,7 +147,43 @@ fn read() -> Option<Now> {
         reader.ReadBytes(&mut bytes).ok()?;
         Some(keep_cover(&bytes))
     }).unwrap_or_default();
-    Some(Now { title, artist: p.Artist().map(|a| a.to_string()).unwrap_or_default(), app: app_name(&s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default()), playing, cover })
+    let id = s.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
+    // The timeline's position is as of its last update: moved on to now while it plays.
+    let (mut pos, mut len) = (0.0, 0.0);
+    if let Ok(tl) = s.GetTimelineProperties() {
+        let secs = |d: windows::Foundation::TimeSpan| d.Duration as f64 / 1e7;
+        pos = tl.Position().map(secs).unwrap_or(0.0);
+        len = tl.EndTime().map(secs).unwrap_or(0.0);
+        if playing && let Ok(at) = tl.LastUpdatedTime() {
+            let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0.0, |d| d.as_secs_f64()) + 11_644_473_600.0;
+            let gone = now - at.UniversalTime as f64 / 1e7;
+            if (0.0..86_400.0).contains(&gone) {
+                pos += gone;
+            }
+        }
+    }
+    Some(Now { title, artist: p.Artist().map(|a| a.to_string()).unwrap_or_default(), app: app_name(&id), playing, cover, pos, len, read: Some(Instant::now()),
+        volume: crate::native_window::app_volume(&key_of(&id), None) })
+}
+
+/// Own (BUGS #553): what plays moved to `secs`.
+#[cfg(windows)]
+pub fn seek(secs: f64) {
+    std::thread::spawn(move || {
+        let Some(s) = session() else { return };
+        let _ = s.TryChangePlaybackPositionAsync((secs.max(0.0) * 1e7) as i64).map(|a| a.get());
+        S.lock().unwrap().asked = None;
+    });
+}
+
+/// Own (BUGS #553): the volume of the app that plays.
+#[cfg(windows)]
+pub fn set_volume(level: f32) {
+    std::thread::spawn(move || {
+        let id = session().and_then(|s| s.SourceAppUserModelId().ok()).map(|a| a.to_string()).unwrap_or_default();
+        crate::native_window::app_volume(&key_of(&id), Some(level));
+        S.lock().unwrap().asked = None;
+    });
 }
 
 /// play, pause, next, prev on what plays.
@@ -149,7 +205,7 @@ pub fn act(action: &str) {
 
 #[cfg(unix)]
 fn read() -> Option<Now> {
-    let out = std::process::Command::new("playerctl").args(["metadata", "--format", "{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{playerName}}"]).output().ok()?;
+    let out = std::process::Command::new("playerctl").args(["metadata", "--format", "{{status}}\t{{title}}\t{{artist}}\t{{mpris:artUrl}}\t{{playerName}}\t{{position}}\t{{mpris:length}}\t{{volume}}"]).output().ok()?;
     let line = String::from_utf8_lossy(&out.stdout).trim().to_owned();
     let f: Vec<&str> = line.split('\t').collect();
     if f.len() < 5 || f[1].is_empty() {
@@ -160,7 +216,21 @@ fn read() -> Option<Now> {
         Some(path) => path.to_owned(),
         None => crate::ytmusic::cover_file(art),
     };
-    Some(Now { title: f[1].into(), artist: f[2].into(), app: app_name(f[4]), playing: f[0] == "Playing", cover })
+    let num = |i: usize| f.get(i).and_then(|s| s.trim().parse::<f64>().ok());
+    Some(Now { title: f[1].into(), artist: f[2].into(), app: app_name(f[4]), playing: f[0] == "Playing", cover,
+        pos: num(5).unwrap_or(0.0) / 1e6, len: num(6).unwrap_or(0.0) / 1e6, read: Some(Instant::now()), volume: num(7).map(|v| v as f32) })
+}
+
+#[cfg(unix)]
+pub fn seek(secs: f64) {
+    let _ = std::process::Command::new("playerctl").args(["position", &format!("{:.1}", secs.max(0.0))]).spawn();
+    S.lock().unwrap().asked = None;
+}
+
+#[cfg(unix)]
+pub fn set_volume(level: f32) {
+    let _ = std::process::Command::new("playerctl").args(["volume", &format!("{:.2}", level.clamp(0.0, 1.0))]).spawn();
+    S.lock().unwrap().asked = None;
 }
 
 #[cfg(unix)]

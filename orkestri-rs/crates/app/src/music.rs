@@ -475,13 +475,33 @@ fn now_block(app: &mut App, ui: &egui::Ui, r: Rect, z: f32, key: Id, (title, art
 }
 
 /// A thin bar of `share` under the block at `y`; a press on it answers where (0..1).
-fn progress(app: &App, ui: &egui::Ui, r: Rect, y: f32, z: f32, share: f32, key: Id, tint: Color32) -> Option<f32> {
+/// Own (owner report 2026-12-11, BUGS #553: "n da pra mexer no progresso da musica, n tem volume"): a bar from `x0` to
+/// `x1` at `y`, `share` of it filled; pressed or dragged, it follows the pointer and gives where it was let go.
+#[allow(clippy::too_many_arguments)]
+fn slider(app: &App, ui: &egui::Ui, x0: f32, x1: f32, y: f32, z: f32, share: f32, key: Id, tint: Color32) -> Option<f32> {
     let t = app.theme;
-    let bar = Rect::from_min_size(Pos2::new(r.left() + 12.0 * z, y), Vec2::new(r.width() - 24.0 * z, 3.0 * z));
-    let hit = ui.interact(bar.expand2(Vec2::new(0.0, 5.0 * z)), key, Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let bar = Rect::from_min_max(Pos2::new(x0, y), Pos2::new(x1, y + 3.0 * z));
+    let hit = ui.interact(bar.expand2(Vec2::new(4.0 * z, 6.0 * z)), key, Sense::click_and_drag()).on_hover_cursor(egui::CursorIcon::PointingHand);
+    let at = hit.interact_pointer_pos().or_else(|| ui.input(|i| i.pointer.latest_pos())).map(|p| ((p.x - bar.left()) / bar.width()).clamp(0.0, 1.0));
+    let shown = if hit.dragged() || hit.drag_stopped() { at.unwrap_or(share) } else { share.clamp(0.0, 1.0) };
     draw::fill(ui, bar, 1.5 * z, t.fg.gamma_multiply(0.12));
-    draw::fill(ui, Rect::from_min_size(bar.min, Vec2::new(bar.width() * share.clamp(0.0, 1.0), bar.height())), 1.5 * z, tint);
-    hit.clicked().then(|| hit.interact_pointer_pos().map(|p| ((p.x - bar.left()) / bar.width()).clamp(0.0, 1.0))).flatten()
+    draw::fill(ui, Rect::from_min_size(bar.min, Vec2::new(bar.width() * shown, bar.height())), 1.5 * z, tint);
+    if hit.hovered() || hit.dragged() {
+        ui.painter().circle_filled(Pos2::new(bar.left() + bar.width() * shown, bar.center().y), 5.0 * z, t.fg);
+    }
+    (hit.clicked() || hit.drag_stopped()).then_some(at).flatten()
+}
+
+/// The progress bar of what plays, left of the volume.
+fn progress(app: &App, ui: &egui::Ui, r: Rect, y: f32, z: f32, share: f32, key: Id, tint: Color32) -> Option<f32> {
+    slider(app, ui, r.left() + 12.0 * z, r.right() - 108.0 * z, y, z, share, key, tint)
+}
+
+/// Own (BUGS #553): the volume (0 to 1), right of the progress: a speaker and a short bar.
+fn volume(app: &mut App, ui: &egui::Ui, r: Rect, y: f32, z: f32, level: f32, key: Id, tint: Color32) -> Option<f32> {
+    let icon = if level <= 0.001 { "volume-x" } else { "volume-2" };
+    app.glyphs.paint(ui, icon, Pos2::new(r.right() - 96.0 * z, y - 4.5 * z), 12.0 * z, 1.6 * z, app.theme.fg_muted);
+    slider(app, ui, r.right() - 78.0 * z, r.right() - 12.0 * z, y, z, level, key, tint)
 }
 
 /// A line of the foot (`text` at the left, in `ink`) and, at the right, a button `label`; whether it was pressed.
@@ -572,7 +592,16 @@ fn spotify_view(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str) {
     let (progress_ms, duration) = (now["progress"].as_f64().unwrap_or(0.0), now["duration"].as_f64().unwrap_or(0.0));
     if duration > 0.0 {
         let gone = if playing { now_at.map_or(0.0, |a| a.elapsed().as_secs_f64() * 1000.0) } else { 0.0 };
-        progress(app, ui, r, bottom + 10.0 * z, z, ((progress_ms + gone) / duration) as f32, id.with("bar"), SPOTIFY_GREEN);
+        // Own (BUGS #553): a press or a drag seeks, the volume beside it (of the device that plays).
+        if let Some(at) = progress(app, ui, r, bottom + 10.0 * z, z, ((progress_ms + gone) / duration) as f32, id.with("bar"), SPOTIFY_GREEN) {
+            let ms = (at as f64 * duration) as i64;
+            spotify::spawn(&ctx, move || { spotify::call("PUT", &format!("/me/player/seek?position_ms={ms}"), None)?; spotify::refresh_now() });
+        }
+    }
+    if let Some(v) = now["volume"].as_f64()
+        && let Some(level) = volume(app, ui, r, bottom + 10.0 * z, z, (v / 100.0) as f32, id.with("vol"), SPOTIFY_GREEN) {
+        let percent = (level * 100.0).round() as i64;
+        spotify::spawn(&ctx, move || { spotify::call("PUT", &format!("/me/player/volume?volume_percent={percent}"), None)?; spotify::refresh_now() });
     }
     // The search; empty, the person's playlists.
     let search = Rect::from_min_size(Pos2::new(r.left() + 12.0 * z, bottom + 22.0 * z), Vec2::new(r.width() - 24.0 * z, 30.0 * z));
@@ -619,6 +648,18 @@ fn system_view(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str) {
     let (pressed, bottom) = now_block(app, ui, r, z, id, (&title, &artist, playing, &file), &under, tint);
     if let Some(action) = pressed && now.is_some() {
         sysmedia::act(action);
+    }
+    // Own (BUGS #553): where it is (a press or a drag seeks) and the volume of the app that plays.
+    if let Some(n) = &now {
+        if n.len > 0.0 && let Some(at) = progress(app, ui, r, bottom + 10.0 * z, z, (n.position() / n.len) as f32, id.with("bar"), tint) {
+            sysmedia::seek(at as f64 * n.len);
+        }
+        if let Some(v) = n.volume && let Some(level) = volume(app, ui, r, bottom + 10.0 * z, z, v, id.with("vol"), tint) {
+            sysmedia::set_volume(level);
+        }
+        if n.playing {
+            ui.ctx().request_repaint_after(Duration::from_millis(500));
+        }
     }
     let lines: &[&str] = if now.is_some() { &["O que toca em qualquer app do PC aparece aqui:", "Spotify, um vídeo no navegador, um player…"] } else { &["Nada tocando no PC agora.", "Abra o Spotify, um vídeo ou qualquer player", "e ele aparece aqui, com a capa e os botões."] };
     for (i, line) in lines.iter().enumerate() {
@@ -701,6 +742,9 @@ fn youtube(app: &mut App, ui: &mut egui::Ui, r: Rect, z: f32, key: &str, host: O
     if let Some((item, playing, pos)) = &now {
         if item.secs > 0.0 && let Some(at) = progress(app, ui, r, bottom + 10.0 * z, z, pos / item.secs, id.with("bar"), tint) {
             ytmusic::seek(at * item.secs);
+        }
+        if let Some(level) = volume(app, ui, r, bottom + 10.0 * z, z, ytmusic::volume(), id.with("vol"), tint) {
+            ytmusic::set_volume(level);
         }
         if *playing || !loading.is_empty() {
             ui.ctx().request_repaint_after(Duration::from_millis(500));

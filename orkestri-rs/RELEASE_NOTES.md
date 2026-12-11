@@ -22,6 +22,10 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.156 (2026-12-11)
 
+### New
+
+- Music player: the progress bar can be pressed or dragged to seek, and a volume slider sits beside it (Spotify: the device's volume; what plays on the PC: that app's volume; YouTube Music: the player's).
+
 ### Fixes
 
 - A dropdown left open when its field went away (the portal form's Engine as the Servo extension was removed) no longer keeps every other dropdown from opening.

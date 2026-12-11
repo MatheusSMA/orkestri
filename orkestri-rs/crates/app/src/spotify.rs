@@ -238,7 +238,7 @@ pub fn now_of(v: &Value) -> Value {
     }
     let cover = image(&item["album"]["images"]);
     json!({ "title": item["name"], "artist": artists(item), "cover": cover, "playing": v["is_playing"] == true, "device": v["device"]["name"],
-        "progress": v["progress_ms"], "duration": item["duration_ms"] })
+        "progress": v["progress_ms"], "duration": item["duration_ms"], "volume": v["device"]["volume_percent"] })
 }
 
 /// Tracks and playlists of a search answer.
