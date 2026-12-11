@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.155 (2026-12-11)
+
+### Fixes
+
+- Orkestri Wire: up to 4 devices at once (it was 2): a tablet no longer takes the phone's place.
+
 ## 0.1.154 (2026-12-10)
 
 ### New

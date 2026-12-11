@@ -514,14 +514,14 @@ fn frame(app: &mut App, ui: &mut egui::Ui, window: Rect, tab: &'static str, popu
                     if let Some(Out::Click) = controls::row(app, ui, &mut f, pick(app, "Código de acesso", "Access code"), Some(pick(app, "Já vai dentro do QR code; só conecta aparelhos novos. Um novo código não desconecta os que já estão.", "It is inside the QR code; it only pairs new devices. A new code keeps the ones in.")), false, vec![Ctl::Text(&code), Ctl::Button { text: pick(app, "Novo código", "New code"), disabled: false }]).pop() {
                         set(app, serde_json::json!({ "wireCode": crate::wire::new_code() }));
                     }
-                    // Own (owner request 2026-11-27, BUGS #366): the devices in (two at most), each one let go here.
+                    // Own (owner request 2026-11-27, BUGS #366): the devices in (four at most since BUGS #550), each one let go here.
                     let devices = app.store.state.preferences["wireDevices"].as_array().cloned().unwrap_or_default();
                     if devices.is_empty() {
-                        controls::row(app, ui, &mut f, pick(app, "Aparelhos conectados", "Connected devices"), Some(pick(app, "Nenhum ainda (até 2).", "None yet (up to 2).")), false, vec![]);
+                        controls::row(app, ui, &mut f, pick(app, "Aparelhos conectados", "Connected devices"), Some(pick(app, "Nenhum ainda (até 4).", "None yet (up to 4).")), false, vec![]);
                     }
                     for d in &devices {
                         let since = d["at"].as_str().and_then(|at| at.get(..16)).map(|at| at.replace('T', " ")).unwrap_or_default();
-                        let note = format!("{} {since} UTC · {}", pick(app, "Conectado em", "Connected on"), pick(app, "até 2 aparelhos", "up to 2 devices"));
+                        let note = format!("{} {since} UTC · {}", pick(app, "Conectado em", "Connected on"), pick(app, "até 4 aparelhos", "up to 4 devices"));
                         if let Some(Out::Click) = controls::row(app, ui, &mut f, d["name"].as_str().unwrap_or("Aparelho"), Some(&note), false, vec![Ctl::Button { text: pick(app, "Desconectar", "Disconnect"), disabled: false }]).pop() {
                             let left: Vec<serde_json::Value> = devices.iter().filter(|x| x["id"] != d["id"]).cloned().collect();
                             // Own (owner request 2026-11-27, BUGS #375): a new code too, or the phone app (which opens

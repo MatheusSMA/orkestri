@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.155 (2026-12-11)
+
+### Fixes
+
+- Orkestri Wire: até 4 aparelhos ao mesmo tempo (eram 2): o tablet não toma mais o lugar do celular.
+
 ## 0.1.154 (2026-12-10)
 
 ### New

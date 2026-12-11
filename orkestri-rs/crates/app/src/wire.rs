@@ -301,7 +301,7 @@ static FAILS: Mutex<Vec<(String, Instant)>> = Mutex::new(Vec::new());
 /// Own (owner request 2026-11-27, BUGS #366): the devices let in, each by a token of its own (its sha256 kept in
 /// preference `wireDevices`, at most `MAX_DEVICES`); the code only pairs a new one. Mirrored here each frame.
 static DEVICES: Mutex<Vec<(String, String)>> = Mutex::new(Vec::new());
-pub const MAX_DEVICES: usize = 2;
+pub const MAX_DEVICES: usize = 4; // Own (owner 2026-12-11, BUGS #550): phone, tablet and two more.
 
 /// What a device is called in Settings › Wire, from its browser's User-Agent: the Android model, iPhone or iPad, or
 /// the system.
