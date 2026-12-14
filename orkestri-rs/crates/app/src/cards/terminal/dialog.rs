@@ -218,6 +218,8 @@ pub struct Draft {
     pub theme: String,
     pub assigned_role_id: Value,
     pub start_in_chat_mode: bool,
+    /// Own (owner request 2026-12-14, BUGS #555): the size of this terminal's chat text (the settings' until changed).
+    pub chat_font_size: i64,
     /// Own (owner request 2026-11-22, BUGS #138): "Executa em": None follows the workspace, Some(None) is this computer,
     /// Some(Some(distro)) a WSL distribution (`inheritsWorkspaceEnvironment`, `wslConfig` of the card).
     pub runs: Option<Option<String>>,
@@ -232,6 +234,7 @@ impl Draft {
             font_family: s("fontFamily"), font_size: terminal["fontSize"].as_i64().or(preferences["defaultTerminalFontSize"].as_i64()).unwrap_or(13),
             icon: terminal["icon"].clone(), theme: theme_of_terminal(terminal), assigned_role_id: terminal["assignedRoleId"].clone(),
             start_in_chat_mode: terminal["startInChatMode"] == true,
+            chat_font_size: super::chat_font_size(terminal, preferences).round() as i64,
             runs: (terminal["inheritsWorkspaceEnvironment"] == false).then(|| terminal["wslConfig"]["distribution"].as_str().map(str::to_owned)),
         }
     }
@@ -240,7 +243,7 @@ impl Draft {
         vec![("name", json!(self.name)), ("command", json!(self.command)), ("workingDirectory", json!(self.working_directory)), ("shellPath", json!(self.shell_path)),
             ("monitorWithOmbro", json!(self.monitor_with_ombro)), ("isManager", json!(self.is_manager)), ("color", json!(self.color)), ("fontFamily", json!(self.font_family)),
             ("fontSize", json!(self.font_size)), ("icon", self.icon.clone()), ("theme", json!(self.theme)), ("startInChatMode", json!(self.start_in_chat_mode)),
-            ("inheritsWorkspaceEnvironment", json!(self.runs.is_none())), ("wslConfig", wsl)]
+            ("chatFontSize", json!(self.chat_font_size)), ("inheritsWorkspaceEnvironment", json!(self.runs.is_none())), ("wslConfig", wsl)]
     }
 }
 
@@ -937,22 +940,40 @@ fn look(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, panel: Rect, mut y: f
     if d.chat_view {
         y += 4.875;
         y += switch_row(u, x, y, l.chat_start, None, &mut d.draft.start_in_chat_mode, "chat-start") + 4.875 + 16.25;
-        // The font of the chat view is shown and cannot be changed here (its stored names were not observed); its size
-        // is the settings' (BUGS #529).
+        // The font of the chat view is shown and cannot be changed here (its stored names were not observed); its size is
+        // the terminal's own (BUGS #555), the settings' until changed (BUGS #529).
         label(u, x, y, l.font);
         let family = Rect::from_min_size(Pos2::new(x, y + 18.5714), Vec2::new(454.0 - 6.5 - 52.0 - 6.5 - 12.5 + 3.25, 26.0));
         draw::rounded(u.ui, family, 8.125, Color32::TRANSPARENT, Stroke::new(1.0, u.field_border()));
         u.text(family.left() + 7.5, family.top() + 3.7 - 0.95, 18.5714, l.chat_font, sans(13.0, 400.0), t.fg_muted, Align2::LEFT_TOP, None);
         super::paint_glyph(&mut app.glyphs, u.ui, "chevron-down", Pos2::new(family.right() - 6.5 - 11.375, family.center().y - 5.6875), 11.375, 2.0, t.fg_muted);
         let size = Rect::from_min_size(Pos2::new(family.right() + 6.5, family.top()), Vec2::new(52.0, 26.0));
-        draw::rounded(u.ui, size, 8.125, Color32::TRANSPARENT, Stroke::new(1.0, u.field_border()));
-        u.text(size.left() + 7.5, size.top() + 3.7, 18.5714, &super::chat_font_size(preferences).to_string(), sans(13.0, 400.0), t.fg.gamma_multiply(0.5), Align2::LEFT_TOP, None);
+        let mut text = d.draft.chat_font_size.to_string();
+        u.input(size, "chat-size", &mut text, 13.0, false, "", 8.125, true);
+        if let Ok(value) = text.trim().parse::<f64>() {
+            let value = value.round() as i64;
+            if value >= 1 {
+                d.draft.chat_font_size = value;
+            }
+        }
+        let drag = u.ui.interact(size, Id::NULL.with("chat-size-drag"), Sense::drag()).on_hover_cursor(egui::CursorIcon::ResizeHorizontal);
+        if drag.drag_started() {
+            d.size_drag = Some((d.draft.chat_font_size, drag.interact_pointer_pos().map_or(0.0, |p| p.x)));
+        }
+        if let (Some((start, from)), Some(p)) = (d.size_drag, drag.interact_pointer_pos())
+            && drag.dragged() {
+                d.draft.chat_font_size = dragged_to(start, p.x - from).clamp(10, 28);
+            }
+        if drag.drag_stopped() {
+            d.size_drag = None;
+        }
         u.text(size.right() + 3.25, size.top() + 3.7, 18.5714, "pt", sans(13.0, 400.0), t.fg_muted, Align2::LEFT_TOP, None);
         y += 18.5714 + 26.0 + 5.4;
-        let sample = Rect::from_min_size(Pos2::new(x, y), Vec2::new(454.0, 33.57));
+        let px = d.draft.chat_font_size.clamp(10, 28) as f32;
+        let sample = Rect::from_min_size(Pos2::new(x, y), Vec2::new(454.0, 15.0 + 18.5714f32.max(px * 1.4)));
         draw::rounded(u.ui, sample, 8.125, t.background.blend(t.fg.gamma_multiply(0.04)), Stroke::new(1.0, t.border));
-        u.text(x + 10.75, y + 7.5, 18.5714, "abc 012 →│←", sans(13.0, 400.0), t.fg, Align2::LEFT_TOP, None);
-        return y + 33.57;
+        u.text(x + 10.75, y + 7.5, sample.height() - 15.0, "abc 012 →│←", sans(px, 400.0), t.fg, Align2::LEFT_TOP, None);
+        return y + sample.height();
     }
     label(u, x, y, l.theme);
     let w = (454.0 - 3.0 * 6.5) / 4.0;

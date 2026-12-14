@@ -161,6 +161,15 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     if let Some(Out::Pick(v)) = row(app, ui, f, if english { "Browser of new portals" } else { "Navegador dos novos portais" }, Some(hint), false, vec![Ctl::Select { value: &agent, options, disabled: false }]).pop() {
         super::set(app, json!({ "portalDefaultUserAgent": v }));
     }
+    // Own (owner request 2026-12-14, BUGS #556): the engine of new portals, while the Servo extension is on (BUGS #537).
+    if crate::extensions::unlocks(app, "portalEngine") {
+        let engine = app.store.state.preferences["portalDefaultEngine"].as_str().unwrap_or_default().to_owned();
+        let options = vec![(String::new(), "Chromium (Edge)".to_owned()), ("servo".to_owned(), "Servo".to_owned())];
+        let hint = if english { "What draws a new portal. Each portal's Edit changes its own." } else { "Quem desenha um portal novo. O Editar de cada portal muda o dele." };
+        if let Some(Out::Pick(v)) = row(app, ui, f, if english { "Engine of new portals" } else { "Motor dos novos portais" }, Some(hint), false, vec![Ctl::Select { value: &engine, options, disabled: false }]).pop() {
+            super::set(app, json!({ "portalDefaultEngine": v }));
+        }
+    }
     f.end();
     section(app, ui, f, Some(d("danger")));
     if clicked(row(app, ui, f, d("portal"), Some(d("portalHint")), false, vec![button(d("clear"))])) {

@@ -20,6 +20,17 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.157 (2026-12-14)
+
+### New
+
+- Chat mode: a terminal's chat text size is set in its Edit › Appearance › Chat (the size in Settings until changed).
+- Settings › Data › Portals: "Engine of new portals" (Chromium or Servo), while the Servo extension is on.
+
+### Fixes
+
+- Chat mode: an agent's message with formatting (inline code, bold) now ends its bubble with its words, as the plain ones do.
+
 ## 0.1.156 (2026-12-11)
 
 ### New

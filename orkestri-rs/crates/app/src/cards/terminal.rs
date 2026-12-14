@@ -1271,17 +1271,18 @@ pub(crate) fn ink_on(fill: Color32) -> Color32 {
     if luminance > 160.0 { Color32::from_rgb(0x1c, 0x1c, 0x1e) } else { Color32::WHITE }
 }
 
-/// Own (owner request 2026-12-08, BUGS #529): the size of the chats' text, preference `chatFontSize` (13 when none).
-pub fn chat_font_size(preferences: &Value) -> f32 {
-    preferences["chatFontSize"].as_f64().map_or(13.0, |s| s.clamp(10.0, 28.0) as f32)
+/// Own (owner request 2026-12-08, BUGS #529): the size of the chats' text, preference `chatFontSize` (13 when none);
+/// a terminal's own `chatFontSize` first (owner request 2026-12-14, BUGS #555: set in its Editar > Aparência > Chat).
+pub fn chat_font_size(terminal: &Value, preferences: &Value) -> f32 {
+    terminal["chatFontSize"].as_f64().or(preferences["chatFontSize"].as_f64()).map_or(13.0, |s| s.clamp(10.0, 28.0) as f32)
 }
 
 fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let t = app.theme;
     let l = labels(app);
     // BUGS #529: the whole log drawn bigger or smaller, the card's size kept.
-    let z = card.zoom * chat_font_size(&app.store.state.preferences) / 13.0;
     let terminal = &card.node["content"]["terminal"];
+    let z = card.zoom * chat_font_size(terminal, &app.store.state.preferences) / 13.0;
     let id = terminal["id"].as_str().unwrap_or_default().to_owned();
     let key = (card.workspace_id.to_owned(), id.clone(), terminal["activeChatThread"].as_i64().unwrap_or(0), app.terminals.cleared);
     if app.terminals.chats.get(&id).is_none_or(|c| c.key != key || c.stale) {
@@ -1384,8 +1385,11 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                 (w.min(inner - 48.0), 31.0 + lines * 16.1 + 20.0 + 2.0)
             }
             Row::Rich { .. } => {
-                let w = inner - 24.0;
-                let h = rich::show(ui, parsed.as_deref().unwrap_or_default(), Pos2::ZERO, (w - 24.0) * z, z, &look, false, &mut tools, Id::NULL) / z;
+                let blocks = parsed.as_deref().unwrap_or_default();
+                let full = inner - 24.0;
+                let h = rich::show(ui, blocks, Pos2::ZERO, (full - 24.0) * z, z, &look, false, &mut tools, Id::NULL) / z;
+                // BUGS #554: a bubble of words ends with them (1 px spare so the lines break as measured).
+                let w = rich::fit(ui, blocks, (full - 24.0) * z, z, &look).map_or(full, |fit| (fit / z + 24.0 + 1.0).min(full));
                 (w, h + 14.0)
             }
             _ => (0.0, 0.0),

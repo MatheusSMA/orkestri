@@ -650,7 +650,32 @@ pub fn selectable(ui: &egui::Ui, galley: Arc<egui::Galley>, at: Pos2, ink: Color
 /// Wrapped styled text: its height; selectable, a press on a link (a Markdown one or a bare address) opens it in a
 /// portal (BUGS #385).
 #[allow(clippy::too_many_arguments)]
+/// Own (owner request 2026-12-14, BUGS #554): the width of the widest line when every block is a paragraph or a heading,
+/// for the bubble to end with the words; None when anything else (a list, code, a table) fills the width.
+pub fn fit(ui: &egui::Ui, blocks: &[Block], width: f32, z: f32, look: &Look) -> Option<f32> {
+    let mut widest = 0.0f32;
+    for block in blocks {
+        let (spans, size) = match block {
+            Block::Para(spans) => (spans.clone(), BODY),
+            Block::Heading(level, spans) => (spans.iter().map(|s| Span { bold: true, ..s.clone() }).collect(), BODY * match level { 1 => 1.5, 2 => 1.3, 3 => 1.15, _ => 1.0 }),
+            _ => return None,
+        };
+        widest = widest.max(galley(ui, &spans, width, size * z, z, look).0.size().x);
+    }
+    Some(widest)
+}
+
 fn text(ui: &egui::Ui, spans: &[Span], at: Pos2, width: f32, size: f32, z: f32, look: &Look, paint: bool, id: egui::Id) -> f32 {
+    let (galley, links) = galley(ui, spans, width, size, z, look);
+    let h = galley.size().y;
+    if paint {
+        selectable(ui, galley, at, look.ink, &links, id);
+    }
+    h
+}
+
+/// The spans laid out `width` wide, with the ranges of their links.
+fn galley(ui: &egui::Ui, spans: &[Span], width: f32, size: f32, z: f32, look: &Look) -> (Arc<egui::Galley>, Vec<(std::ops::Range<usize>, String)>) {
     let mut job = LayoutJob::default();
     let mut links = vec![];
     for span in spans {
@@ -675,12 +700,7 @@ fn text(ui: &egui::Ui, spans: &[Span], at: Pos2, width: f32, size: f32, z: f32, 
         }
     }
     job.wrap.max_width = width.max(1.0);
-    let galley: Arc<egui::Galley> = ui.fonts_mut(|f| f.layout_job(job));
-    let h = galley.size().y;
-    if paint {
-        selectable(ui, galley, at, look.ink, &links, id);
-    }
-    h
+    (ui.fonts_mut(|f| f.layout_job(job)), links)
 }
 
 /// A fenced block: a head with its language and a copy button, the lines in mono (a diff's in green and red).
