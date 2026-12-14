@@ -1010,7 +1010,10 @@ impl Facade {
             "uptime" => ((440.0, 380.0), json!({ "name": name, "url": "", "status": null })),
             "apiClient" => ((760.0, 520.0), json!({ "name": name, "requests": [], "picked": null })),
             "sketch" => ((900.0, 620.0), json!({ "name": name, "elements": [] })),
-            _ => return Err("Kinds: checklist, tasks, calendar, apiClient, uptime, sketch".into()),
+            // Own (owner request 2026-12-14, BUGS #557): an agent makes its own image flow (the app's new card's fields).
+            "imageFlow" => ((440.0, 560.0), json!({ "name": name, "direction": "", "size": "auto", "count": 1, "transparent": false,
+                "folder": "generated/images", "prefix": "orkestri-image", "run": null })),
+            _ => return Err("Kinds: checklist, tasks, calendar, apiClient, uptime, sketch, imageFlow".into()),
         };
         if links_of(w, &t["id"]).into_iter().any(|l| l.name.trim().to_lowercase() == name.to_lowercase()) { return Err(format!("A card named {} is already linked to you", json!(name))); }
         let now = crate::iso(crate::now_ms()).unwrap_or_default();

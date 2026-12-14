@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.158 (2026-12-14)
+
+### New
+
+- Os agentes podem criar o próprio card Fluxo de imagens: `orkestri card create imageFlow "Nome"` cria um do lado deles, ligado.
+
 ## 0.1.157 (2026-12-14)
 
 ### New
