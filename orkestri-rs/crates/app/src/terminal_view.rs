@@ -111,9 +111,40 @@ pub const TAB_MARKS: [char; 7] = ['☐', '□', '☒', '☑', '■', '✔', '✓
 /// marks: Claude Code tells the current one only by colour (`backgroundColor: "permission"`), never by its text.
 pub fn painted_tab(cells: &[(char, bool)]) -> Option<usize> {
     let text: String = cells.iter().map(|c| c.0).collect();
-    let t = text.trim();
-    if !(t.starts_with('←') && t.ends_with('→')) { return None }
-    cells.iter().filter(|c| TAB_MARKS.contains(&c.0)).position(|c| c.1)
+    let tabs = tab_row(&text)?;
+    let painted = cells.iter().position(|c| c.1 && !c.0.is_whitespace())?;
+    tabs.iter().rposition(|t| t.2 <= painted)
+}
+
+/// Claude Code's row of questions: each question's name, whether it is answered and the column it starts at; Submit
+/// last, its name cleared. Two shapes: "← ☐ Um  ☒ Dois  ✔ Submit →" and, since 2.1.3xx (owner report 2026-12-14,
+/// BUGS #559), "Ask  Um ✔   Dois   Submit" (no marks, an answered one ends with ✔).
+pub fn tab_row(line: &str) -> Option<Vec<(String, bool, usize)>> {
+    let chars: Vec<char> = line.chars().collect();
+    let t = line.trim();
+    let mut tabs: Vec<(String, bool, usize)> = vec![];
+    if t.starts_with('←') && t.ends_with('→') {
+        for (i, c) in chars.iter().enumerate() {
+            if TAB_MARKS.contains(c) { tabs.push((String::new(), !matches!(c, '☐' | '□'), i)); } else if *c != '→' && let Some(t) = tabs.last_mut() { t.0.push(*c); }
+        }
+    } else if t.starts_with("Ask  ") && t.ends_with("Submit") {
+        // Words split by two spaces or more; the first, "Ask", is the row's title.
+        let mut i = 0;
+        while i < chars.len() {
+            if chars[i] == ' ' { i += 1; continue; }
+            let start = i;
+            while i < chars.len() && !(chars[i] == ' ' && chars.get(i + 1).is_none_or(|c| *c == ' ')) { i += 1; }
+            let word: String = chars[start..i].iter().collect();
+            let answered = word.ends_with(['✔', '✓']);
+            tabs.push((word.trim_end_matches(['✔', '✓']).to_owned(), answered, start));
+        }
+        tabs.remove(0);
+    } else {
+        return None;
+    }
+    for t in &mut tabs { t.0 = t.0.trim().to_owned(); }
+    if let Some(last) = tabs.last_mut().filter(|t| matches!(t.0.as_str(), "Submit" | "Enviar")) { last.0.clear(); }
+    (tabs.len() > 1).then_some(tabs)
 }
 
 pub fn menu_on_screen(lines: &[String]) -> Option<Menu> {
@@ -902,6 +933,13 @@ mod tests {
         assert_eq!(painted_tab(&row(line, at("✔") - 1, at("✔") + 9)), Some(2));
         assert_eq!(painted_tab(&row(line, 0, 0)), None);
         assert_eq!(painted_tab(&row("  ☐ Banco", 2, 9)), None);
+        // BUGS #559: Claude Code 2.1.346's row, measured on its screen.
+        let line = "  Ask  Alpha ✔   Beta   Submit";
+        assert_eq!(painted_tab(&row(line, 16, 22)), Some(1));
+        assert_eq!(painted_tab(&row(line, 6, 13)), Some(0));
+        let tabs = tab_row(line).unwrap();
+        assert_eq!(tabs.iter().map(|t| (t.0.as_str(), t.1)).collect::<Vec<_>>(), vec![("Alpha", true), ("Beta", false), ("", false)]);
+        assert_eq!(tab_row("  Ask  Sala secreta   Rigel   Submit").unwrap()[0].0, "Sala secreta");
     }
 
     // BUGS #330: the question an agent waits on, read off its screen for the chat view and Wire.

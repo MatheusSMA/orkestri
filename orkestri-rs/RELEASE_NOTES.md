@@ -20,6 +20,16 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.160 (2026-12-14)
+
+### New
+
+- Chat view: the agent's messages open with the terminal's icon beside them and its name on top.
+
+### Fixes
+
+- Chat view: Claude Code's questions show their dots again (moving between questions works) and "Type something else" opens the field to type the answer.
+
 ## 0.1.159 (2026-12-14)
 
 ### Fixes

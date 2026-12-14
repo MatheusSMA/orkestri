@@ -6,6 +6,16 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.160 (2026-12-14)
+
+### New
+
+- Modo chat: as mensagens do agente começam com o ícone do terminal ao lado e o nome dele em cima.
+
+### Fixes
+
+- Modo chat: as perguntas do Claude Code voltaram a mostrar as bolinhas (dá para trocar de pergunta) e o "Type something else" abre o campo para digitar a resposta.
+
 ## 0.1.159 (2026-12-14)
 
 ### Fixes

@@ -596,6 +596,16 @@ pub fn gap_before(rows: &[Row], index: usize) -> f32 {
     }
 }
 
+/// Own (owner request 2026-12-14, BUGS #560): the agent's side of the chat leaves room at the left for the terminal's
+/// icon, drawn by the first bubble of each of its runs, which also opens with the terminal's name.
+const AVATAR: f32 = 36.0;
+const NAME_LINE: f32 = 18.0;
+
+/// Whether a row opens a run of the agent's bubbles (it then wears the icon and the name).
+pub fn opens_run(rows: &[Row], index: usize) -> bool {
+    rows[index].mine() == Some(false) && index.checked_sub(1).is_none_or(|i| rows[i].mine() != Some(false))
+}
+
 /// Whether a bubble is the last of its run: it then has a tail.
 pub fn has_tail(rows: &[Row], index: usize) -> bool {
     rows.get(index + 1).is_none_or(|after| after.mine() != rows[index].mine())
@@ -1306,6 +1316,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
             messages.is_none_or(|m| m.is_empty()), messages.and_then(|m| m.last()).is_some_and(|m| m["role"] == "user"))
     };
     let name = terminal["name"].as_str().unwrap_or_default();
+    let agent_name = name;
     // Own (owner report 2026-12-02, BUGS #479): a terminal that ended waits on nothing.
     let ended = app.terminals.manager.as_ref().is_some_and(|m| !m.is_running(&id));
     let line = (working && !ended).then(|| progress.unwrap_or_else(|| l.working.replace("{}", name)));
@@ -1374,31 +1385,40 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let mut tools = rich::Tools { copy: &mut copy_glyph, code: l.code, copy_code: l.copy_code };
     // BUGS #531: the sizes of the text, code and rich rows measured once per width and size of the log.
     if laid.at != Some((inner, z)) {
-        laid.sizes = laid.rows.iter().zip(&laid.parsed).map(|(row, parsed)| match row {
-            Row::Text { mine, value } => {
-                let lh = if *mine { 18.25 } else { 18.2 };
-                let galley = wrapped(ui, value, sans(13.0, 400.0), if *mine { user_ink } else { agent_ink }, lh, inner - 48.0 - 24.0);
-                let w = if galley.rows.len() > value.lines().count().max(1) { inner - 48.0 } else { galley.size().x + 24.0 };
-                (w, galley.rows.len() as f32 * lh + 14.0)
+        let named = draw::width(ui, agent_name, sans(13.0, 700.0)) + 24.0;
+        laid.sizes = laid.rows.iter().zip(&laid.parsed).enumerate().map(|(index, (row, parsed))| {
+            // BUGS #560: the name over the first bubble of the agent's run, the bubble at least as wide as it.
+            let head = |(w, h): (f32, f32)| if opens_run(&laid.rows, index) { (w.max(named), h + NAME_LINE) } else { (w, h) };
+            match row {
+                Row::Text { mine, value } => {
+                    let lh = if *mine { 18.25 } else { 18.2 };
+                    let room = if *mine { inner - 48.0 } else { inner - 48.0 - AVATAR };
+                    let galley = wrapped(ui, value, sans(13.0, 400.0), if *mine { user_ink } else { agent_ink }, lh, room - 24.0);
+                    let w = if galley.rows.len() > value.lines().count().max(1) { room } else { galley.size().x + 24.0 };
+                    let size = (w, galley.rows.len() as f32 * lh + 14.0);
+                    if *mine { size } else { head(size) }
+                }
+                Row::Code { mine, value } => {
+                    let lines = value.split('\n').count() as f32;
+                    let w = value.split('\n').map(|s| draw::width(ui, s, mono(11.5))).fold(0.0, f32::max) + 22.0;
+                    (w.min(inner - 48.0 - if *mine { 0.0 } else { AVATAR }), 31.0 + lines * 16.1 + 20.0 + 2.0)
+                }
+                Row::Rich { .. } => {
+                    let blocks = parsed.as_deref().unwrap_or_default();
+                    let full = inner - 24.0 - AVATAR;
+                    let h = rich::show(ui, blocks, Pos2::ZERO, (full - 24.0) * z, z, &look, false, &mut tools, Id::NULL) / z;
+                    // BUGS #554: a bubble of words ends with them (1 px spare so the lines break as measured).
+                    let w = rich::fit(ui, blocks, (full - 24.0) * z, z, &look).map_or(full, |fit| (fit / z + 24.0 + 1.0).min(full));
+                    head((w, h + 14.0))
+                }
+                _ => (0.0, 0.0),
             }
-            Row::Code { value, .. } => {
-                let lines = value.split('\n').count() as f32;
-                let w = value.split('\n').map(|s| draw::width(ui, s, mono(11.5))).fold(0.0, f32::max) + 22.0;
-                (w.min(inner - 48.0), 31.0 + lines * 16.1 + 20.0 + 2.0)
-            }
-            Row::Rich { .. } => {
-                let blocks = parsed.as_deref().unwrap_or_default();
-                let full = inner - 24.0;
-                let h = rich::show(ui, blocks, Pos2::ZERO, (full - 24.0) * z, z, &look, false, &mut tools, Id::NULL) / z;
-                // BUGS #554: a bubble of words ends with them (1 px spare so the lines break as measured).
-                let w = rich::fit(ui, blocks, (full - 24.0) * z, z, &look).map_or(full, |fit| (fit / z + 24.0 + 1.0).min(full));
-                (w, h + 14.0)
-            }
-            _ => (0.0, 0.0),
         }).collect();
         laid.at = Some((inner, z));
     }
     let rows = &laid.rows;
+    let avatar_glyph = glyph_of(terminal, &app.store.state.preferences);
+    let avatar_tint = tint(terminal).unwrap_or(t.accent);
     for (index, row) in rows.iter().enumerate() {
         y += gap_before(rows, index);
         let (w, h) = match row {
@@ -1443,6 +1463,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let top = rect.top() - ((content - view).max(0.0) - chat_state.up) * z;
     let last_tool = rows.iter().rposition(|r| matches!(r, Row::Tool { .. }));
     let clip = ui.clip_rect();
+    let mut icons = vec![];
     ui.scope(|ui| {
         ui.set_clip_rect(rect.intersect(clip));
         for (index, y, row, w, h) in shapes {
@@ -1451,23 +1472,35 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
             if y > rect.bottom() || y + h * z < rect.top() {
                 continue;
             }
+            // BUGS #560: the terminal's icon beside the first bubble of the agent's run, its name inside it.
+            let opens = opens_run(rows, index);
+            let named = if opens && matches!(row, Row::Text { .. } | Row::Rich { .. }) { NAME_LINE * z } else { 0.0 };
+            if opens {
+                let icon = Rect::from_min_size(Pos2::new(rect.left() + 12.0 * z, y), Vec2::splat(28.0 * z));
+                draw::rounded(ui, icon, 8.0 * z, t.bg, Stroke::new(z, t.border));
+                icons.push(icon.center() - Vec2::splat(8.0 * z));
+                if named > 0.0 {
+                    draw::text(ui, rect.left() + (12.0 + AVATAR + 12.0) * z, y + 7.0 * z, NAME_LINE * z, agent_name, sans(13.0 * z, 700.0), agent_ink, Align2::LEFT_TOP, Some((w - 24.0) * z));
+                }
+            }
             match row {
                 Row::Date(text) => {
                     draw::text(ui, rect.left() + (12.0 + inner / 2.0) * z, y + 14.0 * z, 15.4 * z, text, sans(11.0 * z, 600.0), strong, Align2::CENTER_TOP, None);
                 }
                 Row::Text { mine, value } => {
-                    let x = if *mine { rect.left() + (12.0 + inner - w) * z } else { rect.left() + 12.0 * z };
+                    let x = if *mine { rect.left() + (12.0 + inner - w) * z } else { rect.left() + (12.0 + AVATAR) * z };
                     let fill = if *mine { user_fill } else { agent_fill };
                     bubble(&mut app.terminals, ui, Pos2::new(x, y), w, h, *mine, has_tail(rows, index), fill, z);
                     let lh = if *mine { 18.25 } else { 18.2 };
                     // Own (owner request 2026-11-28, BUGS #385): selectable, its web addresses links.
                     let ink = if *mine { user_ink } else { agent_ink };
                     let links = rich::addresses(value);
-                    let scaled = linked(ui, value, sans(13.0 * z, 400.0), ink, lh * z, (inner - 48.0 - 24.0) * z, &links);
-                    rich::selectable(ui, scaled, Pos2::new(x + 12.0 * z, y + 7.0 * z), ink, &links, Id::NULL.with(("chat-text", &id, index)));
+                    let room = if *mine { inner - 48.0 } else { inner - 48.0 - AVATAR };
+                    let scaled = linked(ui, value, sans(13.0 * z, 400.0), ink, lh * z, (room - 24.0) * z, &links);
+                    rich::selectable(ui, scaled, Pos2::new(x + 12.0 * z, y + 7.0 * z + named), ink, &links, Id::NULL.with(("chat-text", &id, index)));
                 }
                 Row::Code { mine, value } => {
-                    let x = if *mine { rect.left() + (12.0 + inner - w) * z } else { rect.left() + 12.0 * z };
+                    let x = if *mine { rect.left() + (12.0 + inner - w) * z } else { rect.left() + (12.0 + AVATAR) * z };
                     let block = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h) * z);
                     let (paper, head, border, label, text) = (look.paper, look.head, look.border, t.fg_muted, t.fg);
                     let radius = CornerRadius::same((12.0 * z).round() as u8);
@@ -1499,10 +1532,10 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                     paint_tool(&mut app.terminals.opened_tools, ui, Pos2::new(rect.left() + 12.0 * z, y), w, z, row, live, &look, &l);
                 }
                 Row::Rich { .. } => {
-                    let x = rect.left() + 12.0 * z;
+                    let x = rect.left() + (12.0 + AVATAR) * z;
                     bubble(&mut app.terminals, ui, Pos2::new(x, y), w, h, false, has_tail(rows, index), agent_fill, z);
                     let blocks = laid.parsed[index].as_deref().unwrap_or_default();
-                    rich::show(ui, blocks, Pos2::new(x + 12.0 * z, y + 7.0 * z), (w - 24.0) * z, z, &look, true, &mut tools, Id::NULL.with(("chat-rich", &id, index)));
+                    rich::show(ui, blocks, Pos2::new(x + 12.0 * z, y + 7.0 * z + named), (w - 24.0) * z, z, &look, true, &mut tools, Id::NULL.with(("chat-rich", &id, index)));
                 }
             }
         }
@@ -1526,6 +1559,10 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
         c.laid = Some(laid);
     }
     app.glyphs = glyphs;
+    ui.scope(|ui| {
+        ui.set_clip_rect(rect.intersect(clip));
+        for at in icons { paint_glyph(&mut app.glyphs, ui, avatar_glyph, at, 16.0 * z, 2.0, avatar_tint); }
+    });
     if let Some(menu) = &menu {
         question(app, ui, rect, z, &id, menu, true);
     }
@@ -1733,7 +1770,8 @@ fn question(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, id: &str, menu
             draw::text(ui, b.left() + 28.0 * z, b.top() + 23.0 * z, 14.0 * z, &choice.1, sans(10.5 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some(b.width() - 38.0 * z));
         }
         let words = choice.0.trim_end_matches('.').to_lowercase();
-        let takes_words = matches!(words.as_str(), "type something" | "digite algo" | "other" | "outro");
+        // BUGS #559: Claude Code 2.1.346 says "Type something else".
+        let takes_words = words.starts_with("type something") || matches!(words.as_str(), "digite algo" | "other" | "outro");
         if hit.on_hover_cursor(egui::CursorIcon::PointingHand).clicked() && let Some(m) = &manager {
             if takes_words {
                 ui.data_mut(|d| { d.insert_temp(typing_id, i); d.insert_temp(typing_id.with("focus"), true); });
@@ -1768,14 +1806,7 @@ fn question(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, id: &str, menu
 /// Claude Code's row of questions, "← ☐ Um  ☒ Dois  ✓ Submit →": each question's name and whether it is answered; the
 /// last, Submit, with no name.
 fn question_tabs(line: &str) -> Option<Vec<(String, bool)>> {
-    let inner = line.trim().strip_prefix('←')?.strip_suffix('→')?;
-    let mut tabs: Vec<(String, bool)> = vec![];
-    for c in inner.chars() {
-        if terminal_view::TAB_MARKS.contains(&c) { tabs.push((String::new(), !matches!(c, '☐' | '□'))); } else if let Some(t) = tabs.last_mut() { t.0.push(c); }
-    }
-    for t in &mut tabs { t.0 = t.0.trim().to_owned(); }
-    if let Some(last) = tabs.last_mut().filter(|t| matches!(t.0.as_str(), "Submit" | "Enviar")) { last.0.clear(); }
-    (tabs.len() > 1).then_some(tabs)
+    Some(terminal_view::tab_row(line)?.into_iter().map(|(name, answered, _)| (name, answered)).collect())
 }
 
 /// Own (BUGS #192): the composer's microphone and speaker. The first press of the microphone without the voice models
