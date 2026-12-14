@@ -1282,7 +1282,9 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let l = labels(app);
     // BUGS #529: the whole log drawn bigger or smaller, the card's size kept.
     let terminal = &card.node["content"]["terminal"];
-    let z = card.zoom * chat_font_size(terminal, &app.store.state.preferences) / 13.0;
+    // Own (owner report 2026-12-14, BUGS #558): zoomed out, the log keeps its size on screen (fewer words a line) so
+    // it can still be read.
+    let z = card.zoom.max(1.0) * chat_font_size(terminal, &app.store.state.preferences) / 13.0;
     let id = terminal["id"].as_str().unwrap_or_default().to_owned();
     let key = (card.workspace_id.to_owned(), id.clone(), terminal["activeChatThread"].as_i64().unwrap_or(0), app.terminals.cleared);
     if app.terminals.chats.get(&id).is_none_or(|c| c.key != key || c.stale) {
