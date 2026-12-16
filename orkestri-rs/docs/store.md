@@ -960,6 +960,36 @@ place of kitty (no Windows build, row 79):
   (frames drawn) and its typed lines by their files. On the person's screen it was blank while BUGS #85 made its
   window layered (BUGS #89): fixed by never changing the program's window (above).
 
+### DBeaver (built 2026-12-16, owner request "extensao Dbeaver")
+
+`orkestri.dbeaver` (`extensions-samples/orkestri.dbeaver`, DBeaver Community, Apache-2.0, its portable zip from
+DBeaver's GitHub release; not made or endorsed by DBeaver Corp.):
+
+```json
+{ "id": "dbeaver", "name": "DBeaver", "icon": "database", "window": true,
+  "download": { "url": "https://github.com/dbeaver/dbeaver/releases/download/26.3.0/dbeaver-ce-26.3.0-windows-x86_64.zip",
+                "sha256": "ae9001ee…3797", "size": 127710595, "version": "26.3.0", "strip": 1 },
+  "command": "${appPath}/dbeaver.exe",
+  "args": ["-nosplash", "-data", "${instancePath}/workspace", "-configuration", "${dataPath}/configuration/26.3.0",
+           "--launcher.appendVmargs", "-vmargs", "-Dproduct.config.disable=true"],
+  "env": { "DBEAVER_DATA": "${dataPath}" } }
+```
+
+- **One process**: the zip carries its own Java runtime (`jre\`, Java 25) and `dbeaver.exe` (the Eclipse launcher)
+  loads it in its own process, so the hooked process is the one whose window the card takes. Its main window
+  (`SWT_Window0`, captioned, unowned) is its only framed one; SWT's helper windows have no system menu or sizing frame.
+  It also starts one `msedgewebview2.exe` (its data in the workspace), which the job ends with it.
+- **Nothing before the main window**: `-nosplash` (no launcher splash outside the card) and
+  `-Dproduct.config.disable=true` (DBeaver's first-run "Product Configuration" wizard, an owned dialog of the main
+  window shown before it: off screen with its parked owner, and cancelling it quits DBeaver). `--launcher.appendVmargs`
+  keeps `dbeaver.ini`'s own `-vmargs`.
+- **Its data in `${dataPath}`**: the workspace per card (`-data`; DBeaver locks it, so two cards cannot share one),
+  Eclipse's configuration area shared by the cards and named by the version (an update never meets the old cache),
+  drivers and secure storage under `DBEAVER_DATA` (`DBeaverData\`). Measured: no file written to the person's home or
+  AppData (Java's `user.home` is the person's real home, but nothing used it).
+- No agents, no `zoom` (no live UI zoom), no `openFolder`. Measured off screen: main window 9–21 s after the start,
+  `dbeaver.exe` about 380 MB working set plus WebView2 about 110 MB; two cards side by side.
+
 ### Warp, open-source build (built 2026-11-20, BUGS #74c)
 
 `orkestri.warp-oss` ("Warp (open-source build)", `extensions-samples/orkestri.warp-oss`): Warp's client is AGPL-3.0
@@ -1273,6 +1303,22 @@ orkestri card read "Fluxo"                     # the JSON, to change and write b
 `card write` replaces `elements` whole; the card fills in a missing `id` and a text's missing size. Not yet: arrows
 bound to shapes (they do not follow a moved shape), curved lines, rotation handles, groups, images, text wrapping
 inside shapes, redo.
+
+### GitLab, OpenRouter and Airflow (built 2026-12-16, owner checklist)
+
+- `orkestri.gitlab` (`extensions-samples/orkestri.gitlab`): a page app. GitLab's `/api/v4` answers any origin
+  (`Access-Control-Allow-Origin: *`, `private-token` allowed), so the page calls it directly with the person's token
+  (kept in the page's storage, one project per card): pipelines with their stages and jobs (live while one runs), a
+  job's log, open merge requests, retry and cancel. Agents call `ork.*` through `orkestri portal eval` (AGENTS.md),
+  never seeing the token.
+- `orkestri.openrouter` (`extensions-samples/orkestri.openrouter`): a page app, no agents. OpenRouter answers any
+  origin. An API key gives `/api/v1/key` (limit, usage, free tier) and `/credits`; a management key adds `/keys`
+  (every key's spend and limit) and `/activity` (usage by model, last 30 days); `/models` is the pinned models' prices.
+- `orkestri.airflow` (`extensions-samples/orkestri.airflow`): a web app, because Airflow sends no CORS headers and a page
+  has no fetch bridge. `server.py` (standard library; the computer's Python 3 or the pinned embeddable one) serves the
+  page and forwards `/af/api/*` and `/af/auth/token` to the Airflow the page names, only with the card's token and its
+  own `Host`. Airflow 2 (`/api/v1`, basic auth) and 3 (`/api/v2`, a token from `/auth/token`) are told apart by
+  `/version`. DAGs, a grid of runs, trigger with conf, pause, clear, logs; agents through `orkestri portal eval`.
 
 ## An extension that unlocks a built-in card (built 2026-11-19, BUGS #86, #90: Jupyter)
 

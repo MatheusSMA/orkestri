@@ -56,20 +56,24 @@ pub fn shows_x(app: &App) -> bool {
     app.store.state.preferences["cardCloseButtons"] != "trash"
 }
 /// Own (owner request 2026-12-02, BUGS #492, #494): a card that is dynamic (`grow`: it takes the height its content
-/// needs) or fixed (its content scrolls), `default` unless set.
-pub fn grows(card: &Card, default: bool) -> bool {
+/// needs) or fixed (its content scrolls), `default` unless set. Own (owner request 2026-12-16, BUGS #570): the last
+/// choice for its kind (`growsByKind`) holds for every card of that kind until it is changed again.
+pub fn grows(app: &App, card: &Card, default: bool) -> bool {
     let kind = card.node["content"]["kind"].as_str().unwrap_or_default();
-    card.node["content"][kind]["grow"].as_bool().unwrap_or(default)
+    app.store.state.preferences["growsByKind"][kind].as_bool().or_else(|| card.node["content"][kind]["grow"].as_bool()).unwrap_or(default)
 }
 
-/// Its mode set (the tool bar's `Bar::grow`).
+/// Its mode set (the tool bar's `Bar::grow`), for its kind too (BUGS #570).
 pub fn set_grows(app: &mut App, workspace: &str, node: &Value, on: bool) {
     let kind = node["content"]["kind"].as_str().unwrap_or_default();
     let _ = app.store.change("node.patch", workspace, vec![node["id"].clone(), serde_json::json!({ "content": { "kind": kind, "patch": { "grow": on } } })]);
+    let mut by_kind = app.store.state.preferences["growsByKind"].as_object().cloned().unwrap_or_default();
+    by_kind.insert(kind.to_owned(), on.into());
+    let _ = app.store.set_preferences(serde_json::json!({ "growsByKind": by_kind }));
 }
 
 /// The card's frame as stored, `{ x, y, width, height }` or `[[x, y], [width, height]]`.
-fn frame(card: &Card) -> (f64, f64, f64, f64) {
+pub(crate) fn frame(card: &Card) -> (f64, f64, f64, f64) {
     let (f, n) = (&card.node["frame"], |v: &Value| v.as_f64().unwrap_or(0.0));
     if f.is_array() { (n(&f[0][0]), n(&f[0][1]), n(&f[1][0]), n(&f[1][1])) } else { (n(&f["x"]), n(&f["y"]), n(&f["width"]), n(&f["height"])) }
 }

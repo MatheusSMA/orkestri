@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>GitLab</title>
+<style>
+:root { --bg: #fafafa; --panel: #fff; --line: #e4e4e7; --text: #18181b; --muted: #6b6b74; --hover: #f1f1f3; --accent: #6d5ce8;
+  --ok: #1f9d55; --bad: #e5484d; --run: #3b82f6; --wait: #d49a1f; --off: #8b8b93; --manual: #9b7cf0; --warn: #ea7b1c; color-scheme: light; }
+@media (prefers-color-scheme: dark) {
+  :root { --bg: #18181b; --panel: #222226; --line: #303036; --text: #e4e4e7; --muted: #9a9aa3; --hover: #2a2a2f; --accent: #8b7cf6; color-scheme: dark; }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
+#app { height: 100%; display: flex; flex-direction: column; }
+button, input, select { font: inherit; color: inherit; }
+button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+button:hover { background: var(--hover); }
+button.on { border-color: var(--accent); color: var(--accent); }
+button.icon { padding: 3px 7px; }
+button.link { border: 0; background: none; padding: 0; font-weight: 600; }
+input { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; }
+input:focus { outline: 1px solid var(--accent); }
+.bar { display: flex; gap: 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+.grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.body { flex: 1; overflow: auto; padding: 6px 10px 12px; }
+.muted { color: var(--muted); }
+.small { font-size: 12px; }
+.err { color: var(--bad); padding: 6px 0; }
+.form { max-width: 360px; margin: 24px auto; display: flex; flex-direction: column; gap: 8px; padding: 0 12px; }
+.row { padding: 7px 8px; border-radius: 6px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+.row:hover { background: var(--hover); }
+.item { border-bottom: 1px solid var(--line); }
+.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--off); }
+.s-success { background: var(--ok); } .s-failed { background: var(--bad); } .s-warn { background: var(--warn); }
+.s-running, .s-canceling { background: var(--run); animation: pulse 1.2s infinite; }
+.s-pending, .s-created, .s-preparing, .s-waiting_for_resource, .s-scheduled, .s-waiting_for_callback { background: var(--wait); }
+.s-manual { background: var(--manual); }
+@keyframes pulse { 50% { opacity: .35; } }
+.prog { display: flex; height: 4px; border-radius: 2px; overflow: hidden; background: var(--line); margin: 0 8px 6px 25px; }
+.prog > span { flex: 1; }
+.stages { display: flex; gap: 10px; overflow-x: auto; padding: 2px 8px 8px 25px; }
+.stage { min-width: 130px; }
+.stage h4 { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
+.job { display: flex; gap: 6px; align-items: center; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 4px; cursor: pointer; background: var(--panel); white-space: nowrap; }
+.job:hover, .job.sel { border-color: var(--accent); }
+.log { margin: 0 8px 8px 25px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.log pre { margin: 0; padding: 8px; max-height: 280px; overflow: auto; font: 11.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
+.tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; color: var(--muted); }
+code { font: 12px ui-monospace, Consolas, monospace; }
+h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 10px 0 4px; }
+</style>
+</head>
+<body>
+<div id="app"></div>
+<script src="page.js"></script>
+</body>
+</html>

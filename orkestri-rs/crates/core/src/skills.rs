@@ -30,6 +30,8 @@ pub const COMMUNICATION: &[(&[&str], &str)] = &[
     (&["portal", "snapshot", "Portal"], "the page's title, address and controls with refs (e1, e2...) for the actions below"),
     // Own (owner request 2026-11-20, BUGS #115): files and pictures shown on the canvas.
     (&["open", "shot.png", "--name", "Name"], "show a file on the canvas as a card linked to you, beside you (an image as an image; the same path again is the same card; `--name` of a file card linked to you puts the file in that card, no new one; a URL makes a portal); prints its name. `see` it: its path and size, or a text file's text"),
+    // Own (owner request 2026-12-16, BUGS #566): the agent's own panel over its terminal.
+    (&["mod", "{\"title\":\"Review\",\"tiles\":[{\"t\":\"Lint\",\"s\":\"fail\",\"v\":\"3 errors\"},{\"t\":\"Tests\",\"s\":\"pass\"}],\"progress\":0.6,\"text\":\"Waiting for the verdict\"}"], "your own panel, drawn by Orkestri over your terminal (the person sees it instead of your screen, and can switch back): `tiles` with a state `s` (pass, fail, warn, run, idle) and an optional detail `v`, `progress` 0 to 1, `text`, `items` [{t, s}]; each call redraws it whole; `--file panel.json` for a long one; `mod off` removes it. Use it when your job has a state worth seeing at a glance (a review's checks, a build's stages)"),
     (&["shot"], "a picture of the whole screen, opened so; prints its name and path"),
     // Own (owner request 2026-11-29, BUGS #393): an installed app extension, live beside the agent.
     (&["app", "GridCraft", "sales.xlsx"], "open an installed app extension (its name, as under Extensions you can use) as its own window in a card linked to you, beside you, on the file when given (the same app again is that card); then drive it with `code \"GridCraft\" <op>` so the person watches you work in it"),
@@ -338,7 +340,7 @@ mod tests {
         for (args, _) in COMMUNICATION.iter().chain(MANAGEMENT) { assert!(crate::cli::parse(&v(args), id).is_ok(), "{args:?}"); }
         assert_eq!(crate::cli::parse(&v(&["recruit", "Name", "--role", "Role", "--dir", "path"]), id).unwrap()["input"], json!({ "name": "Name", "role": "Role", "dir": "path" }));
         let verbs = |c: &[(&[&'static str], &str)]| -> Vec<&'static str> { let mut s: Vec<&'static str> = c.iter().map(|(a, _)| a[0]).collect(); s.sort(); s.dedup(); s };
-        assert_eq!(verbs(COMMUNICATION), ["app", "ask", "cancel", "capabilities", "card", "cell", "check", "computer", "draw", "list", "note", "open", "portal", "recall", "receive", "reply", "say", "see", "shot", "wait"]);
+        assert_eq!(verbs(COMMUNICATION), ["app", "ask", "cancel", "capabilities", "card", "cell", "check", "computer", "draw", "list", "mod", "note", "open", "portal", "recall", "receive", "reply", "say", "see", "shot", "wait"]);
         assert_eq!(verbs(MANAGEMENT), ["connect", "dismiss", "preset", "recruit", "role"]);
         let mut in_help: Vec<&str> = crate::cli::HELP.strip_prefix("Orkestri: ").unwrap().split(" | ").map(|part| part.split([' ', '/']).next().unwrap()).collect();
         in_help.sort(); in_help.dedup();
@@ -353,7 +355,7 @@ mod tests {
         assert_eq!(all.iter().map(|s| s.0).collect::<Vec<_>>(), ["orkestri", "orkestri-manager"]);
         for (name, content) in &all {
             assert!(content.starts_with(&format!("---\nname: {name}\ndescription: ")));
-            assert!(content.split('\n').count() <= 49); // BUGS #393: `app`; BUGS #116: one line for `draw`; BUGS #194: `card`; #199: `computer`
+            assert!(content.split('\n').count() <= 50); // BUGS #393: `app`; BUGS #116: one line for `draw`; BUGS #194: `card`; #199: `computer`; #566: `mod`
             assert!(!content.to_lowercase().contains(&crate::old_name()), "{name} names the old product");
             assert!(!content.contains("undefined"));
         }

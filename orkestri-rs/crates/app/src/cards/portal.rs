@@ -127,9 +127,12 @@ pub fn create(preferences: &Value, fields: &Value) -> ((f64, f64), Value) {
     if let Some(agent) = fields["customUserAgent"].as_str().filter(|a| !a.is_empty()) {
         out["customUserAgent"] = agent.into();
     }
-    // Own (BUGS #537): its engine (Servo), when not Chromium.
-    if let Some(engine) = fields["engine"].as_str().filter(|e| *e == "servo") {
-        out["engine"] = engine.into();
+    // Own (BUGS #537): its engine (Servo), when not Chromium. Own (owner report 2026-12-16, BUGS #568): one made without a
+    // choice (a pasted address, an extension's page, a link) takes the settings' "Motor dos novos portais"; a music
+    // player stays on Chromium.
+    let engine = fields["engine"].as_str().or_else(|| fields["player"].is_null().then(|| preferences["portalDefaultEngine"].as_str()).flatten());
+    if engine == Some("servo") {
+        out["engine"] = "servo".into();
     }
     // Own (BUGS #370): a music player (music.rs) plays on in the background.
     if let Some(player) = fields["player"].as_str() {
@@ -1405,6 +1408,15 @@ fn ask_box(app: &mut App, ui: &mut Ui, workspace: &str, node: &str, anchor: Rect
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_new_portal_takes_the_default_engine_unless_one_is_chosen() {
+        let servo = json!({ "portalDefaultEngine": "servo" });
+        assert_eq!(create(&servo, &json!({ "url": "https://a.b" })).1["engine"], "servo");
+        assert_eq!(create(&servo, &json!({ "url": "https://a.b", "engine": "" })).1.get("engine"), None);
+        assert_eq!(create(&servo, &json!({ "url": "https://a.b", "player": "spotify" })).1.get("engine"), None);
+        assert_eq!(create(&json!({}), &json!({ "url": "https://a.b" })).1.get("engine"), None);
+    }
 
     // DesignLayer of PortalCard.jsx and portal-smoke U7: a press that hardly moved selects nothing; a stroke becomes a box
     // 10 px away from it on every side, inside the page; the box's picture is 40 px more on every side, inside the page.

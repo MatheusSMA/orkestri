@@ -1,0 +1,41 @@
+{
+  "id": "orkestri.dbeaver",
+  "name": "DBeaver",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "description": "DBeaver Community, the open-source database tool (Apache-2.0), as its own window inside a card, one per card. Installing it downloads the portable DBeaver CE 26.3.0 for Windows x64 (122 MB, its zip from DBeaver's GitHub release, with its own Java runtime, checked against the pinned sha256). Its settings, connections and drivers stay in Orkestri's own folder, apart from any DBeaver of the computer. Not made or endorsed by DBeaver Corp.",
+  "minAppVersion": "0.1.9",
+  "icon": "icon.png",
+  "kinds": ["app"],
+  "permissions": ["process", "network", "files"],
+  "agents": false,
+  "contributes": {
+    "apps": [
+      {
+        "id": "dbeaver",
+        "name": "DBeaver",
+        "icon": "database",
+        "window": true,
+        "download": {
+          "url": "https://github.com/dbeaver/dbeaver/releases/download/26.3.0/dbeaver-ce-26.3.0-windows-x86_64.zip",
+          "sha256": "ae9001ee2fc8a7caf37a505289b39c38d0603c5563376acc366c4d723a293797",
+          "size": 127710595,
+          "version": "26.3.0",
+          "strip": 1
+        },
+        "command": "${appPath}/dbeaver.exe",
+        "args": [
+          "-nosplash",
+          "-data",
+          "${instancePath}/workspace",
+          "-configuration",
+          "${dataPath}/configuration/26.3.0",
+          "--launcher.appendVmargs",
+          "-vmargs",
+          "-Dproduct.config.disable=true"
+        ],
+        "env": { "DBEAVER_DATA": "${dataPath}" }
+      }
+    ]
+  }
+}

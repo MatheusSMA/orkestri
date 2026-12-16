@@ -220,6 +220,8 @@ pub struct Draft {
     pub start_in_chat_mode: bool,
     /// Own (owner request 2026-12-14, BUGS #555): the size of this terminal's chat text (the settings' until changed).
     pub chat_font_size: i64,
+    /// Own (owner request 2026-12-16, BUGS #563): the look of this terminal's chat view (`super::Style`), "" the bubbles.
+    pub chat_style: String,
     /// Own (owner request 2026-11-22, BUGS #138): "Executa em": None follows the workspace, Some(None) is this computer,
     /// Some(Some(distro)) a WSL distribution (`inheritsWorkspaceEnvironment`, `wslConfig` of the card).
     pub runs: Option<Option<String>>,
@@ -235,6 +237,7 @@ impl Draft {
             icon: terminal["icon"].clone(), theme: theme_of_terminal(terminal), assigned_role_id: terminal["assignedRoleId"].clone(),
             start_in_chat_mode: terminal["startInChatMode"] == true,
             chat_font_size: super::chat_font_size(terminal, preferences).round() as i64,
+            chat_style: s("chatStyle"),
             runs: (terminal["inheritsWorkspaceEnvironment"] == false).then(|| terminal["wslConfig"]["distribution"].as_str().map(str::to_owned)),
         }
     }
@@ -243,7 +246,7 @@ impl Draft {
         vec![("name", json!(self.name)), ("command", json!(self.command)), ("workingDirectory", json!(self.working_directory)), ("shellPath", json!(self.shell_path)),
             ("monitorWithOmbro", json!(self.monitor_with_ombro)), ("isManager", json!(self.is_manager)), ("color", json!(self.color)), ("fontFamily", json!(self.font_family)),
             ("fontSize", json!(self.font_size)), ("icon", self.icon.clone()), ("theme", json!(self.theme)), ("startInChatMode", json!(self.start_in_chat_mode)),
-            ("chatFontSize", json!(self.chat_font_size)), ("inheritsWorkspaceEnvironment", json!(self.runs.is_none())), ("wslConfig", wsl)]
+            ("chatFontSize", json!(self.chat_font_size)), ("chatStyle", json!(self.chat_style)), ("inheritsWorkspaceEnvironment", json!(self.runs.is_none())), ("wslConfig", wsl)]
     }
 }
 
@@ -973,7 +976,24 @@ fn look(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, panel: Rect, mut y: f
         let sample = Rect::from_min_size(Pos2::new(x, y), Vec2::new(454.0, 15.0 + 18.5714f32.max(px * 1.4)));
         draw::rounded(u.ui, sample, 8.125, t.background.blend(t.fg.gamma_multiply(0.04)), Stroke::new(1.0, t.border));
         u.text(x + 10.75, y + 7.5, sample.height() - 15.0, "abc 012 →│←", sans(px, 400.0), t.fg, Align2::LEFT_TOP, None);
-        return y + sample.height();
+        y += sample.height() + 16.25;
+        // Own (owner request 2026-12-16, BUGS #563): the chat's look, a button each.
+        label(u, x, y, if app.texts.english { "Look" } else { "Visual" });
+        let names = if app.texts.english { ["Bubbles", "Cards", "Compact", "Terminal"] } else { ["Bolhas", "Cartões", "Compacto", "Terminal"] };
+        let w = (454.0 - 3.0 * 6.5) / 4.0;
+        for (index, (_, stored)) in super::Style::ALL.iter().enumerate() {
+            let button = Rect::from_min_size(Pos2::new(x + index as f32 * (w + 6.5), y + 18.5714), Vec2::new(w, 30.0));
+            let chosen = d.draft.chat_style == *stored;
+            let hit = u.click(button, ["chat-look-0", "chat-look-1", "chat-look-2", "chat-look-3"][index]);
+            draw::rounded(u.ui, button, 6.125, if chosen { t.accent.gamma_multiply(0.15) } else if hit.hovered() { t.bg_hover } else { Color32::TRANSPARENT },
+                Stroke::new(if chosen { 1.5 } else { 1.0 }, if chosen { t.accent } else { u.field_border() }));
+            let font = if index == 3 { mono(12.0) } else { sans(12.5, 500.0) };
+            u.text(button.center().x, button.center().y - 8.0, 16.0, names[index], font, t.fg, Align2::CENTER_TOP, None);
+            if hit.clicked() {
+                d.draft.chat_style = stored.to_string();
+            }
+        }
+        return y + 18.5714 + 30.0;
     }
     label(u, x, y, l.theme);
     let w = (454.0 - 3.0 * 6.5) / 4.0;

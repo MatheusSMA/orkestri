@@ -6,6 +6,28 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.163 (2026-12-16)
+
+### New
+
+- Notebooks: as células de um pipeline ficam num notebook só, em ordem, com uma seta de cada uma para a seguinte; a barra dele roda tudo, escolhe quantas colunas ele tem e o move, e a borda direita alarga as células. Redimensionar uma célula reorganiza as outras enquanto você arrasta.
+- Painéis dos agentes: um agente mostra o que importa para a função dele (o que passou e o que falhou, o progresso, um veredito) num painel sobre o terminal, com `orkestri mod`; a barra do terminal alterna entre o painel e a tela.
+- Modo chat: quatro visuais (Bolhas, Cartões, Compacto, Terminal), escolhidos no Editar do terminal.
+- Dinâmico ou fixo vale para todos os cards do mesmo tipo até você mudar.
+
+### Fixes
+
+- Notas: enquanto você escreve, negrito, itálico, riscado e títulos já aparecem formatados, com os sinais só na linha em que você está.
+- Portais criados sem escolha (um endereço colado, a página de uma extensão) usam o motor escolhido em Configurações › Dados (Servo).
+- Modo chat: o zoom do canvas não muda mais o tamanho do texto.
+
+### Extensions
+
+- orkestri.gitlab: GitLab, os pipelines de um projeto ao vivo e os merge requests.
+- orkestri.airflow: Airflow, DAGs, execuções, disparar, pausar e logs.
+- orkestri.openrouter: OpenRouter, limites e uso das chaves e uso por modelo.
+- orkestri.dbeaver: DBeaver Community num card.
+
 ## 0.1.162 (2026-12-16)
 
 ### Fixes

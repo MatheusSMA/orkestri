@@ -298,6 +298,9 @@ pub struct Canvas {
     glide: Option<Glide>,
     selected: Vec<String>,
     live: HashMap<String, Frame>,
+    /// Own (BUGS #571): a notebook cell dragged wider or narrower: its first cell's id and that width, stored when the
+    /// button is up (paint.rs `notebooks`).
+    notebook_width: Option<(String, f64)>,
     drop_on: Option<DropOn>,
     /// Own (owner request 2026-11-30, BUGS #437): a note (or stack) held over a loose note, since when (ms): after
     /// `HOLD_MS` it becomes `drop_on`, and the release puts both in a Fichário.

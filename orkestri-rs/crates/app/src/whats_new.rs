@@ -398,7 +398,7 @@ fn panel(app: &mut App, ui: &egui::Ui) -> Option<Press> {
         let shown = egui::ScrollArea::vertical().id_salt(("whats-new-scroll", &release.version)).max_height(room).auto_shrink([false, true]).show(&mut child, |ui| {
             let origin = ui.cursor().min;
             let mut y = origin.y + 16.0;
-            let look = editor::Look { font: Some(editor::SANS), size: 13.0, wrap: true, markdown: true, read_only: true, ink: INK, padding: 0.0, line: 1.45, base: Default::default() };
+            let look = editor::Look { font: Some(editor::SANS), size: 13.0, wrap: true, markdown: true, read_only: true, ink: INK, padding: 0.0, line: 1.45, base: Default::default(), live: None };
             let empty = notes.new.is_empty() && notes.fixes.is_empty() && notes.extensions.is_empty();
             if empty {
                 y += ui::lines(ui, left, y, inner, ui::type_::BODY.1, x.get("whatsNew.empty"), ui::type_::BODY.0, LAVENDER) + 16.0;

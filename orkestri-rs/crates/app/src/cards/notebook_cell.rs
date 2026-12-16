@@ -80,7 +80,7 @@ fn save(app: &mut App, workspace: &str, id: &str, code: &str) {
 }
 
 /// Runs cell `id` (or its whole pipeline) on its pipeline's kernel, with the code its editor holds (kept first).
-fn run(app: &mut App, workspace_id: &str, id: &str, pipeline: bool) {
+pub(crate) fn run(app: &mut App, workspace_id: &str, id: &str, pipeline: bool) {
     let ws = self::workspace(app, workspace_id);
     let chain = cells::chain_of(&ws, id);
     let ids = if pipeline { chain.clone() } else { vec![id.to_owned()] };
@@ -95,6 +95,62 @@ fn run(app: &mut App, workspace_id: &str, id: &str, pipeline: bool) {
     let _ = notebook::run(r);
 }
 
+/// Space between two cells of one notebook (an arrow goes in it).
+const STACKED: f64 = 28.0;
+
+/// Own (owner request 2026-12-16, BUGS #571): "uma view organizada", "nem sei a ordem correta", "escolher como mostrar
+/// na grid, quantas linhas e colunas", "uma setinha entre eles, em vez de usar o grupo". The cells of a pipeline are one
+/// notebook: a grid of the first cell's `columns` (1, a column, by default), in pipeline order, row by row, each as wide
+/// as the first; so moving or resizing the first one lays them all out again (a frame each). The notebook's own frame,
+/// its bar (columns, run all, moving it, widening it) and the arrows between its cells are the canvas's (paint.rs
+/// `notebooks`); their links are not drawn.
+fn stack(app: &mut App, card: &Card, ws: &Value, chain: &[String]) {
+    let id = card.node["id"].as_str().unwrap_or_default();
+    let Some(i) = chain.iter().position(|c| c == id) else { return };
+    if chain.len() < 2 || !super::on_canvas(card) {
+        return;
+    }
+    let node = |c: &str| ws["nodes"].as_array().into_iter().flatten().find(|n| n["id"] == c);
+    if i == 0 {
+        return;
+    }
+    let frame = |c: &str| node(c).map(|n| {
+        let f = &n["frame"];
+        let v = |v: &Value| v.as_f64().unwrap_or(0.0);
+        if f.is_array() { (v(&f[0][0]), v(&f[0][1]), v(&f[1][0]), v(&f[1][1])) } else { (v(&f["x"]), v(&f["y"]), v(&f["width"]), v(&f["height"])) }
+    });
+    let frames: Vec<(f64, f64, f64, f64)> = chain.iter().filter_map(|c| frame(c)).collect();
+    if frames.len() != chain.len() {
+        return;
+    }
+    let placed = grid((frames[0].0, frames[0].1, frames[0].2), &frames.iter().map(|f| f.3).collect::<Vec<_>>(), columns_of(ws, chain));
+    let (x, y, width, height) = super::frame(card);
+    let want = (placed[i].0, placed[i].1, frames[0].2);
+    if (x - want.0).abs() >= 1.0 || (y - want.1).abs() >= 1.0 || (width - want.2).abs() >= 1.0 {
+        let _ = app.store.change("node.setFrame", card.workspace_id, vec![json!(id), json!({ "x": want.0, "y": want.1, "width": want.2, "height": height })]);
+    }
+}
+
+/// The columns of the notebook of `chain` (its first cell's `columns`, 1 to 6).
+pub fn columns_of(ws: &Value, chain: &[String]) -> usize {
+    let head = ws["nodes"].as_array().into_iter().flatten().find(|n| chain.first().is_some_and(|c| n["id"] == c.as_str()));
+    head.and_then(|n| n["content"][KIND]["columns"].as_u64()).unwrap_or(1).clamp(1, 6) as usize
+}
+
+/// Where each cell of a notebook goes (BUGS #571): the first at `head` (x, y, width), the others row by row in
+/// `columns`, each as wide as it; a row starts under the tallest cell of the row before it (`heights` in order).
+pub fn grid(head: (f64, f64, f64), heights: &[f64], columns: usize) -> Vec<(f64, f64)> {
+    let mut top = head.1;
+    let mut out = vec![];
+    for (i, _) in heights.iter().enumerate() {
+        if i > 0 && i % columns == 0 {
+            top += heights[i - columns..i].iter().copied().fold(0.0, f64::max) + STACKED;
+        }
+        out.push((head.0 + (i % columns) as f64 * (head.2 + STACKED), top));
+    }
+    out
+}
+
 pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     let (t, x) = (app.theme, app.texts);
     let (z, r) = (card.zoom, card.rect);
@@ -103,6 +159,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     let f = card.node["content"][KIND].clone();
     let ws = workspace(app, card.workspace_id);
     let chain = cells::chain_of(&ws, &id);
+    stack(app, card, &ws, &chain);
     let live = notebook::live(&id);
     let ran = live.as_ref().filter(|l| l.running || l.count.is_some() || !l.outputs.is_empty());
     let running = live.as_ref().is_some_and(|l| l.running);
@@ -168,7 +225,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     }
     // Own (owner request 2026-12-02, BUGS #494): a dynamic cell shows all its code and all its outputs, the card taking
     // the height they need; a fixed one gives its code up to 60 % and scrolls.
-    let grow = super::grows(card, false);
+    let grow = super::grows(app, card, false);
     let code_h = code_height(lines, size, if grow { f32::INFINITY } else { body.height() / z }) * z;
     let code = Rect::from_min_size(body.min, Vec2::new(body.width(), code_h.min(body.height())));
     ui.painter().with_clip_rect(ui.clip_rect()).rect_filled(code, 0.0, t.bg_elevated);
@@ -177,7 +234,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     }
     // Own (BUGS #90): Alt+Enter runs it and adds the next cell, as in Jupyter.
     let add = focused && ui.input_mut(|i| i.consume_key(Modifiers::ALT, Key::Enter));
-    let look = editor::Look { font: Some("Cascadia Mono"), size, wrap: false, markdown: false, read_only: card.node["isLocked"] == true, ink: t.fg, padding: PAD, line: CODE_LINE, base: Default::default() };
+    let look = editor::Look { font: Some("Cascadia Mono"), size, wrap: false, markdown: false, read_only: card.node["isLocked"] == true, ink: t.fg, padding: PAD, line: CODE_LINE, base: Default::default(), live: None };
     editor::show(app, ui, &k, code, z, &look);
     // Typed code is kept 400 ms after the last key, as a note's text.
     let now = ui.input(|i| i.time);
@@ -314,6 +371,8 @@ fn add_after(app: &mut App, ui: &Ui, workspace_id: &str, id: &str) {
 enum Pick {
     Add,
     Python(Option<std::path::PathBuf>),
+    /// BUGS #571: the notebook's columns.
+    Columns(u64),
 }
 
 /// Own (owner request 2026-11-19, BUGS #86): the menu of the header's glyph, while open: "add a cell below" (BUGS #90),
@@ -335,8 +394,21 @@ fn header_menu(app: &mut App, ui: &mut Ui, workspace_id: &str, id: &str) {
         let row = crate::menu::Item::row(label, Pick::Python(p));
         if on { row.icon("check") } else { row }
     };
-    let mut items = vec![crate::menu::Item::row(x.get("notebook.addBelow"), Pick::Add).icon("plus"), crate::menu::Item::separator(),
-        crate::menu::Item::not(x.get("notebook.python")), row(x.get("notebook.ownPython").to_owned(), None)];
+    let mut items = vec![crate::menu::Item::row(x.get("notebook.addBelow"), Pick::Add).icon("plus"), crate::menu::Item::separator()];
+    // BUGS #571: how the notebook lays its cells out (kept on its first cell).
+    let ws = workspace(app, workspace_id);
+    let chain = cells::chain_of(&ws, id);
+    if chain.len() > 1 {
+        let head = ws["nodes"].as_array().into_iter().flatten().find(|n| chain.first().is_some_and(|c| n["id"] == c.as_str()));
+        let now = head.and_then(|n| n["content"][KIND]["columns"].as_u64()).unwrap_or(1);
+        items.push(crate::menu::Item::not(if x.english { "Notebook columns" } else { "Colunas do notebook" }));
+        for n in 1..=4u64 {
+            let row = crate::menu::Item::row(n.to_string(), Pick::Columns(n));
+            items.push(if n == now { row.icon("check") } else { row });
+        }
+        items.push(crate::menu::Item::separator());
+    }
+    items.extend([crate::menu::Item::not(x.get("notebook.python")), row(x.get("notebook.ownPython").to_owned(), None)]);
     let machine = notebook::machine_pythons();
     items.push(crate::menu::Item::separator());
     if machine.is_empty() {
@@ -348,6 +420,11 @@ fn header_menu(app: &mut App, ui: &mut Ui, workspace_id: &str, id: &str) {
     match super::tools::menu(app, ui, &key, &items) {
         Some(Pick::Add) => add_after(app, ui, workspace_id, id),
         Some(Pick::Python(p)) => notebook::choose(p.as_deref()),
+        Some(Pick::Columns(n)) => {
+            if let Some(head) = cells::chain_of(&workspace(app, workspace_id), id).first() {
+                let _ = app.store.change("node.patch", workspace_id, vec![json!(head), json!({ "content": { "kind": KIND, "patch": { "columns": n } } })]);
+            }
+        }
         None => {}
     }
 }
@@ -408,7 +485,7 @@ fn tools_of(app: &mut App, ui: &mut Ui, card: &Card, links: &[Link], connecting:
     }
     bar.separator(app, ui);
     // Own (owner request 2026-12-02, BUGS #494): dynamic (grows with its code and outputs) or fixed (scrolls).
-    let on = super::grows(card, false);
+    let on = super::grows(app, card, false);
     if bar.grow(app, ui, on) {
         super::set_grows(app, card.workspace_id, card.node, !on);
     }
@@ -477,6 +554,13 @@ pub fn import(app: &mut App, ui: &Ui, workspace: &str, at: (f64, f64)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_notebook_lays_its_cells_out_row_by_row() {
+        let at = grid((0.0, 0.0, 100.0), &[50.0, 80.0, 10.0], 2);
+        assert_eq!(at, vec![(0.0, 0.0), (100.0 + STACKED, 0.0), (0.0, 80.0 + STACKED)]);
+        assert_eq!(grid((5.0, 5.0, 100.0), &[50.0, 20.0], 1), vec![(5.0, 5.0), (5.0, 55.0 + STACKED)]);
+    }
 
     // BUGS #114 (owner, 2026-11-20): the cells' text size steps by a point and stays readable; the code grows with it,
     // up to 60 % of the body, never under one line's 44.

@@ -1,0 +1,26 @@
+{
+  "id": "orkestri.gitlab",
+  "name": "GitLab",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "description": "GitLab projects inside a card: pipelines with their stages and jobs moving live, a job's log, open merge requests and their pipeline, retry or cancel when your token allows. gitlab.com or your own GitLab, through its API with a personal access token; each card watches its own project. Linked agents read pipelines and failed job logs. Nothing runs on this computer. Not made or endorsed by GitLab.",
+  "minAppVersion": "0.1.102",
+  "icon": "icon.png",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [],
+  "agents": {
+    "manual": "AGENTS.md"
+  },
+  "contributes": {
+    "apps": [
+      {
+        "id": "gitlab",
+        "name": "GitLab",
+        "icon": "git-branch",
+        "page": "page/index.html"
+      }
+    ]
+  }
+}

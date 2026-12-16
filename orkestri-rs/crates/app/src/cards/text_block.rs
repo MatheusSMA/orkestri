@@ -83,6 +83,7 @@ fn look<'a>(block: &Value, ink: Color32, size: f32) -> editor::Look<'a> {
         line: LINE_HEIGHT,
         // The underline is drawn by `underline` (egui puts it at the bottom of the line box, under the frame).
         base: editor::Style { strong: block["isBold"] == true, em: block["isItalic"] == true, ..Default::default() },
+        live: None,
     }
 }
 

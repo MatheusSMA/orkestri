@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>OpenRouter</title>
+<style>
+:root { --bg: #f6f6f7; --card: #fff; --fg: #1d1d1f; --muted: #6e6e73; --line: #e3e3e6; --accent: #5b5bd6; --bad: #d23c3c; --warn: #c98a00; color-scheme: light dark; }
+@media (prefers-color-scheme: dark) { :root { --bg: #18181b; --card: #222226; --fg: #ececef; --muted: #9a9aa2; --line: #313136; --accent: #8b8bf0; --bad: #ef6b6b; --warn: #e0b040; } }
+* { box-sizing: border-box; }
+body { margin: 0; padding: 10px; background: var(--bg); color: var(--fg); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
+header { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+header b { font-size: 14px; }
+header span { flex: 1; color: var(--muted); font-size: 12px; }
+button { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; font: inherit; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+input, select { background: var(--card); color: var(--fg); border: 1px solid var(--line); border-radius: 6px; padding: 4px 7px; font: inherit; width: 100%; }
+section, form { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 9px 11px; margin-bottom: 8px; }
+form label { display: block; margin-bottom: 6px; color: var(--muted); }
+form small { display: block; color: var(--muted); margin: 4px 0 8px; }
+h2 { font-size: 12px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 6px; display: flex; gap: 8px; align-items: center; }
+h2 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
+h2 select { width: auto; max-width: 55%; margin-left: auto; text-transform: none; letter-spacing: 0; padding: 1px 4px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(120px, 1fr)); gap: 6px 12px; }
+.grid div small { display: block; color: var(--muted); font-size: 11px; }
+.grid div b { font-size: 15px; font-weight: 600; }
+.bar { height: 5px; background: var(--line); border-radius: 3px; margin: 7px 0 2px; overflow: hidden; }
+.bar i { display: block; height: 100%; background: var(--accent); }
+.bar i.warn { background: var(--warn); } .bar i.bad { background: var(--bad); }
+table { width: 100%; border-collapse: collapse; font-size: 12px; }
+th { text-align: left; color: var(--muted); font-weight: 500; }
+th, td { padding: 3px 4px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+td:first-child { white-space: normal; word-break: break-all; }
+td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
+tr.off { opacity: .5; }
+tr.pick { cursor: pointer; } tr.pick:hover td { background: var(--bg); }
+.err { color: var(--bad); }
+.muted { color: var(--muted); }
+.x { border: 0; background: none; color: var(--muted); padding: 0 4px; }
+.add { display: flex; gap: 6px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<header><b>OpenRouter</b><span id="when"></span><button id="refresh" title="Atualizar">↻</button><button id="gear" title="Chaves">⚙</button></header>
+<form id="cfg" hidden>
+  <label>Chave da API <input id="k" type="password" placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false"></label>
+  <label>Chave de gerenciamento (opcional) <input id="m" type="password" placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false"></label>
+  <small>Ficam só neste computador, no armazenamento desta página. Com a de gerenciamento o card lista todas as chaves e os modelos usados nos últimos 30 dias.</small>
+  <button>Salvar</button>
+</form>
+<main id="out"></main>
+<script>
+const API = 'https://openrouter.ai/api/v1';
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+const usd = (n) => n == null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD', maximumFractionDigits: n !== 0 && Math.abs(n) < 1 ? 4 : 2 }).format(n);
+const num = (n) => new Intl.NumberFormat('pt-BR', { notation: n >= 1e5 ? 'compact' : 'standard' }).format(n ?? 0);
+const day = (s) => s ? new Date(s).toLocaleDateString('pt-BR') : '—';
+const RESET = { daily: 'por dia', weekly: 'por semana', monthly: 'por mês' };
+const keyOf = () => localStorage.getItem('openrouter.key') || '';
+const mgmtOf = () => localStorage.getItem('openrouter.mgmt') || '';
+const pins = () => JSON.parse(localStorage.getItem('openrouter.pins') || '[]');
+const setPins = (p) => localStorage.setItem('openrouter.pins', JSON.stringify(p));
+let keys = [], keyFilter = '', catalog = null;
+
+async function get(path, key) {
+  const r = await fetch(API + path, { headers: key ? { Authorization: `Bearer ${key}` } : {} });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error?.message || `HTTP ${r.status}`);
+  return j.data;
+}
+const stat = (label, value, note) => `<div><small>${label}</small><b>${value}</b>${note ? `<small>${note}</small>` : ''}</div>`;
+function bar(used, limit) {
+  if (!limit) return '';
+  const p = Math.min(100, used / limit * 100);
+  return `<div class="bar"><i class="${p > 90 ? 'bad' : p > 70 ? 'warn' : ''}" style="width:${p}%"></i></div>`;
+}
+const block = (id, title, body) => `<section id="${id}"><h2>${title}</h2>${body}</section>`;
+const failed = (e) => `<div class="err">${esc(e.message)}</div>`;
+
+async function thisKey() {
+  if (!keyOf()) return '';
+  try {
+    const d = await get('/key', keyOf());
+    const free = d.free_model_daily_requests;
+    const rl = d.rate_limit;
+    const b = d.effective_budget;
+    return block('key', `Esta chave <span class="muted">${esc(d.label)}</span>`,
+      `<div class="grid">${[
+        stat('Limite', d.limit == null ? 'sem limite' : usd(d.limit), d.limit_reset ? RESET[d.limit_reset] || d.limit_reset : ''),
+        stat('Restante', d.limit_remaining == null ? '—' : usd(d.limit_remaining)),
+        stat('Usado (total)', usd(d.usage)),
+        stat('Hoje · semana · mês', `${usd(d.usage_daily)}`, `${usd(d.usage_weekly)} · ${usd(d.usage_monthly)}`),
+        free ? stat('Grátis hoje (:free)', `${num(free.used)} / ${num(free.limit)}`, `restam ${num(free.remaining)}`) : '',
+        rl && rl.requests > 0 ? stat('Limite de taxa', `${num(rl.requests)} req`, `a cada ${esc(rl.interval)}`) : '',
+        stat('Conta', d.is_free_tier ? 'nível grátis' : 'paga', d.is_free_tier ? 'nunca comprou créditos' : ''),
+        d.byok_usage ? stat('BYOK (total)', usd(d.byok_usage), `mês ${usd(d.byok_usage_monthly)}`) : '',
+        b ? stat('Orçamento', `${usd(b.spend_usd)} / ${usd(b.limit_usd)}`, b.resets_at ? `volta em ${day(b.resets_at)}` : esc(b.reset_interval || '')) : '',
+        d.expires_at ? stat('Expira', day(d.expires_at)) : '',
+      ].join('')}</div>${bar(d.limit - (d.limit_remaining ?? d.limit), d.limit)}`);
+  } catch (e) { return block('key', 'Esta chave', failed(e)); }
+}
+
+async function credits() {
+  const key = mgmtOf() || keyOf();
+  if (!key) return '';
+  try {
+    const d = await get('/credits', key);
+    const grant = d.grant_credits ? stat('Bônus', `${usd(d.grant_credits - d.grant_usage)}`, `de ${usd(d.grant_credits)}`) : '';
+    return block('credits', 'Créditos da conta', `<div class="grid">${stat('Saldo', usd(d.total_credits - d.total_usage))}${stat('Comprados', usd(d.total_credits))}${stat('Usados', usd(d.total_usage))}${grant}</div>${bar(d.total_usage, d.total_credits)}`);
+  } catch (e) { return block('credits', 'Créditos da conta', failed(e)); }
+}
+
+async function allKeys() {
+  if (!mgmtOf()) return '';
+  try {
+    keys = [];
+    // ponytail: pages until one comes back empty (the docs give no page size), 2000 keys at most.
+    for (let page; keys.length < 2000 && (page = await get(`/keys?include_disabled=true&offset=${keys.length}`, mgmtOf())).length;) keys.push(...page);
+    const rows = keys.map((k) => `<tr class="pick${k.disabled ? ' off' : ''}" data-hash="${esc(k.hash)}" title="Ver os modelos desta chave"><td>${esc(k.name || k.label)}${k.disabled ? ' <span class="muted">(desativada)</span>' : ''}</td>
+      <td class="n">${usd(k.usage_monthly)}</td><td class="n">${usd(k.usage)}</td><td class="n">${k.limit == null ? '—' : usd(k.limit) + ({ daily: '/dia', weekly: '/sem', monthly: '/mês' }[k.limit_reset] || '')}</td>
+      <td class="n">${k.limit_remaining == null ? '—' : usd(k.limit_remaining)}</td><td class="n">${day(k.last_used_at)}</td></tr>`).join('');
+    return block('keys', `Chaves <span class="muted">${keys.length}</span>`, `<table><tr><th>Nome</th><th class="n">Mês</th><th class="n">Total</th><th class="n">Limite</th><th class="n">Restante</th><th class="n">Último uso</th></tr>${rows}</table>`);
+  } catch (e) { return block('keys', 'Chaves', failed(e)); }
+}
+
+async function activity() {
+  if (!mgmtOf()) return '';
+  const pick = `<select id="filter"><option value="">todas as chaves</option>${keys.map((k) => `<option value="${esc(k.hash)}"${k.hash === keyFilter ? ' selected' : ''}>${esc(k.name || k.label)}</option>`).join('')}</select>`;
+  const title = `Modelos usados <span class="muted">30 dias</span>${keys.length ? pick : ''}`;
+  try {
+    const rows = await get('/activity' + (keyFilter ? `?api_key_hash=${encodeURIComponent(keyFilter)}` : ''), mgmtOf());
+    const by = {};
+    for (const r of rows || []) {
+      const m = by[r.model] ||= { model: r.model, requests: 0, tokens: 0, usage: 0 };
+      m.requests += r.requests || 0; m.tokens += (r.prompt_tokens || 0) + (r.completion_tokens || 0) + (r.reasoning_tokens || 0); m.usage += (r.usage || 0) + (r.byok_usage_inference || 0);
+    }
+    const list = Object.values(by).sort((a, b) => b.usage - a.usage || b.requests - a.requests);
+    if (!list.length) return block('activity', title, '<div class="muted">Nada usado nos últimos 30 dias (o dia de hoje entra amanhã).</div>');
+    return block('activity', title, `<table><tr><th>Modelo</th><th class="n">Req.</th><th class="n">Tokens</th><th class="n">Custo</th><th></th></tr>${list.map((m) =>
+      `<tr><td>${esc(m.model)}</td><td class="n">${num(m.requests)}</td><td class="n">${num(m.tokens)}</td><td class="n">${usd(m.usage)}</td><td><button class="x" data-pin="${esc(m.model)}" title="Fixar">📌</button></td></tr>`).join('')}</table>`);
+  } catch (e) { return block('activity', title, failed(e)); }
+}
+
+const perM = (s) => s == null || s === '' ? '—' : Number(s) < 0 ? 'variável' : usd(Number(s) * 1e6);
+async function pinned() {
+  const list = pins();
+  if (list.length && !catalog) catalog = await get('/models').catch(() => null);
+  const byId = Object.fromEntries((catalog || []).map((m) => [m.id, m]));
+  const rows = list.map((id) => {
+    const m = byId[id];
+    return `<tr><td>${esc(m?.name || id)}<div class="muted">${esc(id)}</div></td><td class="n">${m ? perM(m.pricing?.prompt) : '—'}</td><td class="n">${m ? perM(m.pricing?.completion) : '—'}</td><td class="n">${m ? num(m.context_length) : catalog ? '<span class="err">saiu</span>' : '—'}</td><td><button class="x" data-unpin="${esc(id)}" title="Tirar">×</button></td></tr>`;
+  }).join('');
+  const table = list.length ? `<table><tr><th>Modelo</th><th class="n">Entrada /1M</th><th class="n">Saída /1M</th><th class="n">Contexto</th><th></th></tr>${rows}</table>` : '<div class="muted">Fixe os modelos que vocês usam para ver preço e contexto.</div>';
+  return block('pins', 'Modelos fixados', `${table}<form class="add" id="addpin" style="border:0;padding:0;margin:6px 0 0;background:none"><input id="model" list="models" placeholder="anthropic/claude-sonnet-5.5"><datalist id="models"></datalist><button>Fixar</button></form>`);
+}
+
+let running = false;
+async function load() {
+  if (running) return;
+  running = true;
+  $('#when').textContent = 'atualizando…';
+  const [k, c, ks] = await Promise.all([thisKey(), credits(), allKeys()]);
+  const html = k + c + ks + await activity() + await pinned();
+  $('#out').innerHTML = html || '';
+  if (!keyOf() && !mgmtOf()) $('#cfg').hidden = false;
+  $('#when').textContent = 'às ' + new Date().toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+  running = false;
+}
+
+async function fillModels() {
+  if (!catalog) catalog = await get('/models').catch(() => null);
+  const dl = $('#models');
+  if (dl && catalog && !dl.childElementCount) dl.innerHTML = catalog.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
+}
+
+$('#gear').onclick = () => { $('#cfg').hidden = !$('#cfg').hidden; $('#k').value = keyOf(); $('#m').value = mgmtOf(); };
+$('#refresh').onclick = load;
+$('#cfg').onsubmit = (e) => {
+  e.preventDefault();
+  localStorage.setItem('openrouter.key', $('#k').value.trim());
+  localStorage.setItem('openrouter.mgmt', $('#m').value.trim());
+  $('#cfg').hidden = true;
+  load();
+};
+$('#out').addEventListener('focusin', (e) => { if (e.target.id === 'model') fillModels(); });
+$('#out').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const id = $('#model').value.trim();
+  if (id && !pins().includes(id)) { setPins([...pins(), id]); load(); }
+});
+$('#out').addEventListener('change', (e) => { if (e.target.id === 'filter') { keyFilter = e.target.value; load(); } });
+$('#out').addEventListener('click', (e) => {
+  const t = e.target.closest('[data-pin],[data-unpin],tr[data-hash]');
+  if (!t) return;
+  if (t.dataset.pin && !pins().includes(t.dataset.pin)) setPins([...pins(), t.dataset.pin]);
+  else if (t.dataset.unpin) setPins(pins().filter((p) => p !== t.dataset.unpin));
+  else if (t.dataset.hash) keyFilter = keyFilter === t.dataset.hash ? '' : t.dataset.hash;
+  else return;
+  load();
+});
+// Every 5 minutes while the card is shown (GET /key and /credits have a per-IP burst limit).
+setInterval(() => { if (!document.hidden) load(); }, 5 * 60e3);
+load();
+</script>
+</body>
+</html>

@@ -39,7 +39,9 @@ pub struct Editor {
     /// The selection a tool left (chars): `show` gives the keyboard back to the text with it.
     caret: Option<Range<usize>>,
     /// The selection (chars) the field had the last time it held the keyboard: what a tool works on.
-    kept: Option<Range<usize>>,
+    pub kept: Option<Range<usize>>,
+    /// Own (BUGS #567): it held the keyboard when last shown (its line's Markdown marks show only then).
+    pub focused: bool,
 }
 
 /// `App::editors`: the open editors by key (the node id of a note, `file:<node>` of a file tree), and the menus the
@@ -70,6 +72,9 @@ pub struct Look<'a> {
     pub line: f32,
     /// Bold, italic and underline of the whole text (a text block's own, owner request 2026-11-18).
     pub base: Style,
+    /// Own (owner request 2026-12-16, BUGS #567): Markdown styled while it is edited (no pictures, no task boxes), its
+    /// marks hidden but on this line (the cursor's; `usize::MAX` none). The preview (`markdown`) hides them all.
+    pub live: Option<usize>,
 }
 
 // ---- fonts -------------------------------------------------------------------------------------------------------
@@ -500,7 +505,19 @@ fn picture_lines(text: &str) -> Vec<(usize, String, Option<f32>)> {
 /// The galley of `text` drawn with `look` at `zoom`, its rows placed as Chromium places the lines.
 pub fn galley(ui: &Ui, text: &str, look: &Look, zoom: f32, wrap: f32) -> Arc<egui::Galley> {
     let font = look.font.unwrap_or(NOTE_FONT);
-    let mut styles = if look.markdown { styles(text) } else { vec![Style::default(); text.len()] };
+    let mut styles = if look.markdown || look.live.is_some() { styles(text) } else { vec![Style::default(); text.len()] };
+    // BUGS #567: "aparece **teste** em vez de ficar só negrito": the marks of bold, italic, struck text and headings.
+    if look.markdown || look.live.is_some() {
+        let mut at = 0;
+        for (i, line) in text.split('\n').enumerate() {
+            if look.live != Some(i) {
+                for s in styles[at..at + line.len()].iter_mut().filter(|s| s.mark && (s.strong || s.em || s.strike || s.heading > 0)) {
+                    s.hidden = true;
+                }
+            }
+            at += line.len() + 1;
+        }
+    }
     // BUGS #231: in the preview a picture's line is not drawn (its picture is).
     let pictures = picture_lines(text);
     if look.markdown && !pictures.is_empty() {
@@ -648,6 +665,7 @@ pub fn show(app: &mut App, ui: &mut Ui, key: &str, rect: Rect, zoom: f32, look: 
     child.set_clip_rect(rect.intersect(ui.clip_rect()));
     {
         let focused = child.ctx().memory(|m| m.has_focus(id));
+        editor.focused = focused;
         let style = child.style_mut();
         // CodeMirror's light theme (the editor is never given its dark one): selection, caret of 1.2 px blinking 1.2 s.
         style.visuals.selection.bg_fill = if focused { Color32::from_rgb(0xd7, 0xd4, 0xf0) } else { Color32::from_rgb(0xd9, 0xd9, 0xd9) };

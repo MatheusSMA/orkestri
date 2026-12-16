@@ -40,6 +40,7 @@ pub struct Labels {
     pub edit: &'static str,
     pub chat: &'static str,
     pub show_terminal: &'static str,
+    pub panel: &'static str,
     pub no_messages: &'static str,
     pub no_messages_hint: &'static str,
     /// Own (BUGS #356): a tool call still running, and one done.
@@ -78,7 +79,7 @@ pub struct Labels {
 // `composer_hint` are its two functions of the terminal's name, filled where they are drawn.
 const PT: Labels = Labels {
     unloaded: "Descarregado", unloaded_hint: "Parado para economizar recursos", reload: "Recarregar", no_processes: "Os detalhes dos processos não estão disponíveis agora.",
-    rename: "Renomear terminal", processes: "Processos", edit: "Editar terminal", chat: "Mostrar chat", show_terminal: "Mostrar terminal",
+    rename: "Renomear terminal", processes: "Processos", edit: "Editar terminal", chat: "Mostrar chat", show_terminal: "Mostrar terminal", panel: "Mostrar painel",
     no_messages: "Ainda não há mensagens", no_messages_hint: "Envie uma mensagem e o agente responderá aqui.", tool_running: "rodando", tool_done: "ok",
     topic_names: ["Tópico Azul", "Tópico Roxo", "Tópico Rosa", "Tópico Vermelho", "Tópico Laranja", "Tópico Amarelo", "Tópico Verde"],
     topic_now: "Tópico atual", topic_filled: "Tem mensagens", topic_empty: "Vazio", today: "Hoje", working: "{} está trabalhando…",
@@ -91,7 +92,7 @@ const PT: Labels = Labels {
 };
 const EN: Labels = Labels {
     unloaded: "Unloaded", unloaded_hint: "Stopped to save resources", reload: "Reload", no_processes: "The details of the processes are not available now.",
-    rename: "Rename terminal", processes: "Processes", edit: "Edit terminal", chat: "Show chat", show_terminal: "Show terminal",
+    rename: "Rename terminal", processes: "Processes", edit: "Edit terminal", chat: "Show chat", show_terminal: "Show terminal", panel: "Show panel",
     no_messages: "No messages yet", no_messages_hint: "Send a message and the agent will answer here.", tool_running: "running", tool_done: "ok",
     topic_names: ["Blue topic", "Purple topic", "Pink topic", "Red topic", "Orange topic", "Yellow topic", "Green topic"],
     topic_now: "Current topic", topic_filled: "Has messages", topic_empty: "Empty", today: "Today", working: "{} is working…",
@@ -169,7 +170,7 @@ struct Chat {
 struct Laid {
     rows: Vec<Row>,
     parsed: Vec<Option<Vec<rich::Block>>>,
-    at: Option<(f32, f32)>,
+    at: Option<(f32, f32, Style)>,
     sizes: Vec<(f32, f32)>,
 }
 
@@ -601,6 +602,21 @@ pub fn gap_before(rows: &[Row], index: usize) -> f32 {
 const AVATAR: f32 = 36.0;
 const NAME_LINE: f32 = 18.0;
 
+/// Own (owner request 2026-12-16, BUGS #563): the looks of the chat view, picked in the terminal's Editar
+/// (`chatStyle`): bubbles with tails (the default), cards, compact, and terminal (monospace, the agent's words bare).
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Style { Bubbles, Cards, Compact, Terminal }
+
+impl Style {
+    pub const ALL: [(Style, &'static str); 4] = [(Style::Bubbles, ""), (Style::Cards, "cards"), (Style::Compact, "compact"), (Style::Terminal, "terminal")];
+    pub fn of(terminal: &Value) -> Style {
+        let stored = terminal["chatStyle"].as_str().unwrap_or_default();
+        Style::ALL.iter().find(|(_, s)| *s == stored).map_or(Style::Bubbles, |(style, _)| *style)
+    }
+    /// The terminal's icon in a square box and its name over the first bubble of a run.
+    fn named(self) -> bool { matches!(self, Style::Bubbles | Style::Cards) }
+}
+
 /// Whether a row opens a run of the agent's bubbles (it then wears the icon and the name).
 pub fn opens_run(rows: &[Row], index: usize) -> bool {
     rows[index].mine() == Some(false) && index.checked_sub(1).is_none_or(|i| rows[i].mine() != Some(false))
@@ -739,6 +755,21 @@ fn field_top(ui: &egui::Ui, font: draw::Font, baseline: f32) -> (f32, f32) {
 
 fn ink(color: Color32, share: f32) -> Color32 {
     color.gamma_multiply(share)
+}
+
+/// BUGS #563: what a row of words sits on in each look: the tailed bubble, a rounded box (the Terminal look's person
+/// rows with a hairline), or nothing (the Terminal look's agent rows).
+#[allow(clippy::too_many_arguments)]
+fn paper(terminals: &mut Terminals, ui: &egui::Ui, style: Style, at: Pos2, w: f32, h: f32, mine: bool, tail: bool, fill: Color32, scale: f32, border: Color32) {
+    match style {
+        Style::Bubbles => bubble(terminals, ui, at, w, h, mine, tail, fill, scale),
+        _ if fill.a() == 0 => {}
+        _ => {
+            let r = Rect::from_min_size(at, Vec2::new(w, h) * scale);
+            ui.painter().rect_filled(r, 12.0 * scale, fill);
+            if style == Style::Terminal { ui.painter().rect_stroke(r, 10.0 * scale, Stroke::new(scale, border), StrokeKind::Inside); }
+        }
+    }
 }
 
 /// The svg of a bubble's outline, rasterised once per size and scale.
@@ -961,6 +992,11 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
         }
         if chat {
             chat_view(app, ui, card, screen);
+        }
+        // Own (owner request 2026-12-16, BUGS #566): the agent's panel (`orkestri mod`) over its screen, until put away.
+        let panel = &card.node["content"]["terminal"]["modPanel"];
+        if panel.is_object() && card.node["content"]["terminal"]["modHidden"] != true {
+            panel_view(app, ui, card, screen, &panel.clone());
         }
     }
 
@@ -1294,6 +1330,65 @@ pub fn chat_font_size(terminal: &Value, preferences: &Value) -> f32 {
     terminal["chatFontSize"].as_f64().or(preferences["chatFontSize"].as_f64()).map_or(13.0, |s| s.clamp(10.0, 28.0) as f32)
 }
 
+/// Own (owner request 2026-12-16, BUGS #566): "cada agente que tenha responsabilidade tenha uma janela customizável". The
+/// panel an agent keeps over its terminal (`orkestri mod`, `modPanel`), drawn here, no web page: its title, a row of tiles
+/// (a state each: pass, fail, warn, run, idle; a detail under it), a progress bar, a text in a box and a list.
+fn panel_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect, panel: &Value) {
+    let t = app.theme;
+    let z = card.zoom;
+    // The screen under it takes no press while the panel shows.
+    let _ = ui.interact(rect, Id::NULL.with(("mod-panel", card.node["id"].as_str())), Sense::click_and_drag());
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+    child.set_clip_rect(rect.intersect(ui.clip_rect()));
+    let ui = &child;
+    ui.painter().rect_filled(rect, 0.0, t.bg);
+    let tone = |s: &Value| match s.as_str().unwrap_or_default() { "pass" => t.success, "fail" => t.destructive, "warn" => t.warning, "run" => Color32::from_rgb(0x3b, 0x82, 0xf6), _ => t.fg_muted };
+    let words = |v: &Value| v.as_str().map(str::to_owned).unwrap_or_else(|| if v.is_null() { String::new() } else { v.to_string() });
+    let (left, width) = (rect.left() + 16.0 * z, rect.width() - 32.0 * z);
+    let mut y = rect.top() + 14.0 * z;
+    if let Some(title) = panel["title"].as_str() {
+        draw::text(ui, left, y, 22.0 * z, title, sans(16.0 * z, 700.0), t.fg, Align2::LEFT_TOP, Some(width));
+        y += 32.0 * z;
+    }
+    let tiles = panel["tiles"].as_array().map_or(&[][..], Vec::as_slice);
+    let (tw, th, gap) = (128.0 * z, 76.0 * z, 10.0 * z);
+    let across = ((width + gap) / (tw + gap)).floor().max(1.0) as usize;
+    for (i, tile) in tiles.iter().enumerate() {
+        let at = Pos2::new(left + (i % across) as f32 * (tw + gap), y + (i / across) as f32 * (th + gap));
+        let r = Rect::from_min_size(at, Vec2::new(tw, th));
+        let color = tone(&tile["s"]);
+        draw::rounded(ui, r, 12.0 * z, color.gamma_multiply(0.10), Stroke::new(1.5 * z, color));
+        let detail = words(&tile["v"]);
+        let mid = if detail.is_empty() { r.center().y - 10.0 * z } else { r.center().y - 18.0 * z };
+        draw::text(ui, r.center().x, mid, 20.0 * z, &words(&tile["t"]), sans(15.0 * z, 600.0), color, Align2::CENTER_TOP, Some(tw - 16.0 * z));
+        if !detail.is_empty() {
+            draw::text(ui, r.center().x, mid + 22.0 * z, 16.0 * z, &detail, sans(11.5 * z, 400.0), t.fg_muted, Align2::CENTER_TOP, Some(tw - 16.0 * z));
+        }
+    }
+    if !tiles.is_empty() {
+        y += tiles.len().div_ceil(across) as f32 * (th + gap) + 6.0 * z;
+    }
+    if let Some(share) = panel["progress"].as_f64() {
+        let bar = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, 8.0 * z));
+        draw::rounded(ui, bar, 4.0 * z, t.bg_active, Stroke::NONE);
+        draw::rounded(ui, Rect::from_min_size(bar.min, Vec2::new(width * share.clamp(0.0, 1.0) as f32, bar.height())), 4.0 * z, t.accent, Stroke::NONE);
+        y += 22.0 * z;
+    }
+    let text = words(&panel["text"]);
+    if !text.is_empty() {
+        let galley = wrapped(ui, &text, sans(15.0 * z, 400.0), t.fg_muted, 21.0 * z, width - 32.0 * z);
+        let r = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, galley.size().y + 28.0 * z));
+        draw::rounded(ui, r, 12.0 * z, Color32::TRANSPARENT, Stroke::new(1.5 * z, t.border));
+        ui.painter().galley(r.min + Vec2::splat(14.0 * z) + Vec2::new(2.0 * z, 0.0), galley, t.fg_muted);
+        y = r.bottom() + 14.0 * z;
+    }
+    for item in panel["items"].as_array().map_or(&[][..], Vec::as_slice) {
+        ui.painter().circle_filled(Pos2::new(left + 5.0 * z, y + 9.0 * z), 4.0 * z, tone(&item["s"]));
+        draw::text(ui, left + 18.0 * z, y, 18.0 * z, &words(&item["t"]), sans(13.0 * z, 400.0), t.fg, Align2::LEFT_TOP, Some(width - 18.0 * z));
+        y += 24.0 * z;
+    }
+}
+
 fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let t = app.theme;
     let l = labels(app);
@@ -1301,7 +1396,13 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let terminal = &card.node["content"]["terminal"];
     // Own (owner report 2026-12-14, BUGS #558): zoomed out, the log keeps its size on screen (fewer words a line) so
     // it can still be read.
-    let z = card.zoom.max(1.0) * chat_font_size(terminal, &app.store.state.preferences) / 13.0;
+    // Own (owner request 2026-12-16, BUGS #562): the canvas's zoom leaves the log's size alone (it was #558's floor).
+    let z = chat_font_size(terminal, &app.store.state.preferences) / 13.0;
+    let style = Style::of(terminal);
+    let bare = style == Style::Terminal;
+    // The rows that start at the icons' column: the agent's, and in the Terminal look the person's too.
+    let indent = move |mine: bool| if !mine || bare { AVATAR } else { 0.0 };
+    let text_font = move |size: f32| if bare { mono(size * 0.95) } else { sans(size, 400.0) };
     let id = terminal["id"].as_str().unwrap_or_default().to_owned();
     let key = (card.workspace_id.to_owned(), id.clone(), terminal["activeChatThread"].as_i64().unwrap_or(0), app.terminals.cleared);
     if app.terminals.chats.get(&id).is_none_or(|c| c.key != key || c.stale) {
@@ -1380,8 +1481,12 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     // Own (BUGS #169): the theme's colours: the person's bubbles in its accent, the agent's in its raised paper.
     // Own (owner report 2026-11-24): the person's words in white or black, whichever reads on the accent (the theme's
     // accent_text is the accent as text on the paper: pink on pink in the main theme).
-    let (user_ink, agent_ink) = (ink_on(t.accent), t.fg);
-    let (user_fill, agent_fill) = (t.accent, t.bg_active);
+    let (user_ink, agent_ink) = (if style == Style::Bubbles { ink_on(t.accent) } else { t.fg }, t.fg);
+    let (user_fill, agent_fill) = match style {
+        Style::Bubbles => (t.accent, t.bg_active),
+        Style::Cards | Style::Compact => (t.accent.gamma_multiply(0.22), t.bg_active),
+        Style::Terminal => (t.bg_hover, Color32::TRANSPARENT),
+    };
     let look = rich::Look {
         ink: agent_ink, muted: t.fg_muted, accent: t.accent, paper: t.bg, head: t.bg_hover, border: t.border, success: t.success,
         destructive: t.destructive, dark: t.dark,
@@ -1391,16 +1496,16 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     let mut copy_glyph = |ui: &egui::Ui, at: Pos2, size: f32, color: Color32| paint_glyph(&mut glyphs, ui, "copy", at, size, 2.0, color);
     let mut tools = rich::Tools { copy: &mut copy_glyph, code: l.code, copy_code: l.copy_code };
     // BUGS #531: the sizes of the text, code and rich rows measured once per width and size of the log.
-    if laid.at != Some((inner, z)) {
+    if laid.at != Some((inner, z, style)) {
         let named = draw::width(ui, agent_name, sans(13.0, 700.0)) + 24.0;
         laid.sizes = laid.rows.iter().zip(&laid.parsed).enumerate().map(|(index, (row, parsed))| {
             // BUGS #560: the name over the first bubble of the agent's run, the bubble at least as wide as it.
-            let head = |(w, h): (f32, f32)| if opens_run(&laid.rows, index) { (w.max(named), h + NAME_LINE) } else { (w, h) };
+            let head = |(w, h): (f32, f32)| if style.named() && opens_run(&laid.rows, index) { (w.max(named), h + NAME_LINE) } else { (w, h) };
             match row {
                 Row::Text { mine, value } => {
                     let lh = if *mine { 18.25 } else { 18.2 };
-                    let room = if *mine { inner - 48.0 } else { inner - 48.0 - AVATAR };
-                    let galley = wrapped(ui, value, sans(13.0, 400.0), if *mine { user_ink } else { agent_ink }, lh, room - 24.0);
+                    let room = inner - 48.0 - indent(*mine);
+                    let galley = wrapped(ui, value, text_font(13.0), if *mine { user_ink } else { agent_ink }, lh, room - 24.0);
                     let w = if galley.rows.len() > value.lines().count().max(1) { room } else { galley.size().x + 24.0 };
                     let size = (w, galley.rows.len() as f32 * lh + 14.0);
                     if *mine { size } else { head(size) }
@@ -1408,7 +1513,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                 Row::Code { mine, value } => {
                     let lines = value.split('\n').count() as f32;
                     let w = value.split('\n').map(|s| draw::width(ui, s, mono(11.5))).fold(0.0, f32::max) + 22.0;
-                    (w.min(inner - 48.0 - if *mine { 0.0 } else { AVATAR }), 31.0 + lines * 16.1 + 20.0 + 2.0)
+                    (w.min(inner - 48.0 - indent(*mine)), 31.0 + lines * 16.1 + 20.0 + 2.0)
                 }
                 Row::Rich { .. } => {
                     let blocks = parsed.as_deref().unwrap_or_default();
@@ -1421,7 +1526,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                 _ => (0.0, 0.0),
             }
         }).collect();
-        laid.at = Some((inner, z));
+        laid.at = Some((inner, z, style));
     }
     let rows = &laid.rows;
     let avatar_glyph = glyph_of(terminal, &app.store.state.preferences);
@@ -1479,35 +1584,42 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
             if y > rect.bottom() || y + h * z < rect.top() {
                 continue;
             }
-            // BUGS #560: the terminal's icon beside the first bubble of the agent's run, its name inside it.
+            // BUGS #560: the terminal's icon beside the first bubble of the agent's run, its name inside it; BUGS #563: the
+            // Compact look puts the icon by each of the agent's bubbles, the Terminal look a person's by the person's rows.
             let opens = opens_run(rows, index);
-            let named = if opens && matches!(row, Row::Text { .. } | Row::Rich { .. }) { NAME_LINE * z } else { 0.0 };
-            if opens {
+            let named = if style.named() && opens && matches!(row, Row::Text { .. } | Row::Rich { .. }) { NAME_LINE * z } else { 0.0 };
+            let words = matches!(row, Row::Text { .. } | Row::Rich { .. } | Row::Code { .. });
+            let person_opens = bare && row.mine() == Some(true) && index.checked_sub(1).is_none_or(|i| rows[i].mine() != Some(true));
+            if style.named() && opens {
                 let icon = Rect::from_min_size(Pos2::new(rect.left() + 12.0 * z, y), Vec2::splat(28.0 * z));
                 draw::rounded(ui, icon, 8.0 * z, t.bg, Stroke::new(z, t.border));
-                icons.push(icon.center() - Vec2::splat(8.0 * z));
+                icons.push((icon.center() - Vec2::splat(8.0 * z), avatar_glyph, avatar_tint));
                 if named > 0.0 {
                     draw::text(ui, rect.left() + (12.0 + AVATAR + 12.0) * z, y + 7.0 * z, NAME_LINE * z, agent_name, sans(13.0 * z, 700.0), agent_ink, Align2::LEFT_TOP, Some((w - 24.0) * z));
                 }
+            } else if words && row.mine() == Some(false) && (opens || style == Style::Compact) {
+                icons.push((Pos2::new(rect.left() + 18.0 * z, y + 8.0 * z), avatar_glyph, avatar_tint));
+            } else if words && person_opens {
+                icons.push((Pos2::new(rect.left() + 18.0 * z, y + 8.0 * z), "user", t.fg_muted));
             }
             match row {
                 Row::Date(text) => {
                     draw::text(ui, rect.left() + (12.0 + inner / 2.0) * z, y + 14.0 * z, 15.4 * z, text, sans(11.0 * z, 600.0), strong, Align2::CENTER_TOP, None);
                 }
                 Row::Text { mine, value } => {
-                    let x = if *mine { rect.left() + (12.0 + inner - w) * z } else { rect.left() + (12.0 + AVATAR) * z };
+                    let x = if indent(*mine) == 0.0 { rect.left() + (12.0 + inner - w) * z } else { rect.left() + (12.0 + AVATAR) * z };
                     let fill = if *mine { user_fill } else { agent_fill };
-                    bubble(&mut app.terminals, ui, Pos2::new(x, y), w, h, *mine, has_tail(rows, index), fill, z);
+                    paper(&mut app.terminals, ui, style, Pos2::new(x, y), w, h, *mine, has_tail(rows, index), fill, z, t.border);
                     let lh = if *mine { 18.25 } else { 18.2 };
                     // Own (owner request 2026-11-28, BUGS #385): selectable, its web addresses links.
                     let ink = if *mine { user_ink } else { agent_ink };
                     let links = rich::addresses(value);
-                    let room = if *mine { inner - 48.0 } else { inner - 48.0 - AVATAR };
-                    let scaled = linked(ui, value, sans(13.0 * z, 400.0), ink, lh * z, (room - 24.0) * z, &links);
+                    let room = inner - 48.0 - indent(*mine);
+                    let scaled = linked(ui, value, text_font(13.0 * z), ink, lh * z, (room - 24.0) * z, &links);
                     rich::selectable(ui, scaled, Pos2::new(x + 12.0 * z, y + 7.0 * z + named), ink, &links, Id::NULL.with(("chat-text", &id, index)));
                 }
                 Row::Code { mine, value } => {
-                    let x = if *mine { rect.left() + (12.0 + inner - w) * z } else { rect.left() + (12.0 + AVATAR) * z };
+                    let x = if indent(*mine) == 0.0 { rect.left() + (12.0 + inner - w) * z } else { rect.left() + (12.0 + AVATAR) * z };
                     let block = Rect::from_min_size(Pos2::new(x, y), Vec2::new(w, h) * z);
                     let (paper, head, border, label, text) = (look.paper, look.head, look.border, t.fg_muted, t.fg);
                     let radius = CornerRadius::same((12.0 * z).round() as u8);
@@ -1540,7 +1652,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                 }
                 Row::Rich { .. } => {
                     let x = rect.left() + (12.0 + AVATAR) * z;
-                    bubble(&mut app.terminals, ui, Pos2::new(x, y), w, h, false, has_tail(rows, index), agent_fill, z);
+                    paper(&mut app.terminals, ui, style, Pos2::new(x, y), w, h, false, has_tail(rows, index), agent_fill, z, t.border);
                     let blocks = laid.parsed[index].as_deref().unwrap_or_default();
                     rich::show(ui, blocks, Pos2::new(x + 12.0 * z, y + 7.0 * z + named), (w - 24.0) * z, z, &look, true, &mut tools, Id::NULL.with(("chat-rich", &id, index)));
                 }
@@ -1568,7 +1680,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     app.glyphs = glyphs;
     ui.scope(|ui| {
         ui.set_clip_rect(rect.intersect(clip));
-        for at in icons { paint_glyph(&mut app.glyphs, ui, avatar_glyph, at, 16.0 * z, 2.0, avatar_tint); }
+        for (at, glyph, color) in icons { paint_glyph(&mut app.glyphs, ui, glyph, at, 16.0 * z, 2.0, color); }
     });
     if let Some(menu) = &menu {
         question(app, ui, rect, z, &id, menu, true);
@@ -2252,6 +2364,13 @@ pub fn toolbar_of(app: &mut App, ui: &mut egui::Ui, workspace_id: &str, node: &V
     bar.separator(app, ui);
     if bar.tool(app, ui, if chat { "square-terminal" } else { "messages-square" }, if chat { l.show_terminal } else { l.chat }, chat, false).is_some_and(|r| r.clicked()) {
         command(app, workspace_id, node, "chat");
+    }
+    // Own (BUGS #566): the agent's panel, once it made one: shown by default, put away and back here.
+    if terminal["modPanel"].is_object() {
+        let shown = terminal["modHidden"] != true;
+        if bar.tool(app, ui, "layout-grid", if shown { l.show_terminal } else { l.panel }, shown, false).is_some_and(|r| r.clicked()) {
+            patch(app, workspace_id, &node_id, json!({ "modHidden": shown }));
+        }
     }
     // The press that shows the composer, or moves it, gives it the keyboard.
     if bar.tool(app, ui, "panel-bottom", composer_label, level != Level::Off, false).is_some_and(|r| r.clicked()) {

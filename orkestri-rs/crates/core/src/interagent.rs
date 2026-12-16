@@ -412,6 +412,12 @@ impl Broker {
                 let r = self.q("appOp", request.clone())?;
                 match r["error"].as_str() { Some(e) => Err(e.into()), None if r["text"].is_string() => Ok(r), None => Err("Invalid answer".into()) }
             }
+            // Own (BUGS #566): the caller's own panel; the host keeps it on its terminal.
+            "mod" => {
+                self.caller(from)?;
+                let r = self.q("modOp", request.clone())?;
+                match r["error"].as_str() { Some(e) => Err(e.into()), None if r["text"].is_string() => Ok(r), None => Err("Invalid answer".into()) }
+            }
             "open" | "shot" => {
                 self.caller(from)?;
                 if method == "open" { text(request.get("target"), 1024)?; }

@@ -20,6 +20,28 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.163 (2026-12-16)
+
+### New
+
+- Notebooks: the cells of a pipeline sit in one notebook, in order, with an arrow from each to the next; its bar runs them all, sets how many columns it has and moves it, and its right edge makes the cells wider. Resizing a cell lays the others out as you drag.
+- Agents' panels: an agent shows what matters for its job (checks that passed or failed, progress, a verdict) in a panel over its terminal with `orkestri mod`; the terminal's toolbar switches between the panel and the screen.
+- Chat view: four looks (Bubbles, Cards, Compact, Terminal), chosen in the terminal's Edit.
+- Dynamic or fixed is kept for every card of the same kind until you change it.
+
+### Fixes
+
+- Notes: while you write, bold, italic, struck text and headings show formatted, their marks only on the line you are on.
+- Portals made without a choice (a pasted address, an extension's page) use the engine chosen in Settings › Data (Servo).
+- Chat view: the canvas zoom no longer changes the size of its text.
+
+### Extensions
+
+- orkestri.gitlab: GitLab, a project's pipelines live and its merge requests.
+- orkestri.airflow: Airflow, DAGs, runs, trigger, pause and logs.
+- orkestri.openrouter: OpenRouter, your keys' limits and usage and usage by model.
+- orkestri.dbeaver: DBeaver Community in a card.
+
 ## 0.1.162 (2026-12-16)
 
 ### Fixes

@@ -649,6 +649,24 @@ impl Facade {
     /// to the file or copies it as `alwaysCopyAttachments` says; a file of the workspace's media folder is its own copy).
     /// The same path again is the same card: linked to the caller, renamed by `name`, brought to the front, its copy
     /// refreshed. Answers the card's name as `list` shows it.
+    /// Own (owner request 2026-12-16, BUGS #566): `mod`: the caller's panel kept on its terminal (`modPanel`, null takes it
+    /// away), shown again if the person had put it away.
+    fn mod_op(&self, p: &Value) -> Result<String, String> {
+        let Some((w, t)) = self.locate(&p["fromTerminalId"]) else { return Err("No workspace for this terminal".into()) };
+        let ws = w["id"].as_str().unwrap_or("").to_string();
+        let panel = p["panel"].clone();
+        let row = self.d.workspace(&ws).ok_or("No workspace for this terminal")?;
+        self.d.mutate(&ws, &row["generation"], &mut |d| {
+            let Some(n) = d["nodes"].as_array_mut().and_then(|n| n.iter_mut().find(|n| terminal_of(n).is_some_and(|x| x["id"] == t["id"]))) else { return };
+            let Some(fields) = n.pointer_mut("/content/terminal/_0") else { return };
+            fields["modPanel"] = panel.clone();
+            fields["modHidden"] = json!(false);
+        }).map_err(|e| if e == "stale" { "The workspace changed meanwhile; run the command again".to_string() } else { e })?;
+        sync(&self.sup, &*self.d);
+        self.d.changed(&ws);
+        Ok(if panel.is_null() { "panel removed".into() } else { "panel shown".into() })
+    }
+
     fn open_op(&self, p: &Value) -> Result<String, String> {
         let Some((w, t)) = self.locate(&p["fromTerminalId"]) else { return Err("No workspace for this terminal".into()) };
         let ws = w["id"].as_str().unwrap_or("").to_string();
@@ -1111,6 +1129,7 @@ impl Facade {
             "see" => Ok(self.see(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
             // Own (owner request 2026-11-25, BUGS #239): Configurações › Agentes › Controle › Usar computador.
             "computerOp" => Ok(if self.d.preferences()["allowComputerUse"] == false { json!({ "error": "Usar computador está desligado em Configurações › Agentes › Controle" }) } else { json!({ "text": "ok" }) }),
+            "modOp" => Ok(self.mod_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
             "openOp" => Ok(self.open_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
             "appOp" => Ok(self.app_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
             "portalOp" => Ok(self.portal_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),

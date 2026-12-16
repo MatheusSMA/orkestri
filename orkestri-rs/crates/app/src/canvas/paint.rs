@@ -338,6 +338,8 @@ impl Canvas {
             self.ground(app, w, rect, &scene.id, background);
         }
 
+        crate::crashlog::at("canvas: notebooks");
+        self.notebooks(app, w, scene, &mut own);
         crate::crashlog::at("canvas: links");
         self.links(app, w, scene, now);
         crate::crashlog::at("canvas: cards");
@@ -388,6 +390,10 @@ impl Canvas {
         let fixed = app.store.state.preferences["linkAnchoring"] == "fixed";
         let pointer = w.ctx().pointer_hover_pos();
         for (id, a, b) in links_of(&scene.ws) {
+            // Own (BUGS #571): the cells of a notebook are stacked in order (notebook_cell.rs `stack`): no rope between them.
+            if [&a, &b].iter().all(|n| scene.node(n).is_some_and(|n| n["content"]["kind"] == "notebookCell")) {
+                continue;
+            }
             let (Some(fa), Some(fb)) = (self.end_frame(scene, &a), self.end_frame(scene, &b)) else { continue };
             let points = self.link_points(&id, fa, fb, rect);
             let ride: Vec<_> = flights.iter().filter(|f| f.0 == id).map(|f| (cards::terminal::leaves_from(&scene.ws, &a, &f.1), f.2)).collect();
@@ -576,6 +582,127 @@ impl Canvas {
             }
         }
 
+    }
+
+    /// Own (owner request 2026-12-16, BUGS #571): each notebook (a pipeline of two or more cells, laid out by
+    /// notebook_cell.rs `stack`): its frame behind its cells; over it a bar: its name and count (dragged, it moves the
+    /// notebook), run all, and the columns (− n +); a grip on its right edge widens its cells; an arrow from each cell to
+    /// the next, so the order reads at a glance.
+    fn notebooks(&mut self, app: &mut App, w: &mut egui::Ui, scene: &Scene, own: &mut Own) {
+        let t = app.theme;
+        let rect = scene.rect;
+        let z = self.zoom as f32;
+        let english = app.texts.english;
+        // A width a cell was dragged to, kept for its notebook's first cell once the button is up.
+        if self.gesture.is_none() && let Some((head, width)) = self.notebook_width.take()
+            && let Some(f) = scene.node(&head).map(|n| Frame::of(&n["frame"]))
+        {
+            let _ = app.store.change("node.setFrame", &scene.id, vec![json!(head), Frame { width, ..f }.json()]);
+        }
+        for chain in ork_core::cells::chains(&scene.ws).into_iter().filter(|c| c.len() > 1) {
+            let mut frames: Vec<Frame> = chain.iter().filter_map(|id| scene.node(id)).map(|n| self.frame_of(scene.nodes(), &scene.members, n)).collect();
+            if frames.len() != chain.len() {
+                continue;
+            }
+            // Owner request 2026-12-16: while a cell of it is moved or resized, the others take their places at once
+            // (shown as the drag is: `live`), not when the button is up.
+            let held = match &self.gesture { Some(Gesture::Drag { node, moved: true, .. }) => chain.iter().position(|c| c == node), _ => None };
+            if let Some(k) = held {
+                let width = frames[k].width;
+                let head = if k == 0 { frames[0] } else { Frame { width, ..frames[0] } };
+                let placed = cards::notebook_cell::grid((head.x, head.y, width), &frames.iter().map(|f| f.height).collect::<Vec<_>>(), cards::notebook_cell::columns_of(&scene.ws, &chain));
+                for (j, id) in chain.iter().enumerate().filter(|(j, _)| *j != k) {
+                    frames[j] = Frame { x: placed[j].0, y: placed[j].1, width, height: frames[j].height };
+                    self.live.insert(id.clone(), frames[j]);
+                }
+                let stored = scene.node(&chain[0]).map(|n| Frame::of(&n["frame"]).width).unwrap_or(width);
+                self.notebook_width = (k > 0 && (stored - width).abs() >= 1.0).then(|| (chain[0].clone(), width));
+            }
+            let (Some(b), Some(head)) = (Frame::union(frames.iter().copied()), frames.first().copied()) else { continue };
+            let pad = 14.0;
+            let frame = self.rect_of(rect, &Frame { x: b.x - pad, y: b.y - pad, width: b.width + 2.0 * pad, height: b.height + 2.0 * pad });
+            draw::rounded(w, frame, 14.0 * z, t.fg.gamma_multiply(0.035), Stroke::new(z, t.border));
+            // The arrows: along a row from the right of one to the left of the next, else from its foot to the next one's top.
+            for pair in frames.windows(2) {
+                let (a, n) = (pair[0], pair[1]);
+                // In a row: straight across. To the next row: down from its foot to the gap over that row, across, down.
+                let path: Vec<(f64, f64)> = if (a.y - n.y).abs() < 1.0 {
+                    vec![(a.x + a.width + 3.0, a.y + 15.0), (n.x - 3.0, n.y + 15.0)]
+                } else {
+                    let gap = n.y - 14.0;
+                    let (ax, nx) = (a.x + a.width / 2.0, n.x + n.width / 2.0);
+                    if (ax - nx).abs() < 1.0 { vec![(ax, a.y + a.height + 3.0), (nx, n.y - 3.0)] } else { vec![(ax, a.y + a.height + 3.0), (ax, gap), (nx, gap), (nx, n.y - 3.0)] }
+                };
+                let points: Vec<Pos2> = path.iter().map(|(x, y)| self.to_screen(rect, *x, *y)).collect();
+                let ink = t.fg_muted;
+                w.painter().add(Shape::line(points.clone(), Stroke::new(1.5 * z, ink)));
+                let (p, q) = (points[points.len() - 2], points[points.len() - 1]);
+                let back = (p - q).normalized() * 7.0 * z;
+                let side = Vec2::new(-back.y, back.x) * 0.6;
+                w.painter().add(Shape::convex_polygon(vec![q, q + back + side, q + back - side], ink, Stroke::NONE));
+            }
+            // The bar over the frame.
+            let id = chain[0].clone();
+            let columns = scene.node(&id).and_then(|n| n["content"]["notebookCell"]["columns"].as_u64()).unwrap_or(1).clamp(1, 6);
+            let h = 24.0 * z;
+            let top = frame.top() - h - 6.0 * z;
+            let name = if english { format!("Notebook · {} cells", chain.len()) } else { format!("Notebook · {} células", chain.len()) };
+            let name_w = draw::width(w, &name, sans(11.5 * z, 600.0)) + 32.0 * z;
+            let grab = Rect::from_min_size(Pos2::new(frame.left(), top), Vec2::new(name_w, h));
+            draw::rounded(w, grab, 12.0 * z, t.bg_elevated, Stroke::new(z, t.border));
+            app.glyphs.paint(w, "notebook-tabs", Pos2::new(grab.left() + 9.0 * z, grab.center().y - 6.0 * z), 12.0 * z, 2.0, t.fg_muted);
+            draw::text(w, grab.left() + 26.0 * z, grab.center().y - 7.0 * z, 14.0 * z, &name, sans(11.5 * z, 600.0), t.fg, Align2::LEFT_TOP, None);
+            let moved = own.hit(w, grab, ("notebook-move", &id), Sense::drag());
+            if moved.hovered() || moved.dragged() {
+                w.ctx().set_cursor_icon(CursorIcon::Grab);
+            }
+            if moved.dragged() {
+                let d = moved.drag_delta() / z;
+                let _ = app.store.change("node.setFrame", &scene.id, vec![json!(id), json!({ "x": head.x + d.x as f64, "y": head.y + d.y as f64, "width": head.width, "height": head.height })]);
+            }
+            // Run all, then the columns: − n +.
+            let mut x = grab.right() + 6.0 * z;
+            let mut button = |app: &mut App, w: &mut egui::Ui, own: &mut Own, key: &str, glyph: Option<&str>, label: &str, tip: &str| -> bool {
+                let width = if label.is_empty() { h } else { draw::width(w, label, sans(11.0 * z, 500.0)) + if glyph.is_some() { 30.0 } else { 16.0 } * z };
+                let r = Rect::from_min_size(Pos2::new(x, top), Vec2::new(width, h));
+                x = r.right() + 4.0 * z;
+                let hit = own.hit(w, r, ("notebook", key, &id), Sense::click()).on_hover_text(tip);
+                draw::rounded(w, r, 12.0 * z, if hit.hovered() { t.bg_hover } else { t.bg_elevated }, Stroke::new(z, t.border));
+                if let Some(g) = glyph {
+                    let at = if label.is_empty() { r.center().x - 6.0 * z } else { r.left() + 9.0 * z };
+                    app.glyphs.paint(w, g, Pos2::new(at, r.center().y - 6.0 * z), 12.0 * z, 2.0, t.fg);
+                }
+                if !label.is_empty() {
+                    draw::text(w, r.right() - 8.0 * z, r.center().y - 7.0 * z, 14.0 * z, label, sans(11.0 * z, 500.0), t.fg, Align2::RIGHT_TOP, None);
+                }
+                hit.clicked()
+            };
+            if button(app, w, own, "run", Some("fast-forward"), if english { "Run all" } else { "Rodar tudo" }, if english { "Run every cell in order" } else { "Roda todas as células, em ordem" }) {
+                cards::notebook_cell::run(app, &scene.id, &id, true);
+            }
+            let set = |app: &mut App, n: u64| {
+                let _ = app.store.change("node.patch", &scene.id, vec![json!(id), json!({ "content": { "kind": "notebookCell", "patch": { "columns": n } } })]);
+            };
+            let label = if english { format!("{columns} col.") } else { format!("{columns} col.") };
+            if button(app, w, own, "fewer", Some("minus"), "", if english { "Fewer columns" } else { "Menos colunas" }) && columns > 1 {
+                set(app, columns - 1);
+            }
+            let _ = button(app, w, own, "columns", None, &label, if english { "Columns of the grid (the rows follow)" } else { "Colunas da grade (as linhas vêm delas)" });
+            if button(app, w, own, "more", Some("plus"), "", if english { "More columns" } else { "Mais colunas" }) && columns < 6 {
+                set(app, columns + 1);
+            }
+            // The grip on the right edge: the cells' width.
+            let grip = Rect::from_center_size(Pos2::new(frame.right(), frame.center().y), Vec2::new(10.0 * z, 40.0 * z));
+            let pulled = own.hit(w, grip, ("notebook-width", &id), Sense::drag());
+            if pulled.hovered() || pulled.dragged() {
+                w.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+                draw::rounded(w, grip.shrink2(Vec2::new(3.0 * z, 0.0)), 3.0 * z, t.fg_muted, Stroke::NONE);
+            }
+            if pulled.dragged() {
+                let width = (head.width + (pulled.drag_delta().x / z) as f64 / columns as f64).max(260.0);
+                let _ = app.store.change("node.setFrame", &scene.id, vec![json!(id), json!({ "x": head.x, "y": head.y, "width": width, "height": head.height })]);
+            }
+        }
     }
 
     fn groups(&mut self, app: &mut App, w: &mut egui::Ui, scene: &Scene, own: &mut Own) {

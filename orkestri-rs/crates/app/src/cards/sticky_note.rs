@@ -141,7 +141,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     let body_rect = Rect::from_min_max(at.p(0.0, HEADER), card.rect.max);
     body(app, ui, card.workspace_id, card.node, body_rect, card.zoom);
     // Own (owner request 2026-12-02, BUGS #494): a dynamic note takes the height its text needs.
-    if super::grows(card, false) && let Some(over) = app.editors.open.get(&node).filter(|e| e.loaded).map(|e| e.over) {
+    if super::grows(app, card, false) && let Some(over) = app.editors.open.get(&node).filter(|e| e.loaded).map(|e| e.over) {
         super::fit(app, card, over);
     }
     take_files(app, ui, &node);
@@ -446,6 +446,8 @@ pub fn body(app: &mut App, ui: &mut Ui, workspace: &str, node: &Value, rect: Rec
         padding: 10.0,
         line: 1.4,
         base: Default::default(),
+        // BUGS #567: edited, its Markdown styled and its marks shown only on the cursor's line.
+        live: (!previewing && !locked).then(|| app.editors.open.get(&id).filter(|e| e.focused).and_then(|e| e.kept.as_ref().map(|r| e.text.chars().take(r.start).filter(|c| *c == '\n').count())).unwrap_or(usize::MAX)),
     };
     if !locked {
         paste_files(app, ui, workspace, &id);
@@ -545,7 +547,7 @@ pub fn toolbar_of(app: &mut App, ui: &mut Ui, workspace: &str, node: &Value, lin
     let mut ask = bar.link_tools(app, ui, &node_id, links, connecting);
     bar.separator(app, ui);
     // Own (owner request 2026-12-02, BUGS #494): dynamic (grows with its text) or fixed (scrolls).
-    let on = note["grow"].as_bool().unwrap_or(false);
+    let on = app.store.state.preferences["growsByKind"]["stickyNote"].as_bool().or_else(|| note["grow"].as_bool()).unwrap_or(false);
     if bar.grow(app, ui, on) {
         super::set_grows(app, workspace, node, !on);
     }

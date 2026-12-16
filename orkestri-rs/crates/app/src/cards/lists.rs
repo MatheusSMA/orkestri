@@ -63,8 +63,8 @@ fn patch(app: &mut App, workspace: &str, node: &Value, fields: Value) {
 }
 
 /// BUGS #492: a kanban is dynamic unless set, a checklist fixed.
-fn grows(card: &Card) -> bool {
-    super::grows(card, card.node["content"]["kind"] == "tasks")
+fn grows(app: &App, card: &Card) -> bool {
+    super::grows(app, card, card.node["content"]["kind"] == "tasks")
 }
 
 pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
@@ -316,7 +316,7 @@ fn tasks(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: f32)
     let mut glides = std::collections::HashMap::new();
     let mut need = top;
     // BUGS #492: fixed (or not on the canvas), each column's tasks scroll under its head, by the wheel over it.
-    let scrolls = !grows(card) || !super::on_canvas(card);
+    let scrolls = !grows(app, card) || !super::on_canvas(card);
     // Own (owner request 2026-12-04, BUGS #506): a column's head drags it to another place, dropped on the column the
     // pointer is over; its dot opens the colours.
     let col_drag = Id::NULL.with(("tasks-col-drag", &node));
@@ -747,7 +747,7 @@ fn checklist(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: 
             }
         }
     });
-    if grows(card) {
+    if grows(app, card) {
         // Own (owner report 2026-12-07, BUGS #514): measured against the list's own room, which the new item's box
         // takes as it grows: with few items it went below nothing and the box climbed over the header.
         super::fit(app, card, scrolled.content_size.y - list.height());
@@ -1813,7 +1813,7 @@ pub fn toolbar(app: &mut App, ui: &mut Ui, card: &Card, slot: &mut super::Toolba
     // Own (BUGS #281): the calendar's text size in its bar too.
     let calendar = (card.node["content"]["kind"] == "calendar").then(|| card.node["content"]["calendar"]["fontSize"].as_i64().unwrap_or(11));
     let mut change = None;
-    let grow = matches!(card.node["content"]["kind"].as_str(), Some("tasks" | "checklist")).then(|| grows(card));
+    let grow = matches!(card.node["content"]["kind"].as_str(), Some("tasks" | "checklist")).then(|| grows(app, card));
     tools::pill(app, ui, slot, |app, ui, bar: &mut Bar| tools_of(app, ui, &node, &links, connecting, styled.then_some(&f), calendar, grow, &mut change, bar));
 
     slot.links = links;

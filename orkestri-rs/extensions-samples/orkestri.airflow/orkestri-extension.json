@@ -1,0 +1,34 @@
+{
+  "id": "orkestri.airflow",
+  "name": "Airflow",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "description": "Your Apache Airflow in a card (Airflow 2 or 3, found on its own): the DAGs, active or paused, their tags, last run and next run; a DAG's recent runs as a grid of its tasks; run it (with a conf), pause it, clear a task to run it again, read a task's log. Refreshes itself while runs are going; linked agents read and drive it. Uses the computer's Python 3 or the official embeddable Python 3.14.11 (pinned sha256). Not made or endorsed by the Apache Software Foundation.",
+  "minAppVersion": "0.1.12",
+  "icon": "icon.png",
+  "kinds": ["app"],
+  "permissions": ["process", "localhost", "network"],
+  "agents": { "manual": "AGENTS.md" },
+  "contributes": {
+    "apps": [
+      {
+        "id": "airflow",
+        "name": "Airflow",
+        "icon": "waypoints",
+        "download": {
+          "url": "https://www.python.org/ftp/python/3.14.11/python-3.14.11-embed-amd64.zip",
+          "sha256": "52b9775fe08eb7344068fb2ea161482cd78fdccbbe921603271cd60aaaec5964",
+          "size": 12663205,
+          "version": "3.14.11"
+        },
+        "runtime": { "files": ["python.exe"], "version": "Python 3." },
+        "command": "${appPath}/python.exe",
+        "args": ["-I", "${extensionPath}/server.py", "${port}", "${token}"],
+        "port": "auto",
+        "health": "/health",
+        "path": "/?t=${token}&card=${card}",
+        "startTimeoutMs": 15000
+      }
+    ]
+  }
+}

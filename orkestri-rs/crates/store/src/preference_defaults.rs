@@ -82,6 +82,7 @@ pub fn preference_defaults() -> Map<String, Value> {
         "fileEditorFontSize": 13,
         "fileEditorTabWidth": 4,
         "fileEditorRendersMarkdown": false,
+        "growsByKind": {},                      // Own (owner request 2026-12-16, BUGS #570): dynamic or fixed, the last choice per card kind
         "notebookFontSize": 14,                  // Own (owner request 2026-11-20, BUGS #114): the text of the Jupyter cells
     });
     let Value::Object(m) = v else { unreachable!() };

@@ -1,0 +1,26 @@
+{
+  "id": "orkestri.openrouter",
+  "name": "OpenRouter",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "OpenRouter",
+  "authorUrl": "https://openrouter.ai/docs",
+  "description": "A card with your OpenRouter account: the API key's limit, usage today, this week and this month, what is left, free-model requests and account credits. With a management key, every key with its limits and spend, and the models used in the last 30 days with requests, tokens and cost. Pin the models you use to see their prices. Not made or endorsed by OpenRouter.",
+  "minAppVersion": "0.1.102",
+  "icon": "icon.png",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [],
+  "agents": false,
+  "contributes": {
+    "apps": [
+      {
+        "id": "openrouter",
+        "name": "OpenRouter",
+        "icon": "key-round",
+        "page": "page/index.html"
+      }
+    ]
+  }
+}
