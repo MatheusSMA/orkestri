@@ -12,7 +12,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 - O Jupyter funciona logo depois de instalado: com a Warp instalada, as células diziam "O Jupyter não está pronto" e não rodavam nada.
 
-### Changes
+### New
 
 - O "Importar notebook (.ipynb)" saiu do menu Adicionar do canvas: virou um botão na entrada do Jupyter na Loja.
 

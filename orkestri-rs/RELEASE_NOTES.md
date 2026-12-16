@@ -26,7 +26,7 @@ outside a bullet list, or an extension bullet without its id.
 
 - Jupyter works right after it is installed: with Warp installed, the cells said "Jupyter is not ready" and ran nothing.
 
-### Changes
+### New
 
 - "Import notebook (.ipynb)" left the canvas's Add menu: it is a button on Jupyter's entry in the store.
 
