@@ -1,9 +1,9 @@
 {
   "id": "orkestri.warp-oss",
   "name": "Warp (open-source build)",
-  "version": "1.2.2",
+  "version": "1.3.0",
   "publisher": "orkestri",
-  "description": "Warp's open-source terminal client as its own window inside a card, one per card, its settings and data in the card's folder; linked terminals type command lines into it. Built by Orkestri from warpdotdev/warp's AGPL source; not made or endorsed by Warp. Installing it downloads that build (169 MB, a release of orkestri-extensions that also holds its source, checked against the pinned sha256). No account needed for the terminal.",
+  "description": "Warp's open-source terminal client as its own window inside a card, one per card, its settings and data in the card's folder; linked terminals type command lines into it. Built by Orkestri from warpdotdev/warp's AGPL source; not made or endorsed by Warp. Installing it downloads that build (162 MB, a release of orkestri-extensions that also holds its source, checked against the pinned sha256). No account needed for the terminal.",
   "minAppVersion": "0.1.30",
   "icon": "icon.png",
   "kinds": [
@@ -26,10 +26,10 @@
         "window": true,
         "kind": "terminal",
         "download": {
-          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/warp-oss-2c01ad402d83-5/warp-oss-windows-x64-2c01ad402d83.zip",
-          "sha256": "619916f683543f044aac2b8d9611319d69065a0f3faa9487551dcdf18cd02a7d",
-          "size": 169414675,
-          "version": "2c01ad402d83-5"
+          "url": "https://github.com/MatheusSMA/orkestri-extensions/releases/download/warp-oss-2c01ad402d83-6/warp-oss-windows-x64-2c01ad402d83.zip",
+          "sha256": "cc0afec4807e0d982d0191f730eaf794c451e025e804c5d60d30d7ace4d020e2",
+          "size": 169465801,
+          "version": "2c01ad402d83-6"
         },
         "command": "${appPath}/warp-oss.exe",
         "env": {
@@ -40,7 +40,7 @@
         "zoom": {
           "file": "warp/config/settings.toml",
           "percent": "appearance.window.zoom_level",
-          "fixed": { "appearance.tabs.workspace_decoration_visibility": "on_hover" }
+          "fixed": { "appearance.tabs.workspace_decoration_visibility": "always_show" }
         },
         "typeRun": true,
         "defaults": "defaults"
