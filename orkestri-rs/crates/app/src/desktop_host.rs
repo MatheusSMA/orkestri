@@ -1463,6 +1463,10 @@ pub fn layout(args: &[String]) -> Result<(Layout, Option<ork_store::Lock>), (i32
             std::env::set_var(name, value);
         }
     }
+    // Own (owner report 2026-12-16, BUGS #573): the programs Orkestri starts without a folder of their own (Handy) took
+    // its folder, the install, and held it: an update could not replace it ("the install stayed in use"). They start
+    // in the profile now.
+    let _ = std::fs::create_dir_all(&profile).and_then(|_| std::env::set_current_dir(&profile));
     // Own (BUGS #353): on Linux what updates is the AppImage file itself.
     let install_dir = if cfg!(unix) { std::env::var_os("APPIMAGE").map(PathBuf::from) } else { (install.file_name().is_some_and(|n| n == "orkestri-next")).then(|| install.clone()) };
     Ok((Layout { profile, home, data, cli, pointer, install: install_dir }, lock))
