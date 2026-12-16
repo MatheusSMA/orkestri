@@ -20,6 +20,17 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.165 (2026-12-16)
+
+### New
+
+- Notebooks: one link from a terminal to a notebook, not one per cell; pressing its bar selects it, dragging moves it, and its right edge widens it, all as you drag; "Separate cards" (and "Show as a notebook" in a cell's menu) chooses whether linked cells form a notebook; a new notebook takes the columns you chose last.
+
+### Fixes
+
+- A dynamic cell inside a notebook no longer flickers.
+- An update waiting to be installed goes in even when a program keeps Orkestri's folder open.
+
 ## 0.1.164 (2026-12-16)
 
 ### Fixes

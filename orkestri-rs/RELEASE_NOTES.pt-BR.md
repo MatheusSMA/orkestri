@@ -6,6 +6,17 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.165 (2026-12-16)
+
+### New
+
+- Notebooks: uma ligação só de um terminal para o notebook, não uma por célula; apertar a barra seleciona o notebook, arrastar move e a borda direita alarga, tudo enquanto você arrasta; "Cards soltos" (e "Mostrar como notebook" no menu da célula) escolhe se células ligadas viram notebook; um notebook novo usa as colunas que você escolheu por último.
+
+### Fixes
+
+- Uma célula dinâmica dentro de um notebook não pisca mais.
+- Uma atualização baixada é instalada mesmo quando um programa deixa a pasta do Orkestri aberta.
+
 ## 0.1.164 (2026-12-16)
 
 ### Fixes

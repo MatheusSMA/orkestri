@@ -301,6 +301,11 @@ pub struct Canvas {
     /// Own (BUGS #571): a notebook cell dragged wider or narrower: its first cell's id and that width, stored when the
     /// button is up (paint.rs `notebooks`).
     notebook_width: Option<(String, f64)>,
+    /// BUGS #571: each notebook's first cell, its bar's name and its grip (as drawn last frame), and its cells: a press
+    /// there moves them all, or widens the first, as a group's pill does.
+    notebook_bars: Vec<(String, Rect, Rect, Vec<String>)>,
+    /// BUGS #571: each notebook cell's notebook this frame: its first cell's id and its frame (where links to it end).
+    notebook_of: HashMap<String, (String, Frame)>,
     drop_on: Option<DropOn>,
     /// Own (owner request 2026-11-30, BUGS #437): a note (or stack) held over a loose note, since when (ms): after
     /// `HOLD_MS` it becomes `drop_on`, and the release puts both in a Fichário.
@@ -530,6 +535,9 @@ impl Canvas {
 
     /// Where an end of a link is on the canvas: a card (as drawn now), or a group, a drawing or a region (ends.rs).
     pub(super) fn end_frame(&self, scene: &Scene, id: &str) -> Option<Frame> {
+        if let Some((_, f)) = self.notebook_of.get(id) {
+            return Some(*f);
+        }
         if let Some(node) = scene.node(id) {
             return Some(self.frame_of(scene.nodes(), &scene.members, node));
         }
@@ -985,6 +993,21 @@ impl Canvas {
         }
         let left = button == PointerButton::Primary;
         let world = self.to_canvas(rect, p);
+        // Own (BUGS #571): a notebook's bar moves its cells, its grip widens them (through its first cell).
+        if *class == Class::Mine && left
+            && let Some((head, grab, _, chain)) = self.notebook_bars.iter().rev().find(|(_, g, r, _)| g.contains(p) || r.contains(p)).cloned()
+        {
+            if grab.contains(p) {
+                let free: Vec<String> = chain.iter().filter(|id| scene.node(id).is_some_and(|n| n["isLocked"] != true)).cloned().collect();
+                if let Some(first) = free.first().cloned() {
+                    self.drag_node(scene, &first, p, None, Some(free));
+                }
+            } else {
+                self.drag_node(scene, &head, p, RESIZE.iter().position(|r| r.0 == "r"), None);
+            }
+            self.selected = chain;
+            return;
+        }
         // The pills of the groups lie over everything in the world.
         if *class == Class::Mine
             && let Some((group, _, members)) = self.pills.iter().rev().find(|(_, r, _)| r.contains(p)).cloned()

@@ -118,8 +118,19 @@ pub fn fit(app: &mut App, card: &Card, extra: f32) {
     };
     let shrinks = shrinks(card.node["id"].as_str().unwrap_or_default(), key, card.zoom);
     if want - height >= 1.0 || shrinks && height - want >= 1.0 {
+        // Own (owner report 2026-12-16, BUGS #574): its place as stored now, not as this frame began: a notebook may have
+        // moved it this frame (notebook_cell.rs `stack`), and the old place written back undid that move, each frame.
+        let (x, y, width, _) = stored_frame(app, card).unwrap_or((x, y, width, height));
         let _ = app.store.change("node.setFrame", card.workspace_id, vec![card.node["id"].clone(), serde_json::json!({ "x": x, "y": y, "width": width, "height": want })]);
     }
+}
+
+/// The card's frame as the store holds it now (changed this frame, maybe).
+pub(crate) fn stored_frame(app: &App, card: &Card) -> Option<(f64, f64, f64, f64)> {
+    let ws = app.store.state.workspaces.iter().find(|w| w["id"] == card.workspace_id)?;
+    let node = ws["nodes"].as_array()?.iter().find(|n| n["id"] == card.node["id"])?;
+    let (f, n) = (&node["frame"], |v: &Value| v.as_f64().unwrap_or(0.0));
+    Some(if f.is_array() { (n(&f[0][0]), n(&f[0][1]), n(&f[1][0]), n(&f[1][1])) } else { (n(&f["x"]), n(&f["y"]), n(&f["width"]), n(&f["height"])) })
 }
 
 pub fn shows_trash(app: &App) -> bool {

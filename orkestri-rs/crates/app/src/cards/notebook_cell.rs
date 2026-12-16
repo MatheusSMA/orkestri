@@ -107,7 +107,7 @@ const STACKED: f64 = 28.0;
 fn stack(app: &mut App, card: &Card, ws: &Value, chain: &[String]) {
     let id = card.node["id"].as_str().unwrap_or_default();
     let Some(i) = chain.iter().position(|c| c == id) else { return };
-    if chain.len() < 2 || !super::on_canvas(card) {
+    if !is_notebook(ws, chain) || !super::on_canvas(card) {
         return;
     }
     let node = |c: &str| ws["nodes"].as_array().into_iter().flatten().find(|n| n["id"] == c);
@@ -123,18 +123,34 @@ fn stack(app: &mut App, card: &Card, ws: &Value, chain: &[String]) {
     if frames.len() != chain.len() {
         return;
     }
-    let placed = grid((frames[0].0, frames[0].1, frames[0].2), &frames.iter().map(|f| f.3).collect::<Vec<_>>(), columns_of(ws, chain));
-    let (x, y, width, height) = super::frame(card);
+    let fallback = app.store.state.preferences["notebookColumns"].as_u64().unwrap_or(1) as usize;
+    let placed = grid((frames[0].0, frames[0].1, frames[0].2), &frames.iter().map(|f| f.3).collect::<Vec<_>>(), columns_of(ws, chain, fallback));
+    let (x, y, width, height) = super::stored_frame(app, card).unwrap_or_else(|| super::frame(card));
     let want = (placed[i].0, placed[i].1, frames[0].2);
     if (x - want.0).abs() >= 1.0 || (y - want.1).abs() >= 1.0 || (width - want.2).abs() >= 1.0 {
         let _ = app.store.change("node.setFrame", card.workspace_id, vec![json!(id), json!({ "x": want.0, "y": want.1, "width": want.2, "height": height })]);
     }
 }
 
-/// The columns of the notebook of `chain` (its first cell's `columns`, 1 to 6).
-pub fn columns_of(ws: &Value, chain: &[String]) -> usize {
-    let head = ws["nodes"].as_array().into_iter().flatten().find(|n| chain.first().is_some_and(|c| n["id"] == c.as_str()));
-    head.and_then(|n| n["content"][KIND]["columns"].as_u64()).unwrap_or(1).clamp(1, 6) as usize
+fn head_of<'a>(ws: &'a Value, chain: &[String]) -> Option<&'a Value> {
+    ws["nodes"].as_array().into_iter().flatten().find(|n| chain.first().is_some_and(|c| n["id"] == c.as_str()))
+}
+
+/// The columns of the notebook of `chain` (its first cell's `columns`, 1 to 6); `fallback` (the last chosen, preference
+/// `notebookColumns`) until it has its own.
+pub fn columns_of(ws: &Value, chain: &[String], fallback: usize) -> usize {
+    head_of(ws, chain).and_then(|n| n["content"][KIND]["columns"].as_u64()).map_or(fallback, |n| n as usize).clamp(1, 6)
+}
+
+/// Whether the pipeline `chain` is shown as a notebook: two cells or more, not set loose (its first cell's `notebook`).
+pub fn is_notebook(ws: &Value, chain: &[String]) -> bool {
+    chain.len() > 1 && head_of(ws, chain).is_none_or(|n| n["content"][KIND]["notebook"] != false)
+}
+
+/// BUGS #571: the notebook's columns, kept on its first cell and as the next notebooks' (owner: "a última é a que fica").
+pub fn set_columns(app: &mut App, workspace_id: &str, head: &str, n: usize) {
+    let _ = app.store.change("node.patch", workspace_id, vec![json!(head), json!({ "content": { "kind": KIND, "patch": { "columns": n } } })]);
+    let _ = app.store.set_preferences(json!({ "notebookColumns": n }));
 }
 
 /// Where each cell of a notebook goes (BUGS #571): the first at `head` (x, y, width), the others row by row in
@@ -373,6 +389,8 @@ enum Pick {
     Python(Option<std::path::PathBuf>),
     /// BUGS #571: the notebook's columns.
     Columns(u64),
+    /// BUGS #571: the pipeline shown as a notebook, or as separate cards.
+    Notebook(bool),
 }
 
 /// Own (owner request 2026-11-19, BUGS #86): the menu of the header's glyph, while open: "add a cell below" (BUGS #90),
@@ -399,8 +417,13 @@ fn header_menu(app: &mut App, ui: &mut Ui, workspace_id: &str, id: &str) {
     let ws = workspace(app, workspace_id);
     let chain = cells::chain_of(&ws, id);
     if chain.len() > 1 {
-        let head = ws["nodes"].as_array().into_iter().flatten().find(|n| chain.first().is_some_and(|c| n["id"] == c.as_str()));
-        let now = head.and_then(|n| n["content"][KIND]["columns"].as_u64()).unwrap_or(1);
+        let shown = is_notebook(&ws, &chain);
+        let row = crate::menu::Item::row(if x.english { "Show as a notebook" } else { "Mostrar como notebook" }, Pick::Notebook(!shown));
+        items.push(if shown { row.icon("check") } else { row });
+    }
+    if is_notebook(&ws, &chain) {
+        let fallback = app.store.state.preferences["notebookColumns"].as_u64().unwrap_or(1) as usize;
+        let now = columns_of(&ws, &chain, fallback) as u64;
         items.push(crate::menu::Item::not(if x.english { "Notebook columns" } else { "Colunas do notebook" }));
         for n in 1..=4u64 {
             let row = crate::menu::Item::row(n.to_string(), Pick::Columns(n));
@@ -422,7 +445,12 @@ fn header_menu(app: &mut App, ui: &mut Ui, workspace_id: &str, id: &str) {
         Some(Pick::Python(p)) => notebook::choose(p.as_deref()),
         Some(Pick::Columns(n)) => {
             if let Some(head) = cells::chain_of(&workspace(app, workspace_id), id).first() {
-                let _ = app.store.change("node.patch", workspace_id, vec![json!(head), json!({ "content": { "kind": KIND, "patch": { "columns": n } } })]);
+                set_columns(app, workspace_id, head, n as usize);
+            }
+        }
+        Some(Pick::Notebook(on)) => {
+            if let Some(head) = cells::chain_of(&workspace(app, workspace_id), id).first() {
+                let _ = app.store.change("node.patch", workspace_id, vec![json!(head), json!({ "content": { "kind": KIND, "patch": { "notebook": on } } })]);
             }
         }
         None => {}
