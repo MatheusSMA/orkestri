@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.164 (2026-12-16)
+
+### Fixes
+
+- Updates no longer stop at "Installing": a program Orkestri had opened (Handy, the dictation) kept its install folder in use.
+
 ## 0.1.163 (2026-12-16)
 
 ### New
