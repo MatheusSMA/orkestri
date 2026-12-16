@@ -297,7 +297,9 @@ pub fn apply_staged_raw(install: &Path, wait_ms: u64) -> U<Option<String>> {
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(wait_ms);
     while std::fs::rename(install, &prev).is_err() {
         if std::time::Instant::now() >= deadline {
-            return Ok(None); // still in use: stays staged, the next start retries
+            // Own (owner report 2026-12-16, BUGS #573): a process whose working folder is the install (one Orkestri had
+            // started) keeps the folder from being renamed, but not what is in it: its entries are moved instead.
+            return Ok(swap_entries(install, &next, &prev).then_some(version));
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
     }
@@ -306,6 +308,39 @@ pub fn apply_staged_raw(install: &Path, wait_ms: u64) -> U<Option<String>> {
         return Err(e.into());
     }
     Ok(Some(version))
+}
+
+/// BUGS #573: the install's entries moved into `prev` and `next`'s into the install; false (all put back) when one is
+/// in use.
+fn swap_entries(install: &Path, next: &Path, prev: &Path) -> bool {
+    let entries = |dir: &Path| -> Vec<std::ffi::OsString> { std::fs::read_dir(dir).into_iter().flatten().flatten().map(|e| e.file_name()).collect() };
+    if std::fs::create_dir_all(prev).is_err() {
+        return false;
+    }
+    let mut moved = vec![];
+    for name in entries(install) {
+        if std::fs::rename(install.join(&name), prev.join(&name)).is_err() {
+            for name in moved.iter().rev() {
+                let _ = std::fs::rename(prev.join(name), install.join(name));
+            }
+            return false;
+        }
+        moved.push(name);
+    }
+    let fresh = entries(next);
+    for (i, name) in fresh.iter().enumerate() {
+        if std::fs::rename(next.join(name), install.join(name)).is_err() {
+            for name in fresh[..i].iter().rev() {
+                let _ = std::fs::rename(install.join(name), next.join(name));
+            }
+            for name in &moved {
+                let _ = std::fs::rename(prev.join(name), install.join(name));
+            }
+            return false;
+        }
+    }
+    let _ = std::fs::remove_dir(next);
+    true
 }
 
 fn check_install(install: &Path) -> R<()> {
@@ -767,6 +802,21 @@ mod tests {
         assert_eq!(apply_staged_raw(&w.install, 10000).unwrap().as_deref(), Some("0.2.0"));
         assert_eq!(read(w.install.join("resources/app/main.cjs")), "new");
         holder.join().unwrap();
+    }
+
+    #[test]
+    fn apply_goes_in_while_a_process_keeps_the_install_as_its_working_folder() {
+        // BUGS #573: Handy, started by Orkestri, had the install as its working folder; the folder could not be renamed.
+        let w = world("0.2.0");
+        stage(&json!(FEED), &w.manifest, &w.install, &mut |_, _| {}, &feed_of(&w.feed)).unwrap();
+        let mut holder = std::process::Command::new("ping.exe").args(["-n", "30", "127.0.0.1"]).current_dir(&w.install)
+            .stdout(std::process::Stdio::null()).spawn().unwrap();
+        let applied = apply_staged_raw(&w.install, 300);
+        holder.kill().unwrap();
+        let _ = holder.wait();
+        assert_eq!(applied.unwrap().as_deref(), Some("0.2.0"));
+        assert_eq!(read(w.install.join("resources/app/main.cjs")), "new");
+        assert_eq!(staged_version(&w.install), None);
     }
 
     #[test]
