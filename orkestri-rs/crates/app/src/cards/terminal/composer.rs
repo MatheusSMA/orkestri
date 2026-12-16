@@ -810,7 +810,8 @@ const CHIP_H: f32 = 18.0;
 pub(crate) fn picture(app: &mut App, ui: &egui::Ui, path: &str) -> Option<(egui::TextureHandle, Vec2)> {
     if !app.terminals.composer.pictures.contains_key(path) {
         let loaded = image::open(path).ok().map(|i| {
-            let i = if i.width() > 1600 { i.thumbnail(1600, 1600) } else { i };
+            // BUGS #561: a tall picture too (a texture has at most 4096 px a side here).
+            let i = if i.width() > 1600 || i.height() > 4096 { i.thumbnail(1600, 4096) } else { i };
             let rgba = i.to_rgba8();
             let size = [rgba.width() as usize, rgba.height() as usize];
             let tex = ui.ctx().load_texture(format!("composer-picture-{path}"), egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()), egui::TextureOptions::LINEAR);

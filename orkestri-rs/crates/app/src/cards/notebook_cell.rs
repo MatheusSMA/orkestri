@@ -357,7 +357,9 @@ fn picture(app: &mut App, ui: &mut Ui, id: &str, n: usize, png: &str, z: f32, wi
     let cache = format!("cell:{id}:{n}:{}", png.len());
     let texture = app.editors.images.entry(cache.clone()).or_insert_with(|| {
         let bytes = ork_core::b64_decode(&png.replace(['\n', '\r'], ""));
-        let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?.to_rgba8();
+        // BUGS #561: at most 4096 px a side (a texture's limit).
+        let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
+        let img = if img.width().max(img.height()) > 4096 { img.thumbnail(4096, 4096) } else { img }.to_rgba8();
         let size = [img.width() as usize, img.height() as usize];
         Some(ui.ctx().load_texture(cache, egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
     }).clone();

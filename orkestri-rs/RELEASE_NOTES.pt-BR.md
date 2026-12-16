@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.161 (2026-12-16)
+
+### Fixes
+
+- O app não fecha mais quando um agente escreve uma resposta muito longa num modo chat estreito (ou quando aparece uma imagem muito alta).
+
 ## 0.1.160 (2026-12-14)
 
 ### New

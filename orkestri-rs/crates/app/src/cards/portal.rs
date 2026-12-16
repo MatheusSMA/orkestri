@@ -980,7 +980,9 @@ fn design_id(node: &str) -> Id {
 }
 
 fn texture(ctx: &egui::Context, name: &str, png: &[u8]) -> Option<egui::TextureHandle> {
-    let rgba = image::load_from_memory(png).ok()?.to_rgba8();
+    // BUGS #561: at most 4096 px a side (a texture's limit).
+    let image = image::load_from_memory(png).ok()?;
+    let rgba = if image.width().max(image.height()) > 4096 { image.thumbnail(4096, 4096) } else { image }.to_rgba8();
     let size = [rgba.width() as usize, rgba.height() as usize];
     Some(ctx.load_texture(name, egui::ColorImage::from_rgba_unmultiplied(size, rgba.as_raw()), egui::TextureOptions::LINEAR))
 }

@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.161 (2026-12-16)
+
+### Fixes
+
+- The app no longer closes when an agent writes a very long reply in a narrow chat view (or a very tall picture is shown).
+
 ## 0.1.160 (2026-12-14)
 
 ### New

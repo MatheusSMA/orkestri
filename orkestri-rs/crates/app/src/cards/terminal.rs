@@ -745,6 +745,13 @@ fn ink(color: Color32, share: f32) -> Color32 {
 fn bubble(terminals: &mut Terminals, ui: &egui::Ui, at: Pos2, w: f32, h: f32, mine: bool, tail: bool, fill: Color32, scale: f32) {
     use resvg::{tiny_skia, usvg};
     let ppp = ui.ctx().pixels_per_point() * scale;
+    // Own (owner report 2026-12-16, BUGS #561: the app closed twice, "texture image of size 208x41149, but the maximum
+    // supported texture side is only 32768"): a long message in a narrow log made a bubble taller than any texture; one
+    // past 4096 px is a plain rounded box, its tail left out.
+    if w * ppp > 4096.0 || (h + 16.0) * ppp > 4096.0 {
+        ui.painter().rect_filled(Rect::from_min_size(at, Vec2::new(w, h) * scale), 16.0 * scale, fill);
+        return;
+    }
     let key = format!("{w:.2} {h:.2} {mine} {tail} {fill:?} {ppp:.3}");
     let texture = terminals.bubbles.entry(key).or_insert_with(|| {
         let [r, g, b, a] = fill.to_srgba_unmultiplied();
