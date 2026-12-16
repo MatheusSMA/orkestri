@@ -20,6 +20,16 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.162 (2026-12-16)
+
+### Fixes
+
+- Jupyter works right after it is installed: with Warp installed, the cells said "Jupyter is not ready" and ran nothing.
+
+### Changes
+
+- "Import notebook (.ipynb)" left the canvas's Add menu: it is a button on Jupyter's entry in the store.
+
 ## 0.1.161 (2026-12-16)
 
 ### Fixes

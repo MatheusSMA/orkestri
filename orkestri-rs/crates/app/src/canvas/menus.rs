@@ -323,9 +323,8 @@ fn canvas_items(app: &App, scene: &Scene, selected: &[String], at: (f64, f64), c
         Item::row(x.get("fileTree"), Act::Ask("fileTree", at)).icon("folder-tree"),
         Item::row(x.get("portal"), Act::Ask("portal", at)).icon("globe"),
         Item::row(x.get("text"), Act::Ask("textBlock", at)).icon("type"),
-        // Own (owner request 2026-11-19, BUGS #75): a Jupyter cell, and a .ipynb as a chain of cells.
+        // Own (owner request 2026-11-19, BUGS #75): a Jupyter cell (BUGS #565: a .ipynb is imported from the store's Jupyter entry).
         Item::row(x.get("notebook.add"), Act::Ask("notebookCell", at)).icon("notebook-tabs"),
-        Item::row(x.get("notebook.import"), Act::Tell("ork-notebook-import", json!([at.0, at.1]))).icon("file-input"),
         // Own (owner request 2026-11-26): the Docker card, while orkestri.docker unlocks it.
         Item::row(x.get("modules.docker").to_owned(), Act::Ask("docker", at)).icon("box"),
         Item::row(x.get("modules.ssh"), Act::Ask("ssh", at)).icon("server"), // Own (owner verdict 2026-11-26): a remote computer
@@ -610,7 +609,6 @@ pub(super) fn run(c: &mut Canvas, app: &mut App, ui: &egui::Ui, scene: &Scene, a
                 }
                 "ork-portal-rename" => set("portal-rename", node.map(crate::cards::title_of)),
                 "ork-backdrop" => crate::backdrop::picker::from_menu(app, &ws, &detail),
-                "ork-notebook-import" => crate::cards::notebook_cell::import(app, ui, &ws, (detail[0].as_f64().unwrap_or(0.0), detail[1].as_f64().unwrap_or(0.0))),
                 // Own (owner request 2026-11-20, BUGS #110): a block of a node type, or the palette of all of them.
                 "ork-block-new" => drop(crate::blocks::new_block(app, &ws, &detail["entry"], (detail["at"][0].as_f64().unwrap_or(0.0), detail["at"][1].as_f64().unwrap_or(0.0)), None)),
                 "ork-block-palette" => {

@@ -283,12 +283,13 @@ fn prepare_apps(app: &mut App, id: &str) {
         || c["kind"] == "ssh" // Own (owner verdict 2026-11-26): the SSH card's controller, in its package
         || c["kind"] == "dictation" // Own (BUGS #359): Handy, downloaded into Orkestri's own folder
         || c["kind"] == "portalEngine"); // Own (BUGS #537): Servo's program, in its package
-    for spec in apps.chain(cards) {
+    // Own (owner report 2026-12-16, BUGS #564): a card by where it is listed, not by a `kind`: an app has one too (Warp's
+    // "terminal"), and Warp, prepared after Jupyter, took the cells' Python ("O Jupyter não está pronto").
+    for (spec, card) in apps.map(|a| (a, false)).chain(cards.map(|c| (c, true))) {
         let key = format!("{id}/{}", spec["id"].as_str().unwrap_or_default());
         if app.extensions.preparing.get(&key).is_some_and(|p| p.answer.is_some()) {
             continue;
         }
-        let card = spec.get("kind").is_some();
         let ssh = spec["kind"] == "ssh";
         let dictation = spec["kind"] == "dictation";
         let servo = spec["kind"] == "portalEngine";
@@ -1740,6 +1741,17 @@ fn installed(app: &mut App, ui: &mut egui::Ui, x: f32, w: f32, y: &mut f32) -> b
                 let label = if using { format!("{} ✓", pick(app, "Tema em uso", "Theme in use")) } else { format!("{} {}", pick(app, "Usar tema", "Use theme"), th["label"].as_str().unwrap_or_default()) };
                 if button(app, ui, &mut line, &label, false, Id::unique(("ork-ext-theme", &key))) {
                     use_theme(app, (!using).then_some(key.as_str()));
+                }
+            }
+            // Own (owner request 2026-12-16, BUGS #565): a .ipynb is imported here, on Jupyter's entry, not from the canvas's menu.
+            let cells = m["contributes"]["cards"].as_array().is_some_and(|c| c.iter().any(|c| c["kind"] == "notebookCell"));
+            if cells && button(app, ui, &mut line, app.texts.get("notebook.import"), false, Id::unique(("ork-ext-ipynb", &name))) {
+                match app.active_id().map(str::to_owned).and_then(|id| app.store.state.workspaces.iter().find(|w| w["id"] == id.as_str()).cloned()) {
+                    Some(ws) => {
+                        let (x, y) = place(&ws, None, (0.0, 0.0));
+                        crate::cards::notebook_cell::import(app, ui, ws["id"].as_str().unwrap_or_default(), (x + 260.0, y + 160.0));
+                    }
+                    None => app.extensions.message = Some((true, pick(app, "Abra uma área de trabalho primeiro.", "Open a workspace first.").into())),
                 }
             }
             for spec in m["contributes"]["apps"].as_array().cloned().unwrap_or_default() {

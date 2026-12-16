@@ -6,6 +6,16 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.162 (2026-12-16)
+
+### Fixes
+
+- O Jupyter funciona logo depois de instalado: com a Warp instalada, as células diziam "O Jupyter não está pronto" e não rodavam nada.
+
+### Changes
+
+- O "Importar notebook (.ipynb)" saiu do menu Adicionar do canvas: virou um botão na entrada do Jupyter na Loja.
+
 ## 0.1.161 (2026-12-16)
 
 ### Fixes
