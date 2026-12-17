@@ -503,7 +503,12 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     child.style_mut().spacing.item_spacing = Vec2::new(0.0, (4.0 * z).round());
     child.style_mut().spacing.scroll.floating = true;
     let width = (inner.width() - 2.0 * PAD * z).max(10.0);
-    let scrolled = egui::ScrollArea::vertical().id_salt(("cell-out-scroll", id.as_str())).auto_shrink([false, false]).stick_to_bottom(true).show(&mut child, |ui| {
+    // Own (owner report 2026-12-17, BUGS #612): "as imagens não estão dando fit... a imagem recortada": a fixed cell's
+    // outputs stuck to their end cut the picture at their top. With a picture they stay at the top (a run still follows
+    // its output to the end), and a picture fits the height shown as well as the width.
+    let pictured = outputs.iter().any(|o| o["data"]["image/png"].is_string());
+    let tall = if grow { f32::INFINITY } else { (inner.height() - 2.0 * PAD * z).max(40.0 * z) };
+    let scrolled = egui::ScrollArea::vertical().id_salt(("cell-out-scroll", id.as_str())).auto_shrink([false, false]).stick_to_bottom(running || !pictured).show(&mut child, |ui| {
         ui.add_space((PAD * z - 4.0 * z).round());
         let block = |ui: &mut Ui, text: &str, ink: Color32, paper: Option<Color32>| {
             let mut job = LayoutJob::simple(cells::clip(text, SHOWN), egui::FontId::monospace(size * z), ink, width);
@@ -528,7 +533,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
                     let text = if trace.iter().all(|l| l.trim().is_empty()) { format!("{}: {}", cells::joined(&o["ename"]), cells::joined(&o["evalue"])) } else { trace.join("\n") };
                     block(ui, &text, t.destructive, None);
                 }
-                _ if data["image/png"].is_string() => picture(app, ui, &id, n, data["image/png"].as_str().unwrap_or_default(), z, width),
+                _ if data["image/png"].is_string() => picture(app, ui, &id, n, data["image/png"].as_str().unwrap_or_default(), z, width, tall),
                 // Own (owner request 2026-12-17, BUGS #610): "mostrar tabelas": an HTML table (a pandas DataFrame) as one.
                 _ if let Some(rows) = html_table(&cells::joined(&data["text/html"])) => table(ui, &rows, (id.as_str(), n), size * z, z, t),
                 _ => block(ui, &cells::joined(&data["text/plain"]), t.fg, None),
@@ -840,7 +845,7 @@ fn header_menu(app: &mut App, ui: &mut Ui, workspace_id: &str, id: &str) {
 }
 
 /// A PNG output at its own size (shrunk to the card's width), decoded once.
-fn picture(app: &mut App, ui: &mut Ui, id: &str, n: usize, png: &str, z: f32, width: f32) {
+fn picture(app: &mut App, ui: &mut Ui, id: &str, n: usize, png: &str, z: f32, width: f32, tall: f32) {
     let cache = format!("cell:{id}:{n}:{}", png.len());
     let texture = app.editors.images.entry(cache.clone()).or_insert_with(|| {
         let bytes = ork_core::b64_decode(&png.replace(['\n', '\r'], ""));
@@ -852,7 +857,7 @@ fn picture(app: &mut App, ui: &mut Ui, id: &str, n: usize, png: &str, z: f32, wi
     }).clone();
     let Some(texture) = texture else { return };
     let natural = texture.size_vec2() * z;
-    let size = if natural.x > width { natural * (width / natural.x) } else { natural };
+    let size = natural * (width / natural.x).min(tall / natural.y).min(1.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width + 2.0 * PAD * z, size.y.ceil()), Sense::hover());
     let at = Rect::from_min_size(rect.min + Vec2::new(PAD * z, 0.0), size);
     ui.painter().image(texture.id(), at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
