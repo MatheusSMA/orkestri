@@ -30,6 +30,7 @@ outside a bullet list, or an extension bullet without its id.
 - Notebook: a table in a result (a pandas DataFrame shown with `display(df)` or as the cell's last line) is drawn as a table.
 - Notebook: a picture in a cell's results fits the cell and shows from its top (it was cut).
 - Notebook: in the large picture the wheel zooms and a drag moves it; ← → (or the side arrows) go through every picture of the notebook.
+- Notebook: a pen and a marker over the large picture, in four colours, with undo and clear (kept while Orkestri is open).
 - Notebook: a connection dropped anywhere on a notebook (between its cells, on its bar) links the whole notebook.
 - `@` menu: the Notebook row has an arrow that lists its cells under it, to mention one; the Notebook alone still names them all.
 

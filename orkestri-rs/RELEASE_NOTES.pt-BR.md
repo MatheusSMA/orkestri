@@ -16,6 +16,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 - Notebook: uma tabela no resultado (um DataFrame do pandas mostrado com `display(df)` ou como última linha da célula) aparece como tabela.
 - Notebook: a imagem no resultado cabe na célula e aparece desde o topo (ficava cortada).
 - Notebook: na imagem grande a roda do mouse dá zoom e arrastar move; ← → (ou as setas dos lados) passam por todas as imagens do notebook.
+- Notebook: caneta e marcador por cima da imagem grande, em quatro cores, com desfazer e limpar (ficam enquanto o Orkestri estiver aberto).
 - Notebook: soltar uma conexão em qualquer lugar do notebook (entre as células, na barra) liga o notebook inteiro.
 - Menu `@`: o item Notebook tem uma setinha que mostra as células embaixo, para citar uma só; o Notebook sozinho continua citando todas.
 

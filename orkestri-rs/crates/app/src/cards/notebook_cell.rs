@@ -112,6 +112,17 @@ thread_local! {
     static IN_BIG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
     /// BUGS #613: the big picture's zoom, where it was moved to, and the frame it was last drawn in.
     static VIEW: std::cell::Cell<(f32, Vec2, u64)> = const { std::cell::Cell::new((1.0, Vec2::ZERO, u64::MAX)) };
+    /// BUGS #615: what is drawn over the big pictures (by their key; kept while the app runs), the tool and the colour.
+    static INK: std::cell::RefCell<Ink> = std::cell::RefCell::new(Ink::default());
+}
+
+/// BUGS #615: the pen and the marker over the big picture: the tool (0 moves the picture, 1 pen, 2 marker), the colour,
+/// and the strokes of each picture (tool, colour, points as parts of the picture's width and height).
+#[derive(Default)]
+struct Ink {
+    tool: u8,
+    color: usize,
+    strokes: std::collections::HashMap<String, Vec<(u8, Color32, Vec<Pos2>)>>,
 }
 
 /// BUGS #609: cell `id` of a card over the canvas, larger: a dimmed backdrop, the cell painted at 80 % of the window; Esc,
@@ -178,7 +189,8 @@ fn big_picture(app: &mut App, ui: &Ui, ws: &Value, chain: &[String], key: &str) 
         let back = ui.interact(screen, area.with("back"), Sense::click());
         ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(190));
         let size = texture.size_vec2();
-        let room = screen.size() * 0.92;
+        // Room for the tools above it and the count under it.
+        let room = Vec2::new(screen.width() * 0.92, screen.height() - 150.0);
         let fit = size * (room.x / size.x).min(room.y / size.y).min(3.0);
         let shown = |zoom: f32, pan: Vec2| Rect::from_center_size(screen.center() + pan, fit * zoom);
         let hit = ui.interact(shown(zoom, pan), area.with(("picture", at)), Sense::click_and_drag());
@@ -190,9 +202,27 @@ fn big_picture(app: &mut App, ui: &Ui, ws: &Value, chain: &[String], key: &str) 
             zoom = next;
             ui.input_mut(|i| i.smooth_scroll_delta = Vec2::ZERO);
         }
-        if hit.dragged() {
+        // Own (owner request 2026-12-17, BUGS #615): "caneta de marcador e desenho nas imagens, algo simples".
+        let colors = [t.accent, Color32::from_rgb(0xff, 0x3b, 0x30), Color32::from_rgb(0xff, 0xd6, 0x0a), Color32::from_rgb(0x34, 0xc7, 0x59)];
+        let (tool, color) = INK.with_borrow(|i| (i.tool, i.color));
+        if tool == 0 && hit.dragged() {
             pan += hit.drag_delta();
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        } else if tool > 0 && let Some(p) = hit.interact_pointer_pos().filter(|_| hit.dragged() || hit.drag_started()) {
+            let r = shown(zoom, pan);
+            let uv = Pos2::new((p.x - r.left()) / r.width(), (p.y - r.top()) / r.height());
+            INK.with_borrow_mut(|i| {
+                let list = i.strokes.entry(key.to_owned()).or_default();
+                if hit.drag_started() || list.is_empty() {
+                    list.push((tool, colors[color.min(3)], vec![]));
+                }
+                if let Some(last) = list.last_mut() {
+                    last.2.push(uv);
+                }
+            });
+        }
+        if tool > 0 && hit.hovered() {
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Crosshair);
         }
         if hit.double_clicked() || zoom <= 1.0 {
             (zoom, pan) = (1.0, Vec2::ZERO);
@@ -201,6 +231,51 @@ fn big_picture(app: &mut App, ui: &Ui, ws: &Value, chain: &[String], key: &str) 
         let painter = ui.painter().with_clip_rect(screen);
         painter.rect_filled(at_rect.expand(4.0), draw::radius_of(8.0), Color32::WHITE);
         painter.image(texture.id(), at_rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        let ink = painter.with_clip_rect(at_rect.intersect(screen));
+        INK.with_borrow(|i| for (tool, color, points) in i.strokes.get(key).into_iter().flatten() {
+            let line: Vec<Pos2> = points.iter().map(|uv| at_rect.min + Vec2::new(uv.x * at_rect.width(), uv.y * at_rect.height())).collect();
+            let (width, ink_color) = if *tool == 2 { (16.0 * zoom.sqrt(), color.gamma_multiply(0.4)) } else { (3.0 * zoom.sqrt(), *color) };
+            if line.len() == 1 {
+                ink.circle_filled(line[0], width / 2.0, ink_color);
+            } else {
+                ink.add(egui::Shape::line(line, egui::Stroke::new(width, ink_color)));
+            }
+        });
+        // The tools over it: move, pen, marker, the colours, undo, clear.
+        let bar = Rect::from_center_size(Pos2::new(screen.center().x, screen.top() + 34.0), Vec2::new(9.0 * 36.0 + 16.0, 44.0));
+        painter.rect_filled(bar, draw::radius_of(22.0), Color32::from_black_alpha(200));
+        let _ = ui.interact(bar, area.with("bar"), Sense::click());
+        let mut x = bar.left() + 8.0;
+        let mut tool_button = |ui: &Ui, glyph: &str, lit: bool, swatch: Option<Color32>| -> bool {
+            let r = Rect::from_min_size(Pos2::new(x, bar.top() + 4.0), Vec2::splat(36.0));
+            x += 36.0;
+            let press = ui.interact(r, area.with(("ink", glyph)), Sense::click());
+            if lit || press.hovered() {
+                painter.circle_filled(r.center(), 16.0, if lit { t.accent.gamma_multiply(0.45) } else { Color32::from_white_alpha(30) });
+            }
+            match swatch {
+                Some(c) => { painter.circle(r.center(), 9.0, c, egui::Stroke::new(if lit { 2.5 } else { 1.0 }, Color32::WHITE)); }
+                None => app.glyphs.paint(ui, glyph, r.center() - Vec2::splat(9.0), 18.0, 2.0, Color32::WHITE),
+            }
+            press.clicked()
+        };
+        for (n, glyph) in [(0u8, "hand"), (1, "pencil"), (2, "brush")] {
+            if tool_button(ui, glyph, tool == n, None) {
+                INK.with_borrow_mut(|i| i.tool = n);
+            }
+        }
+        for (n, c) in colors.iter().enumerate() {
+            if tool_button(ui, ["c0", "c1", "c2", "c3"][n], color == n, Some(*c)) {
+                INK.with_borrow_mut(|i| (i.color, i.tool) = (n, if i.tool == 0 { 1 } else { i.tool }));
+            }
+        }
+        let undo = tool_button(ui, "undo-2", false, None) || ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z));
+        if undo {
+            INK.with_borrow_mut(|i| { i.strokes.get_mut(key).map(Vec::pop); });
+        }
+        if tool_button(ui, "trash-2", false, None) {
+            INK.with_borrow_mut(|i| { i.strokes.remove(key); });
+        }
         // The arrows at its sides and where it is among them.
         for (k, glyph, x) in [(at.checked_sub(1), "chevron-left", screen.left() + 36.0), ((at + 1 < list.len()).then_some(at + 1), "chevron-right", screen.right() - 36.0)] {
             let Some(k) = k else { continue };
