@@ -1470,8 +1470,42 @@ impl Canvas {
         self.live = frames.into_iter().collect();
     }
 
+    /// Own (owner report 2026-12-17, BUGS #597): "se der zoom out e fizer bem, ainda acontece": the last move of a drag
+    /// can come in the frame it ends, after the notebooks were laid out for that frame: the cells were stored where that
+    /// move alone put them (crossing, more the further it went) and laid out again a frame later. The notebooks touched are
+    /// laid out over the live places once more before anything is stored.
+    fn settle_notebooks(&mut self, preferences: &Value, scene: &Scene, whole: bool) {
+        use crate::cards::notebook_cell as nb;
+        let fallback = preferences["notebookColumns"].as_u64().unwrap_or(1) as usize;
+        let grows = |n: &Value| preferences["growsByKind"]["notebookCell"].as_bool().or_else(|| n["content"]["notebookCell"]["grow"].as_bool()).unwrap_or(false);
+        let touched: Vec<Vec<String>> = ork_core::cells::chains(&scene.ws).into_iter().filter(|c| nb::is_notebook(&scene.ws, c) && c.iter().any(|id| self.live.contains_key(id))).collect();
+        for chain in touched {
+            let mut frames: Vec<Frame> = chain.iter().filter_map(|id| scene.node(id).map(|n| (id, n))).map(|(id, n)| {
+                let mut f = self.live.get(id).copied().unwrap_or_else(|| self.frame_of(scene.nodes(), &scene.members, n));
+                if whole && grows(n) {
+                    f.height = Frame::of(&n["frame"]).height;
+                }
+                f
+            }).collect();
+            if frames.len() != chain.len() {
+                continue;
+            }
+            let uniform = nb::layout_of(&scene.ws, &chain).0;
+            let sizes: Vec<(f64, f64)> = frames.iter().map(|f| if uniform { (frames[0].width, frames[0].height) } else { (f.width, f.height) }).collect();
+            let placed = nb::grid((frames[0].x, frames[0].y), &sizes, nb::columns_of(&scene.ws, &chain, fallback));
+            for (j, id) in chain.iter().enumerate() {
+                frames[j] = Frame { x: placed[j].0, y: placed[j].1, width: sizes[j].0, height: sizes[j].1 };
+                self.live.insert(id.clone(), frames[j]);
+            }
+        }
+    }
+
     fn drag_released(&mut self, app: &mut App, scene: &Scene, node: &str, resize: Option<usize>, starts: &[(String, Frame)], moved: bool) {
         self.hold = None;
+        if moved && scene.node(node).is_some_and(|n| kind_of(n) == "notebookCell") {
+            let preferences = app.store.state.preferences.clone();
+            self.settle_notebooks(&preferences, scene, resize.is_some() && starts.len() > 1);
+        }
         self.resize_all = false;
         // BUGS #590: one cell of an unlocked perfect grid resized: the grid turns custom (each cell its own size).
         if moved && resize.is_some() && starts.len() == 1 && scene.node(node).is_some_and(|n| kind_of(n) == "notebookCell") {
