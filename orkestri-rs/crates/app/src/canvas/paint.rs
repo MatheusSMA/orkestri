@@ -621,7 +621,15 @@ impl Canvas {
         }
         let fallback = app.store.state.preferences["notebookColumns"].as_u64().unwrap_or(1) as usize;
         for chain in ork_core::cells::chains(&scene.ws).into_iter().filter(|c| cards::notebook_cell::is_notebook(&scene.ws, c)) {
-            let mut frames: Vec<Frame> = chain.iter().filter_map(|id| scene.node(id)).map(|n| self.frame_of(scene.nodes(), &scene.members, n)).collect();
+            // Own (owner report 2026-12-17, BUGS #596, a video): in the frame a drag ends the live places are gone already,
+            // and the stored ones were read before the release: the notebook was laid out from the places before the drag
+            // while its cells showed the new sizes, and they crossed for a frame. Its cells' places as this frame's scene
+            // took them (with the live ones), the live ones while they last.
+            let mut frames: Vec<Frame> = chain.iter().filter_map(|id| scene.node(id)).map(|n| {
+                let id = id_of(n);
+                self.live.get(&id).copied().or_else(|| scene.cards.iter().find(|(c, _)| c["id"] == id.as_str()).map(|(_, f)| *f))
+                    .unwrap_or_else(|| self.frame_of(scene.nodes(), &scene.members, n))
+            }).collect();
             if frames.len() != chain.len() {
                 continue;
             }
