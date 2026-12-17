@@ -680,6 +680,7 @@ impl Canvas {
             // Own (owner request 2026-12-16, BUGS #582): "as setas mais visíveis e animação quando passa de um para o outro":
             // thicker and lighter; the one into the cell that runs now carries light along it.
             let now = w.input(|i| i.time) as f32;
+            let anim = flight::setting(&app.store.state.preferences, &app.themes.backdrop[2]);
             // Own (owner report 2026-12-16, BUGS #583): "na hora do drag as setas bugam": a cell dragged away by itself
             // has no arrow until it is back in its place.
             let floating = match &self.gesture { Some(Gesture::Drag { node, resize: None, starts, moved: true, .. }) if starts.len() == 1 => chain.iter().position(|c| c == node), _ => None };
@@ -689,10 +690,12 @@ impl Canvas {
                 }
                 let (a, n) = (pair[0], pair[1]);
                 let flowing = crate::notebook::live(&chain[k + 1]).is_some_and(|l| l.running);
+                // BUGS #592: along a row, at the middle of the shorter cell; to the next row, through the middle of the gap.
                 let path: Vec<(f64, f64)> = if (a.y - n.y).abs() < 1.0 {
-                    vec![(a.x + a.width + 3.0, a.y + 15.0), (n.x - 3.0, n.y + 15.0)]
+                    let mid = a.y + a.height.min(n.height) / 2.0;
+                    vec![(a.x + a.width + 4.0, mid), (n.x - 4.0, mid)]
                 } else {
-                    let gap = n.y - 14.0;
+                    let gap = n.y - cards::notebook_cell::STACKED / 2.0;
                     let (ax, nx) = (a.x + a.width / 2.0, n.x + n.width / 2.0);
                     if (ax - nx).abs() < 1.0 { vec![(ax, a.y + a.height + 3.0), (nx, n.y - 3.0)] } else { vec![(ax, a.y + a.height + 3.0), (ax, gap), (nx, gap), (nx, n.y - 3.0)] }
                 };
@@ -704,7 +707,13 @@ impl Canvas {
                 let back = (p - q).normalized() * (16.0 * z).max(11.0);
                 let side = Vec2::new(-back.y, back.x) * 0.6;
                 w.painter().add(Shape::convex_polygon(vec![q, q + back + side, q + back - side], ink, Stroke::NONE));
-                if flowing {
+                // BUGS #592: the run passing on to the next cell moves along its arrow as a message along a link (the
+                // connections' animation, as chosen in the settings); with that off, three lights.
+                if flowing && anim.moves() {
+                    let cycle = (anim.ms as f32 / 1000.0).max(0.3);
+                    flight::paint(w.painter(), &points, true, anim, (now / cycle).fract(), t.link_active(), z);
+                    w.ctx().request_repaint();
+                } else if flowing {
                     // Three lights running along the arrow, one after another, toward the cell that runs.
                     let lengths: Vec<f32> = points.windows(2).map(|s| (s[1] - s[0]).length()).collect();
                     let total: f32 = lengths.iter().sum();

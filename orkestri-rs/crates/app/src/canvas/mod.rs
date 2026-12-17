@@ -1506,6 +1506,15 @@ impl Canvas {
             self.history.0.push(Step::Frames { was: starts.to_vec(), placed });
             self.history.1.clear();
         }
+        // Own (owner report 2026-12-17, BUGS #592): "mexer nas células voltou a piscar onde estava e depois atualizar de novo
+        // para a posição": the notebook cells the live layout moved are stored where they were shown, at once (they waited
+        // for their own paint, a frame later, and showed their old place in between).
+        if moved {
+            let held: Vec<String> = starts.iter().map(|(id, _)| id.clone()).collect();
+            for (id, frame) in self.live.iter().filter(|(id, _)| !held.contains(id) && scene.node(id).is_some_and(|n| kind_of(n) == "notebookCell")) {
+                let _ = app.store.change("node.setFrame", &scene.id, vec![json!(id), frame.json()]);
+            }
+        }
         if moved {
             for (id, _) in starts {
                 let Some(frame) = self.live.get(id).copied() else { continue };

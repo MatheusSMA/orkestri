@@ -95,8 +95,9 @@ pub(crate) fn run(app: &mut App, workspace_id: &str, id: &str, pipeline: bool) {
     let _ = notebook::run(r);
 }
 
-/// Space between two cells of one notebook (an arrow goes in it).
-const STACKED: f64 = 28.0;
+/// Space between two cells of one notebook (an arrow goes in it). Own (owner request 2026-12-17, BUGS #592): 56, room to
+/// see the arrows (28 hid them under their heads).
+pub const STACKED: f64 = 56.0;
 
 thread_local! {
     /// BUGS #587: a card of the canvas is being moved or resized: its notebooks are laid out live there (paint.rs
