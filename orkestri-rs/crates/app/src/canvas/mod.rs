@@ -302,7 +302,9 @@ pub struct Canvas {
     /// BUGS #571: each notebook's first cell, its bar's name and its grip (as drawn last frame), and its cells: a press
     /// there moves them all, or widens the first, as a group's pill does.
     /// Own (owner report 2026-12-16, BUGS #582): and the frame, whose empty part moves them too.
-    notebook_bars: Vec<(String, Rect, Rect, Vec<String>, Rect, Rect)>,
+    notebook_bars: Vec<(String, Rect, Vec<(Rect, usize)>, Vec<String>, Rect)>,
+    /// BUGS #590: a cell of a locked perfect grid resized: every cell of it follows.
+    resize_all: bool,
     /// BUGS #582: the notebook whose right edge is being pulled (its first cell): the pull is shared by its columns.
     /// BUGS #583: and its columns and rows (the corner shares the pull down among the rows).
     notebook_grip: Option<(String, usize, usize)>,
@@ -1001,23 +1003,24 @@ impl Canvas {
         let left = button == PointerButton::Primary;
         let world = self.to_canvas(rect, p);
         // Own (BUGS #571): a notebook's bar moves its cells, its grip widens them (through its first cell).
+        // BUGS #590: a selected cell's resize areas come first: the cells of its last row and column lie on the frame's
+        // edges, which took their resizing (it resized the whole notebook).
+        let on_cell_edge = scene.cards.iter().any(|(n, c)| self.is_selected(&id_of(n)) && kind_of(n) == "notebookCell"
+            && RESIZE.iter().any(|(_, sx, sy)| resize_area(c, *sx, *sy).contains(world.0, world.1)));
         if *class == Class::Mine && left
-            && let Some((head, _, grip, chain, _, corner)) = self.notebook_bars.iter().rev()
-                .find(|(_, g, r, _, f, c)| g.contains(p) || r.contains(p) || c.contains(p) || (f.contains(p) && !scene.cards.iter().any(|(n, c)| c.contains(world.0, world.1)
+            && let Some((head, _, handles, chain, _)) = self.notebook_bars.iter().rev()
+                .find(|(_, g, hs, _, f)| g.contains(p) || !on_cell_edge && hs.iter().any(|(r, _)| r.contains(p)) || (f.contains(p) && !scene.cards.iter().any(|(n, c)| c.contains(world.0, world.1)
                     // Own (owner report 2026-12-16, BUGS #584): "não consigo redimensionar eles lá dentro": a selected cell's
                     // resize areas (just outside it) are the cell's, not the notebook's empty part.
                     || self.is_selected(&id_of(n)) && RESIZE.iter().any(|(_, sx, sy)| resize_area(c, *sx, *sy).contains(world.0, world.1))))).cloned()
         {
             let free: Vec<String> = chain.iter().filter(|id| scene.node(id).is_some_and(|n| n["isLocked"] != true)).cloned().collect();
-            if corner.contains(p) {
-                // Own (owner report 2026-12-16, BUGS #583): "o diagonal não aparece": its lower right corner makes every
-                // cell wider and taller, the pull shared among its columns and its rows.
+            // Own (owner request 2026-12-17, BUGS #590): "redimensionar não tem que ser na barra da diagonal ou na lateral, é
+            // em toda borda do grupo": each side and corner of its frame resizes every cell, the pull shared among its
+            // columns and rows (BUGS #582/#583).
+            if let Some((_, i)) = handles.iter().find(|(r, _)| r.contains(p)).filter(|_| !on_cell_edge) {
                 self.notebook_grip = Some((head.clone(), 0, 0));
-                self.drag_node(scene, &head, p, RESIZE.iter().position(|r| r.0 == "br"), Some(free));
-            } else if grip.contains(p) {
-                // BUGS #585: every cell keeps its own width: the right edge widens them all, the pull shared by the columns.
-                self.notebook_grip = Some((head.clone(), 0, 0));
-                self.drag_node(scene, &head, p, RESIZE.iter().position(|r| r.0 == "r"), Some(free));
+                self.drag_node(scene, &head, p, Some(*i), Some(free));
             } else if let Some(first) = free.first().cloned() {
                 // Own (owner report 2026-12-16, BUGS #582): "não consigo clicar na parte vazia do grupo de jupyters": the
                 // empty part of its frame moves it as its bar does.
@@ -1050,7 +1053,12 @@ impl Canvas {
                     continue;
                 }
                 if let Some(i) = RESIZE.iter().position(|(_, sx, sy)| resize_area(f, *sx, *sy).contains(world.0, world.1)) {
-                    self.drag_node(scene, &id, p, Some(i), None);
+                    // BUGS #590: a cell of a locked perfect grid takes every cell of it along.
+                    let chain = ork_core::cells::chain_of(&scene.ws, &id);
+                    let all = kind_of(node) == "notebookCell" && crate::cards::notebook_cell::is_notebook(&scene.ws, &chain) && crate::cards::notebook_cell::layout_of(&scene.ws, &chain).1;
+                    self.resize_all = all;
+                    let free: Vec<String> = chain.iter().filter(|c| scene.node(c).is_some_and(|n| n["isLocked"] != true)).cloned().collect();
+                    self.drag_node(scene, &id, p, Some(i), all.then_some(free));
                     return;
                 }
             }
@@ -1382,7 +1390,7 @@ impl Canvas {
     fn drag_node(&mut self, scene: &Scene, id: &str, p: Pos2, resize: Option<usize>, only: Option<Vec<String>>) {
         let ids = only.unwrap_or_else(|| vec![id.to_owned()]);
         // BUGS #584: a notebook's corner resizes all its cells at once.
-        let ids = if resize.is_some() && self.notebook_grip.is_none() { vec![id.to_owned()] } else { ids };
+        let ids = if resize.is_some() && self.notebook_grip.is_none() && !self.resize_all { vec![id.to_owned()] } else { ids };
         let starts: Vec<(String, Frame)> = scene.nodes().iter().filter(|n| ids.contains(&id_of(n))).map(|n| (id_of(n), self.frame_of(scene.nodes(), &scene.members, n))).collect();
         let grab = scene.cards.iter().find(|(n, _)| n["id"] == id).map(|(_, f)| {
             let r = self.rect_of(scene.rect, f);
@@ -1448,6 +1456,16 @@ impl Canvas {
 
     fn drag_released(&mut self, app: &mut App, scene: &Scene, node: &str, resize: Option<usize>, starts: &[(String, Frame)], moved: bool) {
         self.hold = None;
+        self.resize_all = false;
+        // BUGS #590: one cell of an unlocked perfect grid resized: the grid turns custom (each cell its own size).
+        if moved && resize.is_some() && starts.len() == 1 && scene.node(node).is_some_and(|n| kind_of(n) == "notebookCell") {
+            let chain = ork_core::cells::chain_of(&scene.ws, node);
+            if crate::cards::notebook_cell::is_notebook(&scene.ws, &chain) && crate::cards::notebook_cell::layout_of(&scene.ws, &chain) == (true, false)
+                && let Some(head) = chain.first()
+            {
+                let _ = app.store.change("node.patch", &scene.id, vec![json!(head), json!({ "content": { "kind": "notebookCell", "patch": { "layout": "custom" } } })]);
+            }
+        }
         if let Some(into) = self.drop_on.take() {
             // Dropped there: the terminal joins the band, the note joins the stack; its place on the canvas is not stored.
             self.live.clear();

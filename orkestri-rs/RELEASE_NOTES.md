@@ -25,6 +25,7 @@ outside a bullet list, or an extension bullet without its id.
 ### New
 
 - Notebooks: the notebook's bar hides the code of every cell (results only); an eye on each cell shows or hides its own.
+- Notebooks: a perfect grid (every cell the same size) with a padlock (locked, resizing one resizes all; open, resizing one makes it custom); every border of the notebook resizes it; loose cells can join their notebook again.
 
 ### Fixes
 

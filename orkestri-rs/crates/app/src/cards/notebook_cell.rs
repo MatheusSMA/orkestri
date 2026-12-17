@@ -138,12 +138,25 @@ fn stack(app: &mut App, card: &Card, ws: &Value, chain: &[String]) {
         return;
     }
     let fallback = app.store.state.preferences["notebookColumns"].as_u64().unwrap_or(1) as usize;
-    let placed = grid((frames[0].0, frames[0].1), &frames.iter().map(|f| (f.2, f.3)).collect::<Vec<_>>(), columns_of(ws, chain, fallback));
+    // BUGS #590: in the perfect grid every cell takes the first one's size.
+    let uniform = layout_of(ws, chain).0;
+    let sizes: Vec<(f64, f64)> = frames.iter().map(|f| if uniform { (frames[0].2, frames[0].3) } else { (f.2, f.3) }).collect();
+    let placed = grid((frames[0].0, frames[0].1), &sizes, columns_of(ws, chain, fallback));
     let (x, y, width, height) = super::stored_frame(app, card).unwrap_or_else(|| super::frame(card));
-    // BUGS #585: only its place; its size is its own.
-    if (x - placed[i].0).abs() >= 1.0 || (y - placed[i].1).abs() >= 1.0 {
-        let _ = app.store.change("node.setFrame", card.workspace_id, vec![json!(id), json!({ "x": placed[i].0, "y": placed[i].1, "width": width, "height": height })]);
+    let (w, h) = if uniform { sizes[i] } else { (width, height) };
+    // BUGS #585: only its place; its size is its own (but in the grid).
+    if (x - placed[i].0).abs() >= 1.0 || (y - placed[i].1).abs() >= 1.0 || (width - w).abs() >= 1.0 || (height - h).abs() >= 1.0 {
+        let _ = app.store.change("node.setFrame", card.workspace_id, vec![json!(id), json!({ "x": placed[i].0, "y": placed[i].1, "width": w, "height": h })]);
     }
+}
+
+/// Own (owner request 2026-12-17, BUGS #590): how a notebook lays its cells out (on its first cell): "grade perfeita",
+/// every cell the size of the first (`layout: "grid"`), or each its own size ("custom", the default); and its padlock
+/// (`layoutLock`): locked, a cell resized resizes them all; open, a cell resized turns the grid into custom.
+pub fn layout_of(ws: &Value, chain: &[String]) -> (bool, bool) {
+    let head = head_of(ws, chain);
+    let grid = head.is_some_and(|h| h["content"][KIND]["layout"] == "grid");
+    (grid, grid && head.is_some_and(|h| h["content"][KIND]["layoutLock"] == true))
 }
 
 /// BUGS #586: whether cell `node`'s code is hidden: its own eye, else its notebook's (only the results shown).
@@ -278,7 +291,8 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     }
     // Own (owner request 2026-12-02, BUGS #494): a dynamic cell shows all its code and all its outputs, the card taking
     // the height they need; a fixed one gives its code up to 60 % and scrolls.
-    let grow = super::grows(app, card, false);
+    // BUGS #590: in a perfect grid the cells keep the grid's size (a dynamic one would break it).
+    let grow = super::grows(app, card, false) && !(is_notebook(&ws, &chain) && layout_of(&ws, &chain).0);
     let code_h = if hidden { 0.0 } else { code_height(lines, size, if grow { f32::INFINITY } else { body.height() / z }) * z };
     let code = Rect::from_min_size(body.min, Vec2::new(body.width(), code_h.min(body.height())));
     if !hidden {
@@ -565,6 +579,14 @@ fn tools_of(app: &mut App, ui: &mut Ui, card: &Card, links: &[Link], connecting:
     if clicked(bar.tool(app, ui, "file-output", x.get("notebook.export"), false, false)) {
         export(app, ui, &ws, &chain);
     }
+    // Own (owner report 2026-12-17, BUGS #590): "sair dos cards não dá pra voltar": loose cells of a pipeline go back
+    // into their notebook from here.
+    if chain.len() > 1 && !is_notebook(&ws, &chain)
+        && clicked(bar.tool(app, ui, "notebook-tabs", tools::pick(app, "Juntar em notebook", "Join into a notebook"), false, false))
+        && let Some(head) = chain.first()
+    {
+        let _ = app.store.change("node.patch", card.workspace_id, vec![json!(head), json!({ "content": { "kind": KIND, "patch": { "notebook": true } } })]);
+    }
     bar.separator(app, ui);
     let mut ask = bar.link_tools(app, ui, &id, links, connecting);
     bar.separator(app, ui);
@@ -617,6 +639,14 @@ pub fn notebook_tools(app: &mut App, ui: &mut Ui, workspace_id: &str, chain: &[S
         set_columns(app, workspace_id, &head, columns + 1);
     }
     bar.separator(app, ui);
+    // BUGS #590: the perfect grid and its padlock.
+    let (uniform, locked) = layout_of(&ws, chain);
+    if clicked(bar.tool(app, ui, "layout-grid", if uniform { if english { "Perfect grid (click: each cell its own size)" } else { "Grade perfeita (clique: cada célula com seu tamanho)" } } else if english { "Perfect grid: every cell the same size" } else { "Grade perfeita: todas as células do mesmo tamanho" }, uniform, false)) {
+        let _ = app.store.change("node.patch", workspace_id, vec![json!(head), json!({ "content": { "kind": KIND, "patch": { "layout": if uniform { "custom" } else { "grid" } } } })]);
+    }
+    if uniform && clicked(bar.tool(app, ui, "lock", if locked { if english { "Locked: resizing one resizes all (click to unlock)" } else { "Travado: redimensionar uma redimensiona todas (clique para destravar)" } } else if english { "Unlocked: resizing one makes the grid custom (click to lock)" } else { "Destravado: redimensionar uma vira personalizado (clique para travar)" }, locked, false)) {
+        let _ = app.store.change("node.patch", workspace_id, vec![json!(head), json!({ "content": { "kind": KIND, "patch": { "layoutLock": !locked } } })]);
+    }
     // Own (owner request 2026-12-17, BUGS #586): "esconder o código e ficar só com o resultado": every cell's code, its
     // own eyes set back to the notebook's choice.
     let hiding = head_node["content"][KIND]["hideCode"] == true;

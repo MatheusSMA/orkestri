@@ -623,15 +623,22 @@ impl Canvas {
             let columns = cards::notebook_cell::columns_of(&scene.ws, &chain, fallback);
             // Own (owner report 2026-12-17, BUGS #585): "mexer em jupyter dentro está mudando fora, não deveria ser assim":
             // each cell keeps its own size; a column is as wide as its widest cell, a row as tall as its tallest.
+            // BUGS #590: the perfect grid, every cell the first one's size (a cell resized by itself, the grid unlocked, shows
+            // as custom: it turns custom when the button is up).
+            let (uniform, locked) = cards::notebook_cell::layout_of(&scene.ws, &chain);
+            let single = matches!(&self.gesture, Some(Gesture::Drag { resize: Some(_), starts, .. }) if starts.len() == 1);
+            let uniform = uniform && (locked || !single);
             let lay = |frames: &[Frame]| -> Vec<Frame> {
-                let sizes: Vec<(f64, f64)> = frames.iter().map(|f| (f.width, f.height)).collect();
-                cards::notebook_cell::grid((frames[0].x, frames[0].y), &sizes, columns).into_iter().zip(frames).map(|((x, y), f)| Frame { x, y, ..*f }).collect()
+                let sizes: Vec<(f64, f64)> = frames.iter().map(|f| if uniform { (frames[0].width, frames[0].height) } else { (f.width, f.height) }).collect();
+                cards::notebook_cell::grid((frames[0].x, frames[0].y), &sizes, columns).into_iter().zip(frames.iter().zip(&sizes))
+                    .map(|((x, y), (f, s))| Frame { x, y, width: s.0, height: s.1, ..*f }).collect()
             };
             // Own (owner report 2026-12-16, BUGS #582): "quando mexo fica todo zuado, com mais de duas colunas": the right
             // edge pulled by d widened every cell by d, so the edge ran ahead of the pointer by the number of columns. The
             // pull is shared: each cell takes d / columns (canvas `drag_moved`, the columns kept here).
             if self.gesture.is_none() {
                 self.notebook_grip = None;
+                self.resize_all = false;
             }
             if let Some(grip) = self.notebook_grip.as_mut().filter(|g| g.0 == id) {
                 (grip.1, grip.2) = (columns, chain.len().div_ceil(columns));
@@ -751,27 +758,44 @@ impl Canvas {
             if button(app, w, own, "loose", Some("ungroup"), "", if english { "Separate cards (the pipeline stays)" } else { "Cards soltos (o pipeline continua)" }) {
                 let _ = app.store.change("node.patch", &scene.id, vec![json!(id), json!({ "content": { "kind": "notebookCell", "patch": { "notebook": false } } })]);
             }
-            // The grip on the right edge: the cells' width.
-            // Own (BUGS #582): the whole right edge takes the press; its mark stays in the middle.
-            let grip = Rect::from_min_max(Pos2::new(frame.right() - 6.0 * z, frame.top()), Pos2::new(frame.right() + 6.0 * z, frame.bottom()));
-            let pulled = own.hit(w, grip, ("notebook-width", &id), Sense::drag());
-            let mark = Rect::from_center_size(Pos2::new(frame.right(), frame.center().y), Vec2::new(12.0 * z, 48.0 * z));
-            if pulled.hovered() || pulled.dragged() {
-                w.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
+            // Own (owner request 2026-12-17, BUGS #590): every side and corner of the frame resizes the cells (corners first,
+            // they win where they meet the sides); the right side keeps its mark, the lower right corner its diagonal.
+            let band = 10.0 * z;
+            let (l, r_, t_, b_) = (frame.left(), frame.right(), frame.top(), frame.bottom());
+            let at = |name: &str| super::RESIZE.iter().position(|x| x.0 == name).unwrap_or(0);
+            let sides: [(Rect, &str, CursorIcon); 8] = [
+                (Rect::from_center_size(frame.left_top(), Vec2::splat(2.0 * band)), "tl", CursorIcon::ResizeNwSe),
+                (Rect::from_center_size(frame.right_top(), Vec2::splat(2.0 * band)), "tr", CursorIcon::ResizeNeSw),
+                (Rect::from_center_size(frame.left_bottom(), Vec2::splat(2.0 * band)), "bl", CursorIcon::ResizeNeSw),
+                (Rect::from_center_size(frame.right_bottom(), Vec2::splat(2.0 * band)), "br", CursorIcon::ResizeNwSe),
+                (Rect::from_min_max(Pos2::new(l + band, t_ - band / 2.0), Pos2::new(r_ - band, t_ + band / 2.0)), "t", CursorIcon::ResizeVertical),
+                (Rect::from_min_max(Pos2::new(l + band, b_ - band / 2.0), Pos2::new(r_ - band, b_ + band / 2.0)), "b", CursorIcon::ResizeVertical),
+                (Rect::from_min_max(Pos2::new(l - band / 2.0, t_ + band), Pos2::new(l + band / 2.0, b_ - band)), "l", CursorIcon::ResizeHorizontal),
+                (Rect::from_min_max(Pos2::new(r_ - band / 2.0, t_ + band), Pos2::new(r_ + band / 2.0, b_ - band)), "r", CursorIcon::ResizeHorizontal),
+            ];
+            let mut handles = vec![];
+            let mut lit = None;
+            for (area, name, cursor) in sides {
+                let hit = own.hit(w, area, ("notebook-edge", &id, name), Sense::drag());
+                if hit.hovered() || hit.dragged() {
+                    w.ctx().set_cursor_icon(cursor);
+                    lit = Some(name);
+                }
+                handles.push((area, at(name)));
             }
-            // BUGS #583: the lower right corner, both ways, with its diagonal mark.
-            let corner = Rect::from_center_size(frame.right_bottom(), Vec2::splat(22.0 * z));
-            let pulled_corner = own.hit(w, corner, ("notebook-corner", &id), Sense::drag());
-            if pulled_corner.hovered() || pulled_corner.dragged() {
-                w.ctx().set_cursor_icon(CursorIcon::ResizeNwSe);
-            }
-            let ink = if pulled_corner.hovered() || pulled_corner.dragged() { t.fg } else { t.fg_muted };
+            let ink = |names: &[&str]| if lit.is_some_and(|n| names.contains(&n)) { t.fg } else { t.fg_muted };
             for d in [5.0, 10.0] {
                 let c = frame.right_bottom() - Vec2::splat(3.0 * z);
-                w.painter().line_segment([c - Vec2::new(d * z, 0.0), c - Vec2::new(0.0, d * z)], Stroke::new(1.5 * z, ink));
+                w.painter().line_segment([c - Vec2::new(d * z, 0.0), c - Vec2::new(0.0, d * z)], Stroke::new(1.5 * z, ink(&["br"])));
             }
-            draw::rounded(w, mark.shrink2(Vec2::new(4.0 * z, 8.0 * z)), 3.0 * z, if pulled.hovered() || pulled.dragged() { t.fg_muted } else { t.border }, Stroke::NONE);
-            self.notebook_bars.push((id.clone(), grab, grip, chain.clone(), frame, corner));
+            let mark = Rect::from_center_size(Pos2::new(frame.right(), frame.center().y), Vec2::new(12.0 * z, 48.0 * z));
+            draw::rounded(w, mark.shrink2(Vec2::new(4.0 * z, 8.0 * z)), 3.0 * z, if lit == Some("r") { t.fg_muted } else { t.border }, Stroke::NONE);
+            // A side lit while the pointer is on it: the frame's edge there in the accent.
+            if let Some(n) = lit.filter(|n| n.len() == 1) {
+                let (a, b) = match n { "t" => (frame.left_top(), frame.right_top()), "b" => (frame.left_bottom(), frame.right_bottom()), "l" => (frame.left_top(), frame.left_bottom()), _ => (frame.right_top(), frame.right_bottom()) };
+                w.painter().line_segment([a, b], Stroke::new(2.0 * z, t.accent.gamma_multiply(0.7)));
+            }
+            self.notebook_bars.push((id.clone(), grab, handles, chain.clone(), frame));
         }
     }
 
