@@ -630,12 +630,20 @@ impl Canvas {
             }
             // Owner request 2026-12-16: while a cell of it is moved or resized, the others take their places at once.
             let held = match &self.gesture { Some(Gesture::Drag { node, moved: true, .. }) => chain.iter().position(|c| c == node), _ => None };
+            // BUGS #584: the whole notebook moved by one of its cells: that cell takes its place in the grid too (each card
+            // snaps to the canvas grid on its own, so the held one was a few px off the others, and its arrows bent).
+            let moving = matches!(&self.gesture, Some(Gesture::Drag { resize: None, starts, .. }) if starts.len() > 1);
             if let Some(k) = held {
                 let width = frames[k].width;
                 let placed = lay(if k == 0 { frames[0] } else { Frame { width, ..frames[0] } });
-                for (j, cid) in chain.iter().enumerate().filter(|(j, _)| *j != k) {
+                for (j, cid) in chain.iter().enumerate().filter(|(j, _)| *j != k || moving && k > 0) {
                     frames[j] = placed[j];
                     self.live.insert(cid.clone(), frames[j]);
+                }
+                // BUGS #584: a cell resized inside its notebook stays in its place of the grid while it grows.
+                if k > 0 && !moving {
+                    frames[k] = Frame { x: placed[k].x, y: placed[k].y, ..frames[k] };
+                    self.live.insert(chain[k].clone(), frames[k]);
                 }
                 let stored = scene.node(&id).map(|n| Frame::of(&n["frame"]).width).unwrap_or(width);
                 self.notebook_width = (k > 0 && (stored - width).abs() >= 1.0).then(|| (id.clone(), width));

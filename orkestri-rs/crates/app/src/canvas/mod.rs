@@ -1006,14 +1006,17 @@ impl Canvas {
         // Own (BUGS #571): a notebook's bar moves its cells, its grip widens them (through its first cell).
         if *class == Class::Mine && left
             && let Some((head, _, grip, chain, _, corner)) = self.notebook_bars.iter().rev()
-                .find(|(_, g, r, _, f, c)| g.contains(p) || r.contains(p) || c.contains(p) || (f.contains(p) && !scene.cards.iter().any(|(_, c)| c.contains(world.0, world.1)))).cloned()
+                .find(|(_, g, r, _, f, c)| g.contains(p) || r.contains(p) || c.contains(p) || (f.contains(p) && !scene.cards.iter().any(|(n, c)| c.contains(world.0, world.1)
+                    // Own (owner report 2026-12-16, BUGS #584): "não consigo redimensionar eles lá dentro": a selected cell's
+                    // resize areas (just outside it) are the cell's, not the notebook's empty part.
+                    || self.is_selected(&id_of(n)) && RESIZE.iter().any(|(_, sx, sy)| resize_area(c, *sx, *sy).contains(world.0, world.1))))).cloned()
         {
             let free: Vec<String> = chain.iter().filter(|id| scene.node(id).is_some_and(|n| n["isLocked"] != true)).cloned().collect();
             if corner.contains(p) {
                 // Own (owner report 2026-12-16, BUGS #583): "o diagonal não aparece": its lower right corner makes every
                 // cell wider and taller, the pull shared among its columns and its rows.
-                self.drag_node(scene, &head, p, RESIZE.iter().position(|r| r.0 == "br"), Some(free));
                 self.notebook_grip = Some((head.clone(), 0, 0));
+                self.drag_node(scene, &head, p, RESIZE.iter().position(|r| r.0 == "br"), Some(free));
             } else if grip.contains(p) {
                 self.drag_node(scene, &head, p, RESIZE.iter().position(|r| r.0 == "r"), None);
                 self.notebook_grip = Some((head.clone(), 0, 0));
@@ -1083,7 +1086,16 @@ impl Canvas {
             let ids = if self.is_selected(&id) { Some(self.selected.clone()) } else { None };
             self.select(&id, m.shift);
             if handle && node["isLocked"] != true {
-                let ids = with_groups(scene.nodes(), ids.unwrap_or_else(|| vec![id.clone()]));
+                let mut ids = with_groups(scene.nodes(), ids.unwrap_or_else(|| vec![id.clone()]));
+                // Own (owner report 2026-12-16, BUGS #584): "as coisas de dentro escapam pra fora quando estou mexendo": a
+                // notebook's cell moved by its header moves its whole notebook; its cells keep their places in it.
+                if self.notebook_of.contains_key(&id) {
+                    for c in ork_core::cells::chain_of(&scene.ws, &id) {
+                        if !ids.contains(&c) && scene.node(&c).is_some_and(|n| n["isLocked"] != true) {
+                            ids.push(c);
+                        }
+                    }
+                }
                 self.drag_node(scene, &id, p, None, Some(ids));
             }
             return;
@@ -1371,7 +1383,8 @@ impl Canvas {
     /// Starts moving the cards `only` (the selection that holds `id`, or it alone), or resizing `id` from area `resize`.
     fn drag_node(&mut self, scene: &Scene, id: &str, p: Pos2, resize: Option<usize>, only: Option<Vec<String>>) {
         let ids = only.unwrap_or_else(|| vec![id.to_owned()]);
-        let ids = if resize.is_some() { vec![id.to_owned()] } else { ids };
+        // BUGS #584: a notebook's corner resizes all its cells at once.
+        let ids = if resize.is_some() && self.notebook_grip.is_none() { vec![id.to_owned()] } else { ids };
         let starts: Vec<(String, Frame)> = scene.nodes().iter().filter(|n| ids.contains(&id_of(n))).map(|n| (id_of(n), self.frame_of(scene.nodes(), &scene.members, n))).collect();
         let grab = scene.cards.iter().find(|(n, _)| n["id"] == id).map(|(_, f)| {
             let r = self.rect_of(scene.rect, f);

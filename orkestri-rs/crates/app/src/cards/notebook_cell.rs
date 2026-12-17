@@ -327,7 +327,10 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         ui.add_space((PAD * z).round());
     });
     if grow {
-        super::fit(app, card, code_h - code.height() + scrolled.content_size.y - scrolled.inner_rect.height());
+        // Own (owner report 2026-12-16, BUGS #584): "quando uso o dinâmico ele volta a ficar piscando": a scrolled area is at
+        // least 64 tall, so with a few px left for the outputs it said 64 were there; the card shrank too far, left no room
+        // for them, grew back, every frame. What is there is the outputs' own rect.
+        super::fit(app, card, code_h - code.height() + scrolled.content_size.y - inner.height());
     }
     add_button(app, ui, card, &id);
 }
