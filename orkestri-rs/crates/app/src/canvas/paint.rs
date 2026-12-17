@@ -626,7 +626,7 @@ impl Canvas {
                 self.notebook_grip = None;
             }
             if let Some(grip) = self.notebook_grip.as_mut().filter(|g| g.0 == id) {
-                grip.1 = columns;
+                (grip.1, grip.2) = (columns, chain.len().div_ceil(columns));
             }
             // Owner request 2026-12-16: while a cell of it is moved or resized, the others take their places at once.
             let held = match &self.gesture { Some(Gesture::Drag { node, moved: true, .. }) => chain.iter().position(|c| c == node), _ => None };
@@ -654,7 +654,13 @@ impl Canvas {
             // Own (owner request 2026-12-16, BUGS #582): "as setas mais visíveis e animação quando passa de um para o outro":
             // thicker and lighter; the one into the cell that runs now carries light along it.
             let now = w.input(|i| i.time) as f32;
+            // Own (owner report 2026-12-16, BUGS #583): "na hora do drag as setas bugam": a cell dragged away by itself
+            // has no arrow until it is back in its place.
+            let floating = match &self.gesture { Some(Gesture::Drag { node, resize: None, starts, moved: true, .. }) if starts.len() == 1 => chain.iter().position(|c| c == node), _ => None };
             for (k, pair) in frames.windows(2).enumerate() {
+                if floating.is_some_and(|f| f == k || f == k + 1) {
+                    continue;
+                }
                 let (a, n) = (pair[0], pair[1]);
                 let flowing = crate::notebook::live(&chain[k + 1]).is_some_and(|l| l.running);
                 let path: Vec<(f64, f64)> = if (a.y - n.y).abs() < 1.0 {
@@ -666,10 +672,10 @@ impl Canvas {
                 };
                 let points: Vec<Pos2> = path.iter().map(|(x, y)| self.to_screen(rect, *x, *y)).collect();
                 let ink = if flowing { t.accent } else { t.fg.gamma_multiply(0.55) };
-                let thick = (2.5 * z).max(1.5);
+                let thick = (4.0 * z).max(2.5);
                 w.painter().add(Shape::line(points.clone(), Stroke::new(thick, ink)));
                 let (p, q) = (points[points.len() - 2], points[points.len() - 1]);
-                let back = (p - q).normalized() * (10.0 * z).max(6.0);
+                let back = (p - q).normalized() * (16.0 * z).max(11.0);
                 let side = Vec2::new(-back.y, back.x) * 0.6;
                 w.painter().add(Shape::convex_polygon(vec![q, q + back + side, q + back - side], ink, Stroke::NONE));
                 if flowing {
@@ -740,8 +746,19 @@ impl Canvas {
             if pulled.hovered() || pulled.dragged() {
                 w.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
             }
+            // BUGS #583: the lower right corner, both ways, with its diagonal mark.
+            let corner = Rect::from_center_size(frame.right_bottom(), Vec2::splat(22.0 * z));
+            let pulled_corner = own.hit(w, corner, ("notebook-corner", &id), Sense::drag());
+            if pulled_corner.hovered() || pulled_corner.dragged() {
+                w.ctx().set_cursor_icon(CursorIcon::ResizeNwSe);
+            }
+            let ink = if pulled_corner.hovered() || pulled_corner.dragged() { t.fg } else { t.fg_muted };
+            for d in [5.0, 10.0] {
+                let c = frame.right_bottom() - Vec2::splat(3.0 * z);
+                w.painter().line_segment([c - Vec2::new(d * z, 0.0), c - Vec2::new(0.0, d * z)], Stroke::new(1.5 * z, ink));
+            }
             draw::rounded(w, mark.shrink2(Vec2::new(4.0 * z, 8.0 * z)), 3.0 * z, if pulled.hovered() || pulled.dragged() { t.fg_muted } else { t.border }, Stroke::NONE);
-            self.notebook_bars.push((id.clone(), grab, grip, chain.clone(), frame));
+            self.notebook_bars.push((id.clone(), grab, grip, chain.clone(), frame, corner));
         }
     }
 
@@ -1272,6 +1289,19 @@ impl Canvas {
             if pressed {
                 self.selected.clear();
                 let _ = app.store.change("noteStack.create", &scene.id, vec![json!(ids)]);
+            }
+            return;
+        }
+        // Own (BUGS #583): a whole notebook selected (its bar, its frame): its own bar of tools.
+        if chosen.len() >= 2 && chosen.len() == self.selected.len()
+            && let Some(chain) = ork_core::cells::chains(&scene.ws).into_iter()
+                .find(|c| c.len() == chosen.len() && cards::notebook_cell::is_notebook(&scene.ws, c) && c.iter().all(|id| self.selected.contains(id)))
+        {
+            let mut slot = cards::Toolbar { top_centre, connecting: false, links: vec![], rect: None, asked: None };
+            tools::pill(app, ui, &mut slot, |app, ui, bar| cards::notebook_cell::notebook_tools(app, ui, &scene.id, &chain, bar));
+            overlays.extend(slot.rect);
+            if let Some(cards::Ask::Delete) = slot.asked {
+                self.deleting = Some(chain);
             }
             return;
         }

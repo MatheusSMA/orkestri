@@ -530,6 +530,59 @@ fn tools_of(app: &mut App, ui: &mut Ui, card: &Card, links: &[Link], connecting:
     ask
 }
 
+/// Own (owner request 2026-12-16, BUGS #583): "quando clica no grupo tem que aparecer aquela sub barra pra apagar,
+/// dinâmico tem que funcionar também, colunas e etc": the bar of a whole notebook (all its cells selected): run all,
+/// stop, restart, the text size, dynamic or fixed (every cell), its columns, export, loose cards and delete them all.
+pub fn notebook_tools(app: &mut App, ui: &mut Ui, workspace_id: &str, chain: &[String], bar: &mut Bar) -> Option<Ask> {
+    let x = app.texts;
+    let english = x.english;
+    let ws = workspace(app, workspace_id);
+    let head = chain.first()?.clone();
+    let head_node = ws["nodes"].as_array().into_iter().flatten().find(|n| n["id"] == head.as_str()).cloned().unwrap_or_default();
+    let busy = chain.iter().any(|c| notebook::live(c).is_some_and(|l| l.running || l.queued));
+    let kernel = matches!(notebook::status(chain), Status::Ready(_) | Status::Starting);
+    let clicked = |r: Option<egui::Response>| r.is_some_and(|r| r.clicked());
+    if clicked(bar.tool(app, ui, "fast-forward", x.get("notebook.runPipeline"), false, false)) {
+        run(app, workspace_id, &head, true);
+    }
+    if clicked(bar.tool(app, ui, "square", x.get("notebook.interrupt"), false, !busy)) && busy {
+        notebook::interrupt(chain);
+    }
+    if clicked(bar.tool(app, ui, "rotate-ccw", x.get("notebook.restart"), false, !kernel)) && kernel {
+        notebook::restart(chain);
+    }
+    bar.separator(app, ui);
+    let size = font_size(app);
+    let limits = crate::cards::number_drag::Limits { step: 1, min: 8, max: 32 };
+    if let Some(v) = bar.size(app, ui, Id::NULL.with("notebook-size"), size.round() as i64, limits) {
+        set_font_size(app, v as f32);
+    }
+    bar.separator(app, ui);
+    let on = app.store.state.preferences["growsByKind"][KIND].as_bool().or_else(|| head_node["content"][KIND]["grow"].as_bool()).unwrap_or(false);
+    if bar.grow(app, ui, on) {
+        super::set_grows(app, workspace_id, &head_node, !on);
+    }
+    bar.separator(app, ui);
+    let fallback = app.store.state.preferences["notebookColumns"].as_u64().unwrap_or(1) as usize;
+    let columns = columns_of(&ws, chain, fallback);
+    if clicked(bar.tool(app, ui, "minus", if english { "Fewer columns" } else { "Menos colunas" }, false, columns <= 1)) && columns > 1 {
+        set_columns(app, workspace_id, &head, columns - 1);
+    }
+    bar.label(app, ui, &format!("{columns} col."), if english { "Columns of the grid (the rows follow)" } else { "Colunas da grade (as linhas vêm delas)" });
+    if clicked(bar.tool(app, ui, "plus", if english { "More columns" } else { "Mais colunas" }, false, columns >= 6)) && columns < 6 {
+        set_columns(app, workspace_id, &head, columns + 1);
+    }
+    bar.separator(app, ui);
+    if clicked(bar.tool(app, ui, "file-output", x.get("notebook.export"), false, false)) {
+        export(app, ui, &ws, chain);
+    }
+    if clicked(bar.tool(app, ui, "ungroup", if english { "Separate cards (the pipeline stays)" } else { "Cards soltos (o pipeline continua)" }, false, false)) {
+        let _ = app.store.change("node.patch", workspace_id, vec![json!(head), json!({ "content": { "kind": KIND, "patch": { "notebook": false } } })]);
+    }
+    bar.separator(app, ui);
+    clicked(bar.trash(app, ui, if english { "Delete the notebook (all its cells)" } else { "Apagar o notebook (todas as células)" })).then_some(Ask::Delete)
+}
+
 /// Writes pipeline `chain` of `ws` as a `.ipynb` where the person picks.
 fn export(app: &mut App, ui: &Ui, ws: &Value, chain: &[String]) {
     let x = app.texts;
