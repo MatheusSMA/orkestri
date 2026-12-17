@@ -424,6 +424,36 @@ fn run_now(r: Run) -> Result<String, String> {
     Ok(texts.join("\n"))
 }
 
+/// What completes the code: the kernel's matches and the chars `start..end` of the code they replace.
+pub type Completion = Result<(Vec<String>, usize, usize), String>;
+
+/// Own (owner request 2026-12-17, BUGS #601: "autocomplete"): what the kernel of pipeline `chain` of `w` offers to
+/// complete `code` at char `cursor` (IPython's completer, with the variables the cells made), asked on a thread; the
+/// kernel is started when the pipeline has none. An extension without the `complete` op answers an error.
+pub fn complete(w: &Value, chain: Vec<String>, code: String, cursor: usize) -> mpsc::Receiver<Completion> {
+    let r = run_of(w, chain, &[], |_, _| String::new());
+    let (tx, rx) = mpsc::channel();
+    std::thread::spawn(move || {
+        let got = (|| {
+            let gate = session_for(&mut all(), &r.workspace, &r.floor, &r.chain).gate.clone();
+            let alive = all().sessions.iter().find(|s| Arc::ptr_eq(&s.gate, &gate)).and_then(|s| s.kernel.clone()).filter(|k| k.alive());
+            let kernel = match alive {
+                Some(k) => k,
+                None => {
+                    let _one_at_a_time = gate.lock().unwrap_or_else(|e| e.into_inner());
+                    kernel_of(&r, &gate)?
+                }
+            };
+            let v: Value = serde_json::from_str(&kernel.ask("complete", &[json!(code), json!(cursor)], Duration::from_secs(3))?).map_err(|e| e.to_string())?;
+            let at = |k: &str| v[k].as_u64().map_or(cursor, |n| n as usize);
+            Ok((v["matches"].as_array().into_iter().flatten().filter_map(Value::as_str).map(str::to_owned).collect(), at("start"), at("end")))
+        })();
+        let _ = tx.send(got);
+        repaint(&all());
+    });
+    rx
+}
+
 /// The pipeline's kernel (its session is the one of `gate`), started if it has none (or it stopped).
 fn kernel_of(r: &Run, gate: &Arc<Mutex<()>>) -> Result<Arc<Kernel>, String> {
     {

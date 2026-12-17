@@ -22,6 +22,11 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.172 (2026-12-17)
 
+### New
+
+- Notebooks: Python code in colour (keywords, strings, comments, numbers), and completion from the kernel itself, with the variables your cells made: Ctrl+Space, Tab after a word, or a dot opens the list (arrows, Enter). Completion needs the Jupyter extension 1.3.0.
+- Notebooks: the @ of a terminal names the notebook once ("Notebook"), not each of its cells; the agent reads it whole with `orkestri see "Notebook"`.
+
 ### Fixes
 
 - Orkestri Wire: a computer without cloudflared no longer stays home-only; Settings › Wire offers to install it with one button, and the phone app then reaches the PC away from home.

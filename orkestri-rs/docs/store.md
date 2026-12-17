@@ -1409,9 +1409,18 @@ can rely on:
   a cell (its tool bar's Conectar, Ctrl+L, the simple view's "Conectar a…") and dropped on a terminal makes the
   terminal's own link, as the terminal's gesture does; so does one from any other card (a note, a portal, a file, a
   text, a window app; a card of a group links its group): `canvas::ends::resolve` decides it for the canvas and the
-  simple view alike. Two cells stay a pipeline. `orkestri list` shows `Linked: Carregar (cell: Carregar, Calcular, Desenhar)`; `see "Calcular"`
-  answers its place, code and last outputs (a picture as the path of a PNG it writes); the composer's `@` lists it.
+  simple view alike. Two cells stay a pipeline. `orkestri list` shows the notebook once, `Linked: Notebook (notebook: Carregar, Calcular,
+  Desenhar)` (BUGS #600, however many of its cells are linked); `see "Notebook"` reads every cell, `see "Calcular"`
+  answers its place, code and last outputs (a picture as the path of a PNG it writes); the composer's `@` lists the
+  notebook once.
   The extension's `agents` manual is `extensions-samples/orkestri.jupyter/AGENTS.md`.
+- **Code** (BUGS #599, #601, 2026-12-17): a cell's code is coloured as the chat colours code (`rich::tokens`:
+  keywords, strings, comments, numbers; `editor::Look::code`). Completion comes from the kernel itself (IPython's
+  completer, with the variables the cells made; no language server): Ctrl+Space, Tab after a word or a dot, or a dot
+  typed opens the list under the caret (arrows, Enter or Tab, Escape); `notebook::complete` asks the controller's
+  `complete` op (1.3.0; it uses a client of its own, so a running cell delays it, 3 s at most) and starts the
+  pipeline's kernel when it has none. Without jedi in the package the completer is IPython's own (names, attributes
+  of live objects, imports).
 
 ```
 orkestri cell new "Limpar" --after "Carregar" "df = df.dropna()"   # beside the terminal, linked to it, chained

@@ -5,6 +5,8 @@ Orkestri and spoken to in JSON lines, one request on stdin and its answer on std
   {"id": 2, "op": "execute", "args": ["<code>"]}            -> {"id": 2, "event": {"msg_type", "content"}} for each of
                                                                its messages, then {"id": 2, "ok": true, "text":
                                                                "ok" | "error" | "aborted", "count": <execution count>}
+  {"id": 5, "op": "complete", "args": ["<code>", <cursor>]} -> {"id": 5, "ok": true, "text": "{\"matches\": [...],
+                                                               \"start\": n, \"end\": n}"} (chars of the code)
   {"id": 3, "op": "interrupt"}                              -> {"id": 3, "ok": true, "text": "interrupted"}
   {"id": 4, "op": "stop"}                                   -> {"id": 4, "ok": true, "text": "stopped"}, then it ends
 
@@ -125,6 +127,35 @@ def execute(id, code):
     say({'id': id, 'ok': True, 'text': status, 'count': count})
 
 
+completing = threading.Lock()
+
+
+def complete(id, code, cursor):
+    """IPython's completion at char `cursor`, on a client of its own (the runner's waits on its replies); while a cell
+    runs the kernel answers after it, so 3 s at most."""
+    with completing:
+        client = kernel.get('completer')
+        if client is None:
+            client = BlockingKernelClient(connection_file=kernel['connection'])
+            client.load_connection_file()
+            client.start_channels(iopub=False, stdin=False, hb=False, control=False)
+            kernel['completer'] = client
+        msg_id = client.complete(code, cursor)
+        while True:
+            reply = client.get_shell_msg(timeout=3)
+            if reply['parent_header'].get('msg_id') == msg_id:
+                break
+    c = reply['content']
+    say({'id': id, 'ok': True, 'text': json.dumps({'matches': c.get('matches', []), 'start': c.get('cursor_start', cursor), 'end': c.get('cursor_end', cursor)})})
+
+
+def safely(f, id, *args):
+    try:
+        f(id, *args)
+    except Exception as e:
+        say({'id': id, 'ok': False, 'error': str(e) or type(e).__name__})
+
+
 def stop():
     proc, client = kernel.get('proc'), kernel.get('client')
     if client:
@@ -166,6 +197,8 @@ def main():
                 say({'id': id, 'ok': True, 'text': start(args[0] if args else '')})
             elif op == 'execute' and kernel:
                 runs.put((id, args[0] if args else ''))
+            elif op == 'complete' and kernel:
+                threading.Thread(target=safely, args=(complete, id, args[0], args[1]), daemon=True).start()
             elif op == 'interrupt' and kernel:
                 from jupyter_client.win_interrupt import send_interrupt
                 send_interrupt(kernel['proc'].win32_interrupt_event)
@@ -175,7 +208,7 @@ def main():
                 say({'id': id, 'ok': True, 'text': 'stopped'})
                 break
             else:
-                say({'id': id, 'ok': False, 'error': f'{op} is not offered: start, execute, interrupt, stop (after start)'})
+                say({'id': id, 'ok': False, 'error': f'{op} is not offered: start, execute, complete, interrupt, stop (after start)'})
         except Exception as e:
             say({'id': id, 'ok': False, 'error': str(e)})
     stop()

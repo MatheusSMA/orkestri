@@ -448,6 +448,7 @@ pub fn body(app: &mut App, ui: &mut Ui, workspace: &str, node: &Value, rect: Rec
         base: Default::default(),
         // BUGS #567: edited, its Markdown styled and its marks shown only on the cursor's line.
         live: (!previewing && !locked).then(|| app.editors.open.get(&id).filter(|e| e.focused).and_then(|e| e.kept.as_ref().map(|r| e.text.chars().take(r.start).filter(|c| *c == '\n').count())).unwrap_or(usize::MAX)),
+        code: None,
     };
     if !locked {
         paste_files(app, ui, workspace, &id);

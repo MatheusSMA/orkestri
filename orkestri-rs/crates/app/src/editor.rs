@@ -42,6 +42,9 @@ pub struct Editor {
     pub kept: Option<Range<usize>>,
     /// Own (BUGS #567): it held the keyboard when last shown (its line's Markdown marks show only then).
     pub focused: bool,
+    /// Own (BUGS #601): where its caret's line ends on the screen (left, bottom) the last time it held the keyboard: a
+    /// cell's completion list opens there.
+    pub caret_at: Option<egui::Pos2>,
 }
 
 /// `App::editors`: the open editors by key (the node id of a note, `file:<node>` of a file tree), and the menus the
@@ -75,6 +78,9 @@ pub struct Look<'a> {
     /// Own (owner request 2026-12-16, BUGS #567): Markdown styled while it is edited (no pictures, no task boxes), its
     /// marks hidden but on this line (the cursor's; `usize::MAX` none). The preview (`markdown`) hides them all.
     pub live: Option<usize>,
+    /// Own (owner report 2026-12-17, BUGS #599): code coloured by kind of word (`rich::tokens`), in the colours of
+    /// keywords, strings, comments and numbers; the language with them.
+    pub code: Option<(&'a str, [Color32; 4])>,
 }
 
 // ---- fonts -------------------------------------------------------------------------------------------------------
@@ -534,8 +540,24 @@ pub fn galley(ui: &Ui, text: &str, look: &Look, zoom: f32, wrap: f32) -> Arc<egu
     let size_of = |s: &Style| look.size * match s.heading { 1 => 22.0 / 14.0, 2 => 1.35, 3 => 1.15, _ => 1.0 };
     let mut job = LayoutJob::default();
     job.wrap.max_width = if look.wrap { wrap } else { f32::INFINITY };
+    // BUGS #599: code, each line coloured by kind of word. ponytail: line by line, so a string over lines (Python's
+    // triple quotes) is coloured only on its first line.
+    if let Some((lang, [keyword, string, comment, number])) = look.code {
+        let (fam, _) = family(ui, font, 0);
+        let format = |color| TextFormat { font_id: FontId::new(look.size * zoom, fam.clone()), color, line_height: Some(look.size * look.line * zoom), ..Default::default() };
+        for (n, line) in text.split('\n').enumerate() {
+            if n > 0 {
+                job.append("\n", 0.0, format(look.ink));
+            }
+            for (range, kind) in crate::cards::terminal::rich::tokens(lang, line) {
+                use crate::cards::terminal::rich::Tok;
+                let color = match kind { Tok::Plain => look.ink, Tok::Keyword => keyword, Tok::String => string, Tok::Comment => comment, Tok::Number => number };
+                job.append(&line[range], 0.0, format(color));
+            }
+        }
+    }
     let mut start = 0;
-    for i in 1..=text.len() {
+    for i in 1..=if look.code.is_some() { 0 } else { text.len() } {
         if i < text.len() && (styles[i] == styles[start] || !text.is_char_boundary(i)) {
             continue;
         }
@@ -697,6 +719,7 @@ pub fn show(app: &mut App, ui: &mut Ui, key: &str, rect: Rect, zoom: f32, look: 
         {
             let r = r.as_sorted_char_range();
             editor.kept = Some(r.start.0..r.end.0);
+            editor.caret_at = Some(out.galley_pos + out.galley.pos_from_cursor(CCursor::new(r.end.0)).left_bottom().to_vec2());
         }
         if look.markdown {
             // Own (owner request 2026-11-18): the box of each task item, over its `[ ]` (drawn transparent); a click on
@@ -826,6 +849,16 @@ pub fn open<'a>(app: &'a mut App, key: &str) -> &'a mut Editor {
 fn selection(editor: &Editor) -> Range<usize> {
     let end = editor.text.chars().count();
     editor.caret.clone().or_else(|| editor.kept.clone()).map(|r| r.start.min(end)..r.end.min(end)).unwrap_or(end..end)
+}
+
+/// Own (BUGS #601): `with` in place of chars `range` (a completion taken), the caret after it.
+pub fn put(ui: &Ui, editor: &mut Editor, range: Range<usize>, with: &str) {
+    let (a, b) = (byte(&editor.text, range.start), byte(&editor.text, range.end));
+    editor.text.replace_range(a..b.max(a), with);
+    editor.unsaved = Some(ui.input(|i| i.time));
+    editor.dirty = true;
+    let end = range.start + with.chars().count();
+    set_selection(ui, editor, end..end);
 }
 
 /// The selection a tool leaves: `show` gives the keyboard back to the text with it (see there).

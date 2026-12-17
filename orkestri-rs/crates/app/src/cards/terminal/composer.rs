@@ -96,6 +96,7 @@ pub fn targets_of(reach: &Value, ws: &Value, preferences: &Value) -> Vec<Target>
             "drawing" => ("pencil", None),
             "region" => ("square-dashed", None),
             "cell" => ("notebook-tabs", None), // Own (BUGS #75): a notebook cell
+            "notebook" => ("notebook-tabs", None), // Own (BUGS #600): a notebook, once for all its cells
             "board" => ("pencil", None), // Own (BUGS #116, #247): a drawing board, the draw tool's glyph
             // Own (owner request 2026-11-25, BUGS #247): any other card (Tarefas, Checklist, Git, Bot…) with its tool bar glyph.
             _ => node.map_or(("square-stack", None), |n| (crate::canvas::glyph_of(n, preferences), None)),

@@ -285,6 +285,18 @@ fn cells_of(w: &Value, terminal: &Value) -> Vec<(String, String)> {
     crate::cells::names(w).into_iter().filter(|(id, _)| ids.contains(id)).map(|(id, name)| (name, id)).collect()
 }
 
+/// Own (owner request 2026-12-17, BUGS #600): the notebooks terminal `terminal` is linked to (a pipeline of more than one
+/// cell, reached through any of its cells), each once, as (name, cell ids in run order): "Notebook", "Notebook 2"...
+/// `@`, `list` and `see` name the notebook, not each of its cells.
+fn notebooks_of(w: &Value, terminal: &Value) -> Vec<(String, Vec<String>)> {
+    let mut chains: Vec<Vec<String>> = vec![];
+    for l in links_of(w, terminal).into_iter().filter(|l| l.kind == "cell") {
+        let chain = crate::cells::chain_of(w, l.target.as_ref().and_then(Value::as_str).unwrap_or(""));
+        if chain.len() > 1 && !chains.contains(&chain) { chains.push(chain); }
+    }
+    chains.into_iter().enumerate().map(|(i, c)| (if i == 0 { "Notebook".to_string() } else { format!("Notebook {}", i + 1) }, c)).collect()
+}
+
 /// What an agent reads of cell `id` of `w` (`see`, `cell read`): its place in its pipeline, code and outputs; a picture of
 /// it as a PNG file.
 fn describe_cell(w: &Value, id: &str, name: &str) -> String {
@@ -433,22 +445,27 @@ impl Facade {
         let describe = |i: &Value| json!({ "id": i["id"], "name": named(&names, &i["id"]), "agentType": if i["agentType"].is_null() { json!("genericShell") } else { i["agentType"].clone() },
             "role": i["assignedRoleId"], "running": self.d.is_running(i["id"].as_str().unwrap_or("")), "command": if i["command"].is_null() { json!("") } else { i["command"].clone() } });
         let peers = list(&reach, "connectedTerminalIds");
+        let (notebooks, mut shown) = (notebooks_of(&w, &t["id"]), Vec::<String>::new());
         let notes = list(&reach, "reachableNoteIds");
         let portals = list(&reach, "reachablePortalIds");
         Ok(json!({ "outcome": "ok", "self": describe(&t),
             "terminals": list(&w, "nodes").iter().filter_map(terminal_of).filter(|i| peers.contains(&i["id"])).map(describe).collect::<Vec<_>>(),
             "notes": list(&w, "nodes").iter().filter(|n| note_of(n).is_some() && notes.contains(&n["id"])).map(|n| { let name = named(&note_names, &n["id"]); json!({ "id": n["id"], "name": name, "displayName": name }) }).collect::<Vec<_>>(),
             "portals": list(&w, "nodes").iter().filter(|n| portals.contains(&n["id"])).filter_map(|n| portal_of(n).map(|p| json!({ "id": n["id"], "name": named(&portal_names, &n["id"]), "url": p["url"] }))).collect::<Vec<_>>(),
-            "links": links_of(&w, &t["id"]).into_iter().map(|l| {
+            "links": links_of(&w, &t["id"]).into_iter().filter_map(|l| {
+                // BUGS #600: a cell of a notebook is the notebook, listed once with its cells.
+                let chain = crate::cells::chain_of(&w, l.target.as_ref().and_then(Value::as_str).unwrap_or(""));
+                if l.kind == "cell" && chain.len() > 1 {
+                    let (name, _) = notebooks.iter().find(|(_, c)| *c == chain)?;
+                    if shown.contains(name) { return None; }
+                    shown.push(name.clone());
+                    let cells = crate::cells::names(&w);
+                    let members: Vec<Value> = chain.iter().filter_map(|id| cells.iter().find(|(c, _)| c == id).map(|(_, n)| json!(n))).collect();
+                    return Some(json!({ "id": l.id, "name": name, "kind": "notebook", "target": l.target, "members": members }));
+                }
                 let mut row = json!({ "id": l.id, "name": l.name, "kind": l.kind, "target": l.target });
                 // Own (BUGS #61): a group's cards, by the names that reach them.
                 if l.kind == "group" { row["members"] = list(&w, "nodes").iter().filter(|n| Some(&n["groupId"]) == l.target.as_ref()).map(|n| card_name(n, &names, &note_names, &portal_names)).collect(); }
-                // Own (BUGS #75): a cell of a pipeline with the names of the pipeline's cells, in run order.
-                let chain = crate::cells::chain_of(&w, l.target.as_ref().and_then(Value::as_str).unwrap_or(""));
-                if l.kind == "cell" && chain.len() > 1 {
-                    let cells = crate::cells::names(&w);
-                    row["members"] = chain.iter().filter_map(|id| cells.iter().find(|(c, _)| c == id).map(|(_, n)| json!(n))).collect();
-                }
                 // Own (BUGS #110): a block with the blocks of its chain, in run order.
                 let blocks = crate::cells::block_chain_of(&w, l.target.as_ref().and_then(Value::as_str).unwrap_or(""));
                 if l.kind == "block" && blocks.len() > 1 {
@@ -456,7 +473,7 @@ impl Facade {
                 }
                 // Own (BUGS #115): a file with its path, where the agent reads it.
                 if l.kind == "file" { row["path"] = json!(self.d.attached_path(w["id"].as_str().unwrap_or(""), l.target.as_ref().and_then(Value::as_str).unwrap_or(""))); }
-                row
+                Some(row)
             }).collect::<Vec<_>>(),
             "noteStacks": [], "farPeers": [], "callerAddress": null, "bands": [] }))
     }
@@ -485,6 +502,12 @@ impl Facade {
         }
         // Own (BUGS #75): a cell linked to the caller, or in the pipeline of one.
         if let Some((name, id)) = cells_of(&w, &t["id"]).into_iter().find(|(n, _)| is(n)) { self.used(&w, &t["id"], &json!(id)); return Ok(describe_cell(&w, &id, &name)); }
+        // BUGS #600: a notebook, every cell of it in run order.
+        if let Some((_, chain)) = notebooks_of(&w, &t["id"]).into_iter().find(|(n, _)| is(n)) {
+            let names = crate::cells::names(&w);
+            self.used(&w, &t["id"], &json!(chain[0]));
+            return Ok(chain.iter().map(|id| describe_cell(&w, id, &names.iter().find(|(c, _)| c == id).map(|(_, n)| n.clone()).unwrap_or_default())).collect::<Vec<_>>().join("\n\n"));
+        }
         let Some(link) = links_of(&w, &t["id"]).into_iter().find(|l| is(&l.name)) else { return Err(format!("Nothing named {} is linked to you; run orkestri list", json!(p["target"]))) };
         self.used(&w, &t["id"], &link.id);
         let picture = |f: [f64; 4]| match self.d.canvas_picture(&ws, f) { Ok(path) => format!("picture: {path}"), Err(e) => format!("(no picture: {e})") };
@@ -919,7 +942,8 @@ impl Facade {
         let Some((w, t)) = self.locate(&p["fromTerminalId"]) else { return Err("No workspace for this terminal".into()) };
         let ws = w["id"].as_str().unwrap_or("").to_string();
         let name = p["target"].as_str().unwrap_or("").trim().to_string();
-        let reached = cells_of(&w, &t["id"]);
+        // BUGS #600: a notebook's name is its first cell (`run --pipeline Notebook` runs it all).
+        let reached: Vec<(String, String)> = cells_of(&w, &t["id"]).into_iter().chain(notebooks_of(&w, &t["id"]).into_iter().map(|(n, c)| (n, c[0].clone()))).collect();
         let find = |n: &str| reached.iter().find(|(m, _)| m.trim().to_lowercase() == n.trim().to_lowercase()).map(|(_, id)| id.clone())
             .ok_or_else(|| format!("No cell named {} is linked to you; run orkestri list", json!(n.trim())))
             .inspect(|id| self.used(&w, &t["id"], &json!(id)));
@@ -1810,7 +1834,9 @@ pub(crate) mod tests {
             "terminalLinks": [{ "id": "l1", "terminalId": A, "targetId": "L" }], "cellConnections": [{ "id": "c1", "cellNodeIdA": "L", "cellNodeIdB": "S" }] });
         let docs = Arc::new(Docs(Mutex::new(w)));
         let facade = Facade::new(Supervisor::stand_in(|ty, p| Ok(crate::team::handle(ty, p).unwrap()["result"].clone()), |_| {}), docs.clone(), "C:\\data", None);
-        assert_eq!(facade.reachable(A).unwrap()["links"], json!([{ "id": "l1", "name": "Load", "kind": "cell", "target": "L", "members": ["Load", "Show"] }]));
+        assert_eq!(facade.reachable(A).unwrap()["links"], json!([{ "id": "l1", "name": "Notebook", "kind": "notebook", "target": "L", "members": ["Load", "Show"] }]));
+        // BUGS #600: the notebook is seen whole, by its name.
+        assert_eq!(facade.query("see", &json!({ "fromTerminalId": A, "target": "notebook" })).unwrap().unwrap()["text"], "cell \"Load\" [ ], 1 of 2 in its pipeline\ncode:\n  # Load\noutputs: none\n\ncell \"Show\" [ ], 2 of 2 in its pipeline\ncode:\n  # Show\noutputs: none");
         let op = |params: Value| { let mut p = json!({ "fromTerminalId": A }); p.as_object_mut().unwrap().extend(params.as_object().unwrap().clone()); facade.query("cellOp", &p).unwrap().unwrap() };
         assert_eq!(facade.query("see", &json!({ "fromTerminalId": A, "target": "show" })).unwrap().unwrap()["text"], "cell \"Show\" [ ], 2 of 2 in its pipeline\ncode:\n  # Show\noutputs: none");
         assert!(op(json!({ "op": "read", "target": "Other" }))["error"].as_str().unwrap().contains("No cell named \"Other\""), "a cell nobody linked");

@@ -285,6 +285,7 @@ fn editor_body(app: &mut App, ui: &mut Ui, card: &Card, key: &str, path: &str, a
         line: 1.4,
         base: Default::default(),
         live: None,
+        code: None,
     };
     let response = editor::show(app, ui, key, area, card.zoom, &look);
     if response.is_some_and(|r| r.has_focus()) && ui.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::S)) {

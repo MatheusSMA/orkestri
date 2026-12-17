@@ -8,6 +8,11 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.172 (2026-12-17)
 
+### New
+
+- Notebooks: código Python colorido (palavras-chave, textos, comentários, números) e autocompletar vindo do próprio kernel, com as variáveis que as células criaram: Ctrl+Espaço, Tab depois de uma palavra ou um ponto abre a lista (setas, Enter). O autocompletar precisa da extensão Jupyter 1.3.0.
+- Notebooks: o @ de um terminal cita o notebook uma vez só ("Notebook"), não cada célula; o agente lê ele inteiro com `orkestri see "Notebook"`.
+
 ### Fixes
 
 - Orkestri Wire: um computador sem o cloudflared não fica mais só na rede de casa; Ajustes › Wire oferece instalar com um botão, e o app do celular passa a achar o PC fora de casa.

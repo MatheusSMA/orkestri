@@ -15,7 +15,7 @@
 //                                      .onSessionState, core.asksInFlight, core.transferActive, chat.onChanged).
 pub(crate) mod composer;
 pub(crate) mod dialog;
-mod rich;
+pub(crate) mod rich;
 pub(crate) mod mention;
 mod skills;
 

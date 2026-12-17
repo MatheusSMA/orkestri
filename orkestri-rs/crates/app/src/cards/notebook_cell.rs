@@ -306,9 +306,16 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     }
     // Own (BUGS #90): Alt+Enter runs it and adds the next cell, as in Jupyter.
     let add = focused && ui.input_mut(|i| i.consume_key(Modifiers::ALT, Key::Enter));
-    let look = editor::Look { font: Some("Cascadia Mono"), size, wrap: false, markdown: false, read_only: card.node["isLocked"] == true, ink: t.fg, padding: PAD, line: CODE_LINE, base: Default::default(), live: None };
+    let look = editor::Look { font: Some("Cascadia Mono"), size, wrap: false, markdown: false, read_only: card.node["isLocked"] == true, ink: t.fg, padding: PAD, line: CODE_LINE, base: Default::default(), live: None, code: Some(("python", [t.accent_text(), t.success, t.fg_muted, t.warning])) };
+    let typed_before = app.editors.open.get(&k).map(|e| e.text.clone());
+    if !hidden && focused && !look.read_only {
+        complete_keys(app, ui, &ws, &chain, &id, &k);
+    }
     if !hidden {
         editor::show(app, ui, &k, code, z, &look);
+    }
+    if !hidden && focused && !look.read_only {
+        complete_list(app, ui, &ws, &chain, &id, &k, typed_before, size * z);
     }
     // Typed code is kept 400 ms after the last key, as a note's text.
     let now = ui.input(|i| i.time);
@@ -391,6 +398,128 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         super::fit(app, card, code_h - code.height() + scrolled.content_size.y - inner.height());
     }
     add_button(app, ui, card, &id);
+}
+
+/// Own (owner request 2026-12-17, BUGS #601): the completion list of the cell that has the keyboard: its asked answer,
+/// the matches, the chars they replace and the one chosen.
+struct Completing {
+    cell: String,
+    asked: Option<std::sync::mpsc::Receiver<notebook::Completion>>,
+    /// Tab asked: a single match goes in at once.
+    tab: bool,
+    items: Vec<String>,
+    range: std::ops::Range<usize>,
+    chosen: usize,
+}
+
+thread_local! {
+    static COMPLETING: std::cell::RefCell<Option<Completing>> = const { std::cell::RefCell::new(None) };
+}
+
+fn ask_completion(app: &App, ws: &Value, chain: &[String], id: &str, k: &str, tab: bool) {
+    let Some(e) = app.editors.open.get(k) else { return };
+    let at = e.kept.as_ref().map_or(e.text.chars().count(), |r| r.end);
+    let asked = notebook::complete(ws, chain.to_vec(), e.text.clone(), at);
+    COMPLETING.with_borrow_mut(|c| *c = Some(Completing { cell: id.to_owned(), asked: Some(asked), tab, items: vec![], range: at..at, chosen: 0 }));
+}
+
+/// The list's keys, taken before the editor sees them: Ctrl+Space (or Tab after a word or a dot) asks; with the list
+/// open, the arrows choose, Enter or Tab takes, Escape closes.
+fn complete_keys(app: &mut App, ui: &mut Ui, ws: &Value, chain: &[String], id: &str, k: &str) {
+    let open = COMPLETING.with_borrow(|c| c.as_ref().is_some_and(|c| c.cell == id && !c.items.is_empty()));
+    if open {
+        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            COMPLETING.with_borrow_mut(|c| *c = None);
+            return;
+        }
+        let step = ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::ArrowDown) as i32 - i.consume_key(Modifiers::NONE, Key::ArrowUp) as i32);
+        COMPLETING.with_borrow_mut(|c| if let Some(c) = c.as_mut() {
+            c.chosen = (c.chosen as i32 + step).rem_euclid(c.items.len() as i32) as usize;
+        });
+        if ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Enter) || i.consume_key(Modifiers::NONE, Key::Tab)) {
+            take_completion(app, ui, k, None);
+        }
+        return;
+    }
+    let before = app.editors.open.get(k).and_then(|e| {
+        let r = e.kept.clone()?;
+        (r.start == r.end).then(|| e.text.chars().nth(r.end.checked_sub(1)?)).flatten()
+    });
+    let word = before.is_some_and(|c| c.is_alphanumeric() || c == '_' || c == '.');
+    if ui.input_mut(|i| i.consume_key(Modifiers::CTRL, Key::Space)) {
+        ask_completion(app, ws, chain, id, k, false);
+    } else if word && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Tab)) {
+        ask_completion(app, ws, chain, id, k, true);
+    }
+}
+
+/// The match chosen (or `pick`) in place of what it completes; the list closes.
+fn take_completion(app: &mut App, ui: &Ui, k: &str, pick: Option<usize>) {
+    let Some(c) = COMPLETING.with_borrow_mut(Option::take) else { return };
+    let Some(with) = c.items.get(pick.unwrap_or(c.chosen)) else { return };
+    if let Some(e) = app.editors.open.get_mut(k) {
+        editor::put(ui, e, c.range.clone(), with);
+    }
+}
+
+/// The kernel's answer taken in; the list under the caret; typing while it is open asks again (it narrows), a word
+/// typed after a dot asks too.
+#[allow(clippy::too_many_arguments)]
+fn complete_list(app: &mut App, ui: &mut Ui, ws: &Value, chain: &[String], id: &str, k: &str, typed_before: Option<String>, text_size: f32) {
+    let t = app.theme;
+    let changed = app.editors.open.get(k).map(|e| &e.text) != typed_before.as_ref();
+    let open = COMPLETING.with_borrow(|c| c.as_ref().is_some_and(|c| c.cell == id));
+    let dot = changed && ui.input(|i| i.events.iter().any(|e| matches!(e, egui::Event::Text(t) if t == ".")));
+    if changed && (open || dot) {
+        ask_completion(app, ws, chain, id, k, false);
+    }
+    let got = COMPLETING.with_borrow_mut(|c| {
+        let c = c.as_mut().filter(|c| c.cell == id)?;
+        match c.asked.as_ref()?.try_recv() {
+            Ok(answer) => Some(answer.map(|(items, start, end)| (items, start..end, c.tab))),
+            Err(std::sync::mpsc::TryRecvError::Empty) => None,
+            Err(_) => Some(Err(String::new())),
+        }
+    });
+    match got {
+        Some(Ok((items, range, tab))) if !items.is_empty() => {
+            let single = tab && items.len() == 1;
+            COMPLETING.with_borrow_mut(|c| if let Some(c) = c.as_mut() {
+                (c.items, c.range, c.chosen, c.asked) = (items, range, 0, None);
+            });
+            if single {
+                take_completion(app, ui, k, Some(0));
+                return;
+            }
+        }
+        // Nothing to offer (or the kernel could not answer): no list.
+        Some(_) => COMPLETING.with_borrow_mut(|c| *c = None),
+        None => {}
+    }
+    let Some(at) = app.editors.open.get(k).and_then(|e| e.caret_at) else { return };
+    let shown = COMPLETING.with_borrow(|c| c.as_ref().filter(|c| c.cell == id && !c.items.is_empty()).map(|c| (c.items.clone(), c.chosen)));
+    let Some((items, chosen)) = shown else { return };
+    let row = (text_size * 1.6).round();
+    let first = chosen.saturating_sub(7);
+    let mut picked = None;
+    egui::Area::new(Id::NULL.with(("cell-complete", id))).order(egui::Order::Foreground).fixed_pos(at + Vec2::new(0.0, 2.0)).show(ui.ctx(), |ui| {
+        egui::Frame::NONE.fill(t.bg_elevated).stroke(egui::Stroke::new(1.0, t.border_strong)).corner_radius(6.0).inner_margin(4.0).show(ui, |ui| {
+            for (n, item) in items.iter().enumerate().skip(first).take(8) {
+                let width = (items.iter().map(|i| i.chars().count()).max().unwrap_or(4) as f32 * text_size * 0.62 + 16.0).clamp(120.0, 420.0);
+                let (rect, press) = ui.allocate_exact_size(Vec2::new(width, row), Sense::click());
+                if n == chosen || press.hovered() {
+                    ui.painter().rect_filled(rect, 4.0, if n == chosen { t.accent.gamma_multiply(0.35) } else { t.bg_hover });
+                }
+                ui.painter().text(rect.left_center() + Vec2::new(8.0, 0.0), Align2::LEFT_CENTER, item, egui::FontId::monospace(text_size), t.fg);
+                if press.clicked() {
+                    picked = Some(n);
+                }
+            }
+        });
+    });
+    if let Some(n) = picked {
+        take_completion(app, ui, k, Some(n));
+    }
 }
 
 /// What tells a cell just added to take the keyboard (its id, in egui's temporary data).
