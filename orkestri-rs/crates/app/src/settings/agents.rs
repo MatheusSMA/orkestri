@@ -214,6 +214,38 @@ fn roles(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
         y = li.bottom() + 4.0;
     }
     f.y = if y == top { top } else { y - 4.0 };
+    // Own (owner request 2026-12-16, BUGS #578): the panels kept on each role (`orkestri mod`): which one its terminals
+    // show, or none, and deleting one.
+    let english = app.texts.english;
+    for (index, role) in roles.iter().enumerate().filter(|(_, r)| r["mods"].as_array().is_some_and(|m| !m.is_empty())) {
+        let name = role["name"].as_str().unwrap_or_default();
+        let mods: Vec<String> = role["mods"].as_array().into_iter().flatten().filter_map(|m| m["name"].as_str().map(str::to_owned)).collect();
+        let chosen = role["mod"].as_str().unwrap_or_default().to_owned();
+        let mut options = vec![(String::new(), if english { "None".to_owned() } else { "Nenhum".to_owned() })];
+        options.extend(mods.iter().map(|m| (m.clone(), m.clone())));
+        let label = if english { format!("Panel of {name}") } else { format!("Painel de {name}") };
+        let hint = if english { "What its terminals show over their screen (agents make them with orkestri mod)" } else { "O que os terminais dela mostram sobre a tela (os agentes criam com orkestri mod)" };
+        let outs = row(app, ui, f, &label, Some(hint), false, vec![Ctl::Select { value: &chosen, options, disabled: false }]);
+        if let Some(Out::Pick(v)) = outs.into_iter().next() {
+            let picked = roles.iter().cloned().map(|mut r| { if r["id"] == role["id"] { r["mod"] = if v.is_empty() { Value::Null } else { json!(v) }; } r }).collect();
+            next = Some(picked);
+        }
+        if !chosen.is_empty() {
+            let text = if english { format!("Delete \"{chosen}\"") } else { format!("Apagar \"{chosen}\"") };
+            let top = f.item(23.0);
+            if controls::button(app, ui, Rect::from_min_size(Pos2::new(f.left, top), Vec2::new(controls::button_width(ui, &text), 23.0)), &text, false, Id::unique(("role-mod-delete", index))) {
+                let kept = roles.iter().cloned().map(|mut r| {
+                    if r["id"] == role["id"] {
+                        let left: Vec<Value> = r["mods"].as_array().into_iter().flatten().filter(|m| m["name"] != chosen.as_str()).cloned().collect();
+                        r["mod"] = left.first().map_or(Value::Null, |m| m["name"].clone());
+                        r["mods"] = json!(left);
+                    }
+                    r
+                }).collect();
+                next = Some(kept);
+            }
+        }
+    }
     let new = a("newRole");
     let top = f.item(23.0);
     if controls::button(app, ui, Rect::from_min_size(Pos2::new(f.left, top), Vec2::new(controls::button_width(ui, new), 23.0)), new, false, Id::unique("role-new")) {

@@ -6,6 +6,17 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.166 (2026-12-16)
+
+### New
+
+- Os painéis dos agentes ficam salvos na responsabilidade: Configurações › Agentes › Responsabilidades escolhe qual os terminais dela mostram, ou apaga um.
+
+### Fixes
+
+- Codex: selecionar texto funciona (o arraste vai para o Codex, que seleciona; Shift+arraste seleciona no Orkestri).
+- Desenhos: Ctrl+C e Ctrl+V duplicam e Ctrl+Z / Ctrl+Shift+Z desfazem e refazem qualquer mudança; um texto cresce com o tamanho da fonte.
+
 ## 0.1.165 (2026-12-16)
 
 ### New

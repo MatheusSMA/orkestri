@@ -517,8 +517,31 @@ impl View {
                     send.push_str(&mouse_report(mode.contains(TermMode::SGR_MOUSE), 35 + held, false, at.0, at.1).unwrap_or_default());
                 }
             }
+            // Own (owner report 2026-12-16, BUGS #576): a program that asked for the drags too (1002, 1003: Codex selects and
+            // copies its transcript itself, and scrolls it under the pointer) gets the left button's drag as xterm reports it:
+            // the press where it began, each cell it moves to held (32), the release. The Orkestri selection laid over it
+            // was never Codex's and stayed where the screen was when Codex scrolled the text under it.
+            let drags = mouse && mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION);
+            if drags && (response.dragged_by(PointerButton::Primary) || response.drag_stopped_by(PointerButton::Primary))
+                && let Some(pos) = ui.input(|i| i.pointer.latest_pos())
+            {
+                let sgr = mode.contains(TermMode::SGR_MOUSE);
+                if response.drag_started() {
+                    let (col, row) = report_cell(ui.input(|i| i.pointer.press_origin()).unwrap_or(pos));
+                    send.push_str(&mouse_report(sgr, held, false, col, row).unwrap_or_default());
+                    self.mouse_cell = Some((col, row));
+                    self.selection = None;
+                }
+                let (col, row) = report_cell(pos);
+                if response.drag_stopped() {
+                    send.push_str(&mouse_report(sgr, held, true, col, row).unwrap_or_default());
+                } else if self.mouse_cell != Some((col, row)) {
+                    self.mouse_cell = Some((col, row));
+                    send.push_str(&mouse_report(sgr, 32 + held, false, col, row).unwrap_or_default());
+                }
+            }
             // The pointer: a press and drag selects, two presses a word, three a line; a press alone clears it.
-            if let Some(pos) = response.interact_pointer_pos().filter(|_| !(mouse && response.clicked())) {
+            if let Some(pos) = response.interact_pointer_pos().filter(|_| !(mouse && response.clicked()) && !(drags && (response.dragged() || response.drag_stopped()))) {
                 if response.triple_clicked() {
                     let p = cell_at(at(pos));
                     self.selection = Some((term.line_search_left(p), Point::new(term.line_search_right(p).line, Column(cols))));
@@ -1017,6 +1040,11 @@ mod tests {
         assert_eq!(run("", &left(false)), "", "a shell that asked for nothing gets nothing");
         let drag = vec![vec![(0.0, 0.0, None, false)], vec![(0.0, 0.0, Some((PointerButton::Primary, true)), false)], vec![(5.0, 0.0, None, false)], vec![(5.0, 0.0, Some((PointerButton::Primary, false)), false)]];
         assert_eq!(run(sgr, &drag), "", "a drag is the Orkestri selection");
+        // BUGS #576 (owner, 2026-12-16): "selecionar código no Codex tá zuado, nunca seleciona". A program that asked for the
+        // drags (Codex selects its transcript itself) gets the press, the move held and the release; with Shift it stays ours.
+        assert_eq!(run("\x1b[?1002h\x1b[?1006h", &drag), "\x1b[<0;1;1M\x1b[<32;6;1M\x1b[<0;6;1m", "a drag, to a program that tracks it");
+        let shifted: Vec<_> = drag.iter().map(|f| f.iter().map(|&(c, r, b, _)| (c, r, b, true)).collect()).collect();
+        assert_eq!(run("\x1b[?1002h\x1b[?1006h", &shifted), "", "with Shift the drag stays the Orkestri selection");
         let moves = vec![vec![(1.0, 0.0, None, false)], vec![(2.0, 0.0, None, false)], vec![(2.0, 0.0, None, false)]];
         assert_eq!(run("\x1b[?1003h\x1b[?1006h", &moves), "\x1b[<35;2;1M\x1b[<35;3;1M", "every motion, once per cell");
         assert_eq!(run(sgr, &moves), "", "a program that asked for clicks only gets no motion");

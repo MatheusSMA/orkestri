@@ -264,8 +264,9 @@ struct Glide {
 enum Step {
     Groups { before: Value, after: Value },
     Frames { was: Vec<(String, Frame)>, placed: Vec<(String, Frame)> },
-    // drawing: removed strokes, as they were (Ctrl+Z makes them again, Ctrl+Shift+Z removes them again).
-    Strokes(Vec<Value>),
+    // drawing: the drawings a change touched, as they were and as they are (Own, owner report 2026-12-16, BUGS #577: every
+    // change of the drawings, not only a removal).
+    Drawings(Vec<Value>, Vec<Value>),
     /// Own (owner request 2026-11-24): deleted cards as they were, and the two ends of each link they had: Ctrl+Z makes
     /// them again (a terminal starts its command again), Ctrl+Shift+Z deletes them again.
     Cards { nodes: Vec<Value>, links: Vec<(String, String)> },
@@ -702,9 +703,9 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, main: Rect) {
     let ws = app.store.state.workspaces.iter().find(|w| w["id"] == ws["id"]).cloned().unwrap_or(ws);
     let scene = c.scene(&ws, main);
     c.paint(app, ui, &scene, now);
-    // drawing: strokes removed this frame are one step of Ctrl+Z each.
-    for batch in std::mem::take(&mut c.drawing.removed) {
-        c.history.0.push(Step::Strokes(batch));
+    // drawing: the changes of the drawings this frame are one step of Ctrl+Z each.
+    for (was, now) in std::mem::take(&mut c.drawing.undo) {
+        c.history.0.push(Step::Drawings(was, now));
         c.history.1.clear();
     }
     app.canvas.asks.append(&mut c.asks);
@@ -989,6 +990,11 @@ impl Canvas {
         }
         // drawing: the layer lies over the cards: the armed tool, the handles and the strokes take the press first.
         if crate::drawing::pressed(&mut self.drawing_view(scene), p, button) {
+            // Own (owner report 2026-12-16, BUGS #577): a press that draws takes the keyboard from a terminal, so Ctrl+Z and
+            // Ctrl+C reach the drawings (they went to the terminal that last had it).
+            if let Some(f) = ctx.memory(|m| m.focused()) {
+                ctx.memory_mut(|m| m.surrender_focus(f));
+            }
             return;
         }
         let left = button == PointerButton::Primary;
@@ -1547,6 +1553,12 @@ impl Canvas {
                         self.attach(app, scene, &[path], at);
                     }
                 }
+                // Own (owner report 2026-12-16, BUGS #577): drawings copied with Ctrl+C are made again at the pointer, selected.
+                Event::Paste(text) if text.contains("\"orkestri\":\"drawings\"") => {
+                    if let Some(made) = crate::drawing::paste(&mut self.drawing, app, &scene.id, text, [at.0, at.1]) {
+                        self.selected = made;
+                    }
+                }
                 // Own (owner request 2026-11-27, BUGS #371): a pasted web address opens a portal at it.
                 Event::Paste(text) if web_address(text).is_some() => {
                     let url = web_address(text).unwrap_or_default();
@@ -1556,6 +1568,11 @@ impl Canvas {
                 Event::Paste(text) if !text.trim().is_empty() => self.note_of(app, scene, "", text, at),
                 // Own (owner request 2026-11-25, BUGS #293): Ctrl+C on a picture card puts the picture in the clipboard.
                 Event::Copy => {
+                    // Own (owner report 2026-12-16, BUGS #577): the selected drawings go to the clipboard, for Ctrl+V.
+                    let drawings: Vec<Value> = scene.ws["drawings"].as_array().into_iter().flatten().filter(|d| self.selected.iter().any(|id| d["id"] == id.as_str())).cloned().collect();
+                    if !drawings.is_empty() {
+                        ctx.copy_text(crate::drawing::model::clip_of(&drawings));
+                    }
                     let file = self.selected.iter().filter_map(|id| scene.node(id)).find_map(|n| crate::cards::file::picture_file(app, &scene.id, n));
                     if let Some(picture) = file.and_then(|f| image::open(f).ok()).map(|i| i.to_rgba8()) {
                         let mut png = std::io::Cursor::new(Vec::new());
@@ -1707,11 +1724,16 @@ impl Canvas {
     }
     fn replay(&mut self, app: &mut App, scene: &Scene, step: &mut Step, back: bool) {
         match step {
-            // drawing: the strokes come back under new ids (kept for the redo), or go again.
-            Step::Strokes(batch) if back => *batch = crate::drawing::restore(app, &scene.id, batch),
-            Step::Strokes(batch) => {
-                let ids: Vec<Value> = batch.iter().map(|d| d["id"].clone()).collect();
-                let _ = app.store.change("drawing.deleteMany", &scene.id, vec![json!(ids)]);
+            // drawing: the drawings go back as they were (or again as they became); one made again has a new id, renamed in
+            // every step so the others still find it.
+            Step::Drawings(was, now) => {
+                let renamed = if back { crate::drawing::restore(app, &scene.id, now, was) } else { crate::drawing::restore(app, &scene.id, was, now) };
+                for step in std::iter::once(&mut *step).chain(self.history.0.iter_mut()).chain(self.history.1.iter_mut()) {
+                    if let Step::Drawings(was, now) = step {
+                        crate::drawing::model::rename(was, &renamed);
+                        crate::drawing::model::rename(now, &renamed);
+                    }
+                }
             }
             Step::Cards { nodes, links } if back => {
                 for node in nodes.iter() {

@@ -161,7 +161,8 @@ pub fn show(app: &mut App, ui: &mut Ui, v: &mut View, top_centre: Pos2) -> Optio
     let rectangle = is_shape(&current.tool);
     // The size of a text: the one of the selected shape, or of the shape whose text is being written.
     let written = v.layer.editing.as_ref().and_then(|id| v.scene.ws["drawings"].as_array().into_iter().flatten().find(|d| d["id"] == id.as_str())).map(Item::of);
-    let text: Option<Item> = item.clone().filter(|i| is_shape(&i.tool)).or(written);
+    // Own (owner report 2026-12-16, BUGS #577): a selected text box has its size too (only a shape's showed).
+    let text: Option<Item> = item.clone().filter(|i| is_shape(&i.tool) || i.tool == "text").or(written);
 
     // Own (BUGS #429): Excalidraw's keys, while nothing takes the keyboard.
     if v.mode && v.layer.editing.is_none() && ui.memory(|m| m.focused().is_none()) {
@@ -389,7 +390,11 @@ fn set(app: &mut App, v: &mut View, item: Option<&Item>, text: Option<&Item>, ke
     // Own (BUGS #429): the tool and the lock are the pencil's, never the selected drawing's.
     let target = if key == "tool" || key == "lock" { None } else if key == "textFontSize" { text } else { item };
     if let Some(i) = target {
-        let _ = app.store.change("drawing.patch", &v.scene.id, vec![json!(i.id), json!({ key: value })]);
+        // Own (BUGS #577): one step of Ctrl+Z (ponytail: a drag of a number is a step for each value it passes).
+        let before = super::layer::drawings_of(app, &v.scene.id);
+        let patch = if key == "textFontSize" { model::font_sized(i, value.as_f64().unwrap_or(i.text_font_size)) } else { json!({ key: value }) };
+        let _ = app.store.change("drawing.patch", &v.scene.id, vec![json!(i.id), patch]);
+        super::layer::note(v.layer, app, &v.scene.id, before);
         return;
     }
     let s = &mut v.layer.state;

@@ -20,6 +20,17 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.166 (2026-12-16)
+
+### New
+
+- Agents' panels are kept on their role: Settings › Agents › Roles picks which one a role's terminals show, or deletes one.
+
+### Fixes
+
+- Codex: selecting text works (the drag goes to Codex, which selects; Shift+drag selects in Orkestri).
+- Drawings: Ctrl+C and Ctrl+V duplicate them and Ctrl+Z / Ctrl+Shift+Z undo and redo every change; a text grows with its font size.
+
 ## 0.1.165 (2026-12-16)
 
 ### New

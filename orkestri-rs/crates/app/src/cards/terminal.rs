@@ -994,9 +994,9 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
             chat_view(app, ui, card, screen);
         }
         // Own (owner request 2026-12-16, BUGS #566): the agent's panel (`orkestri mod`) over its screen, until put away.
-        let panel = &card.node["content"]["terminal"]["modPanel"];
+        let panel = panel_of(app, &card.node["content"]["terminal"]);
         if panel.is_object() && card.node["content"]["terminal"]["modHidden"] != true {
-            panel_view(app, ui, card, screen, &panel.clone());
+            panel_view(app, ui, card, screen, &panel);
         }
     }
 
@@ -1333,6 +1333,16 @@ pub fn chat_font_size(terminal: &Value, preferences: &Value) -> f32 {
 /// Own (owner request 2026-12-16, BUGS #566): "cada agente que tenha responsabilidade tenha uma janela customizável". The
 /// panel an agent keeps over its terminal (`orkestri mod`, `modPanel`), drawn here, no web page: its title, a row of tiles
 /// (a state each: pass, fail, warn, run, idle; a detail under it), a progress bar, a text in a box and a list.
+/// The panel a terminal shows: its own (`modPanel`), else its role's default (BUGS #578: `mods`, `mod` of its role).
+pub fn panel_of(app: &App, terminal: &Value) -> Value {
+    if terminal["modPanel"].is_object() {
+        return terminal["modPanel"].clone();
+    }
+    let roles = app.store.state.preferences["rolePresets"].as_array().map_or(&[][..], Vec::as_slice);
+    let role = roles.iter().find(|r| terminal["assignedRoleId"].is_string() && r["id"] == terminal["assignedRoleId"]);
+    role.and_then(|r| r["mods"].as_array()?.iter().find(|m| m["name"] == r["mod"]).map(|m| m["panel"].clone())).unwrap_or(Value::Null)
+}
+
 fn panel_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect, panel: &Value) {
     let t = app.theme;
     let z = card.zoom;
@@ -2366,7 +2376,7 @@ pub fn toolbar_of(app: &mut App, ui: &mut egui::Ui, workspace_id: &str, node: &V
         command(app, workspace_id, node, "chat");
     }
     // Own (BUGS #566): the agent's panel, once it made one: shown by default, put away and back here.
-    if terminal["modPanel"].is_object() {
+    if panel_of(app, terminal).is_object() {
         let shown = terminal["modHidden"] != true;
         if bar.tool(app, ui, "layout-grid", if shown { l.show_terminal } else { l.panel }, shown, false).is_some_and(|r| r.clicked()) {
             patch(app, workspace_id, &node_id, json!({ "modHidden": shown }));

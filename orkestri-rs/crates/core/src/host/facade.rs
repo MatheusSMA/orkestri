@@ -660,10 +660,26 @@ impl Facade {
             let Some(n) = d["nodes"].as_array_mut().and_then(|n| n.iter_mut().find(|n| terminal_of(n).is_some_and(|x| x["id"] == t["id"]))) else { return };
             let Some(fields) = n.pointer_mut("/content/terminal/_0") else { return };
             fields["modPanel"] = panel.clone();
-            fields["modHidden"] = json!(false);
+            fields["modHidden"] = json!(panel.is_null());
         }).map_err(|e| if e == "stale" { "The workspace changed meanwhile; run the command again".to_string() } else { e })?;
         sync(&self.sup, &*self.d);
         self.d.changed(&ws);
+        // Own (owner request 2026-12-16, BUGS #578): "os mods criados ficam salvos na responsabilidade, pra não se perder":
+        // the panel is kept on the caller's role too (`mods`, by its title), the first one its default (`mod`).
+        if let Some(role) = t["assignedRoleId"].as_str().filter(|r| !r.is_empty() && panel.is_object()) {
+            let mut roles = self.d.preferences()["rolePresets"].as_array().cloned().unwrap_or_default();
+            if let Some(r) = roles.iter_mut().find(|r| r["id"] == role) {
+                let name = panel["title"].as_str().map(str::trim).filter(|s| !s.is_empty()).unwrap_or("Painel").to_owned();
+                let mut mods = r["mods"].as_array().cloned().unwrap_or_default();
+                mods.retain(|m| m["name"] != name.as_str());
+                mods.push(json!({ "name": name, "panel": panel }));
+                r["mods"] = json!(mods);
+                if r["mod"].is_null() {
+                    r["mod"] = json!(name);
+                }
+                self.d.set_preferences(json!({ "rolePresets": roles }));
+            }
+        }
         Ok(if panel.is_null() { "panel removed".into() } else { "panel shown".into() })
     }
 

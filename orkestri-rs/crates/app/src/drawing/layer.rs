@@ -4,7 +4,7 @@
 // shows its box with eight resize handles and a rotation handle, or, for a line or an arrow, its two end handles. Each
 // drag is drawn live and stored once, on release (drawing.patch). The items are drawn as the page draws its svg: the same
 // paths, rasterised by resvg (Skia's geometry) into one picture of the part of the view they cover.
-// Entry points (called by canvas/ through `View`): `pressed`, `moved`, `released`, `paint`, `remove`, `restore`, `touched`.
+// Entry points (called by canvas/ through `View`): `pressed`, `moved`, `released`, `paint`, `remove`, `restore`, `paste`, `touched`.
 use super::bind::{Binding, Target, binding_at, connection_of, resolved};
 use super::model::{self, Item, P, Spec, absolute, bounds_of, centre_of, endpoint_moved_to, item_from_stroke, moved_by, patched, resized_by, rotated_by, shapes_of, transform_of, unrotate};
 use super::recognise::{head_for, recognise};
@@ -41,8 +41,9 @@ pub struct Layer {
     pub picking: bool,
     /// Where the pill and its popover were drawn last: a press there does not end the text being written.
     pub pill: Vec<Rect>,
-    /// Batches of removed strokes, for the canvas's Ctrl+Z (drained by the canvas).
-    pub removed: Vec<Vec<Value>>,
+    /// Own (owner report 2026-12-16, BUGS #577): each change of the drawings (made, moved, restyled, removed, pasted) as
+    /// they were and as they are (`model::changed`), one step of the canvas's Ctrl+Z each (drained by the canvas).
+    pub undo: Vec<(Vec<Value>, Vec<Value>)>,
     picture: Option<(u64, TextureHandle)>,
     pub icons: std::collections::HashMap<(String, u32, u32, u32), TextureHandle>,
     /// Own (BUGS #428): the drawings the eraser went over while it is held (removed at its release).
@@ -335,13 +336,21 @@ pub fn released(app: &mut App, v: &mut View, p: Pos2, button: PointerButton) -> 
     if button != PointerButton::Primary {
         return false;
     }
-    let ws = v.ws_id();
     if let Some(ids) = v.layer.erasing.take() {
         if !ids.is_empty() {
             remove(v.layer, app, &v.scene.ws, &ids);
         }
         return true;
     }
+    // Own (BUGS #577): what the release stored (a stroke, a text box, the patches of a drag) is one step of Ctrl+Z.
+    let ws = v.ws_id();
+    let before = drawings_of(app, &ws);
+    let took = store_release(app, v, ws.clone());
+    note(v.layer, app, &ws, before);
+    took
+}
+
+fn store_release(app: &mut App, v: &mut View, ws: String) -> bool {
     if let Some(draft) = v.layer.draft.take() {
         v.layer.hover = None;
         let state = v.layer.state.clone();
@@ -422,30 +431,61 @@ pub fn remove(layer: &mut Layer, app: &mut App, ws: &Value, ids: &[String]) -> V
     let gone: Vec<Value> = all.into_iter().filter(|d| ids.iter().any(|id| d["id"] == id.as_str())).collect();
     if !gone.is_empty() {
         let list: Vec<Value> = gone.iter().map(|d| d["id"].clone()).collect();
-        layer.removed.push(gone);
+        layer.undo.push((gone, vec![]));
         let _ = app.store.change("drawing.deleteMany", ws["id"].as_str().unwrap_or_default(), vec![json!(list)]);
     }
     ids.iter().filter(|id| !ws["drawings"].as_array().into_iter().flatten().any(|d| d["id"] == id.as_str())).cloned().collect()
 }
 
-/// Ctrl+Z of removed strokes: each comes back (under a new id from the host) at the place it had among the others.
-/// Answers the batch as made again, for Ctrl+Shift+Z.
-pub fn restore(app: &mut App, ws_id: &str, batch: &[Value]) -> Vec<Value> {
-    let mut back = vec![];
-    for item in batch {
+/// The drawings of a workspace as the store has them now.
+pub(super) fn drawings_of(app: &App, ws_id: &str) -> Vec<Value> {
+    app.store.state.workspaces.iter().find(|w| w["id"] == ws_id).and_then(|w| w["drawings"].as_array().cloned()).unwrap_or_default()
+}
+
+/// Own (owner report 2026-12-16, BUGS #577): what the store's changes since `before` did to the drawings, one step of Ctrl+Z.
+pub fn note(layer: &mut Layer, app: &App, ws_id: &str, before: Vec<Value>) {
+    let (was, now) = model::changed(&before, &drawings_of(app, ws_id));
+    if !was.is_empty() || !now.is_empty() {
+        layer.undo.push((was, now));
+    }
+}
+
+/// Ctrl+Z (or Ctrl+Shift+Z) of a step of the drawings (BUGS #577): the store goes from `from` back to `to`. An item made
+/// again comes back under a new id from the host, at the place it had among the others: answers (old id, new id) of each.
+pub fn restore(app: &mut App, ws_id: &str, from: &[Value], to: &[Value]) -> Vec<(Value, Value)> {
+    let (gone, made, patches) = model::undo_plan(from, to);
+    if !gone.is_empty() {
+        let _ = app.store.change("drawing.deleteMany", ws_id, vec![json!(gone)]);
+    }
+    for (id, patch) in patches {
+        let _ = app.store.change("drawing.patch", ws_id, vec![id, patch]);
+    }
+    let mut renamed = vec![];
+    for item in made {
         let mut fields = item.clone();
         let z = fields.as_object_mut().and_then(|o| { o.remove("id"); o.remove("zIndex") });
-        let before: Vec<Value> = app.store.state.workspaces.iter().find(|w| w["id"] == ws_id).and_then(|w| w["drawings"].as_array().cloned()).unwrap_or_default();
-        let Ok(shown) = app.store.change("drawing.create", ws_id, vec![fields.clone()]) else { continue };
+        let before = drawings_of(app, ws_id);
+        let Ok(shown) = app.store.change("drawing.create", ws_id, vec![fields]) else { continue };
         let Some(made) = shown["drawings"].as_array().into_iter().flatten().find(|d| !before.iter().any(|b| b["id"] == d["id"])).cloned() else { continue };
         if let Some(z) = z.as_ref().filter(|z| z.is_i64() && made["zIndex"] != **z) {
             let _ = app.store.change("drawing.patch", ws_id, vec![made["id"].clone(), json!({ "zIndex": z })]);
         }
-        fields["id"] = made["id"].clone();
-        fields["zIndex"] = z.unwrap_or(Value::Null);
-        back.push(fields);
+        renamed.push((item["id"].clone(), made["id"].clone()));
     }
-    back
+    renamed
+}
+
+/// Own (BUGS #577): Ctrl+V of drawings copied with Ctrl+C (`model::clip_of`): made at `at`, one step of Ctrl+Z. Answers
+/// their ids, to select them, or None when the text is not drawings.
+pub fn paste(layer: &mut Layer, app: &mut App, ws_id: &str, text: &str, at: P) -> Option<Vec<String>> {
+    let items = model::pasted(text, at)?;
+    let before = drawings_of(app, ws_id);
+    for item in items {
+        let _ = app.store.change("drawing.create", ws_id, vec![item]);
+    }
+    let made: Vec<String> = drawings_of(app, ws_id).iter().filter(|d| !before.iter().any(|b| b["id"] == d["id"])).filter_map(|d| d["id"].as_str().map(str::to_owned)).collect();
+    note(layer, app, ws_id, before);
+    Some(made)
 }
 
 // ---- painting ----------------------------------------------------------------------------------------------------
@@ -758,14 +798,14 @@ pub fn end_text(app: &mut App, v: &mut View) {
     let text = std::mem::take(&mut v.layer.text);
     let item = v.scene.ws["drawings"].as_array().into_iter().flatten().find(|d| d["id"] == id.as_str());
     let stored = item.and_then(|d| d["textContent"].as_str()).unwrap_or_default().to_owned();
+    let (ws, before) = (v.ws_id(), drawings_of(app, &v.ws_id()));
     // BUGS #428: a text box left empty goes.
     if text.trim().is_empty() && item.is_some_and(|d| d["tool"] == "text") {
-        let _ = app.store.change("drawing.deleteMany", &v.ws_id(), vec![json!([id])]);
-        return;
+        let _ = app.store.change("drawing.deleteMany", &ws, vec![json!([id])]);
+    } else if text != stored {
+        let _ = app.store.change("drawing.patch", &ws, vec![json!(id), json!({ "textContent": text })]);
     }
-    if text != stored {
-        let _ = app.store.change("drawing.patch", &v.ws_id(), vec![json!(id), json!({ "textContent": text })]);
-    }
+    note(v.layer, app, &ws, before); // BUGS #577
 }
 
 /// `.ork-drawing-text-field`: a field centred on the box that grows with its lines, 16 narrower than the box, the font
@@ -822,6 +862,7 @@ fn menu(app: &mut App, ui: &mut egui::Ui, v: &mut View) {
         None => v.layer.menu = Some((menu, id)),
         Some(Outcome::Closed) => {}
         Some(Outcome::Chosen(what)) => {
+            let before = drawings_of(app, &ws);
             let _ = match what {
                 "front" => app.store.change("drawing.patch", &ws, vec![json!(id), model::to_front(&v.scene.ws)]),
                 "back" => app.store.change("drawing.patch", &ws, vec![json!(id), model::to_back(&v.scene.ws)]),
@@ -830,9 +871,10 @@ fn menu(app: &mut App, ui: &mut egui::Ui, v: &mut View) {
                 _ => {
                     v.selected.clear();
                     remove(v.layer, app, &v.scene.ws, &[id]);
-                    Ok(Value::Null)
+                    return;
                 }
             };
+            note(v.layer, app, &ws, before); // BUGS #577
         }
     }
 }

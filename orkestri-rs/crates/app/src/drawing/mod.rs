@@ -8,4 +8,4 @@ pub mod recognise;
 pub mod shapes;
 pub mod toolbar;
 
-pub use layer::{Layer, View, moved, paint, pressed, released, remove, restore, touched};
+pub use layer::{Layer, View, moved, paint, paste, pressed, released, remove, restore, touched};

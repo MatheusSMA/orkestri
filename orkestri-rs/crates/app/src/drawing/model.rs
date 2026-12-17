@@ -698,6 +698,82 @@ pub fn duplicate_of(item: &Value) -> Value {
     Value::Object(copy)
 }
 
+/// Own (owner report 2026-12-16, BUGS #577): what a change of the store did to the drawings, `before` and `after` it: the
+/// items as they were and as they are (one made: none was; one removed: none is). One step of Ctrl+Z. A text box with no
+/// text yet is left out: placing one is no step, writing its first text is its making, and leaving it empty removes nothing.
+pub fn changed(before: &[Value], after: &[Value]) -> (Vec<Value>, Vec<Value>) {
+    let kept = |d: &&Value| !(d["tool"] == "text" && d["textContent"].as_str().unwrap_or_default().trim().is_empty());
+    (before.iter().filter(kept).filter(|b| !after.contains(b)).cloned().collect(), after.iter().filter(kept).filter(|a| !before.contains(a)).cloned().collect())
+}
+
+/// Own (BUGS #577): how the drawings go from `from` (as the store has them) back to `to`, for Ctrl+Z or Ctrl+Shift+Z: the
+/// ids to remove, the items to make again, and the patch of each kept one (the fields that changed, as they were; a binding
+/// or a text it did not have is cleared). `originalSize` is fixed at the making (the host refuses it in a patch).
+pub fn undo_plan(from: &[Value], to: &[Value]) -> (Vec<Value>, Vec<Value>, Vec<(Value, Value)>) {
+    let find = |list: &[Value], d: &Value| list.iter().find(|x| x["id"] == d["id"]).cloned();
+    let gone = from.iter().filter(|d| find(to, d).is_none()).map(|d| d["id"].clone()).collect();
+    let made = to.iter().filter(|d| find(from, d).is_none()).cloned().collect();
+    let patches = to.iter().filter_map(|d| {
+        let now = find(from, d)?;
+        let mut patch = d.as_object()?.clone();
+        patch.retain(|k, v| now.get(k) != Some(v) && k != "id" && k != "originalSize");
+        for (key, clear) in [("sourceConnection", Value::Null), ("targetConnection", Value::Null), ("textContent", json!(""))] {
+            if now.get(key).is_some() && d.get(key).is_none() {
+                patch.insert(key.into(), clear);
+            }
+        }
+        Some((d["id"].clone(), Value::Object(patch)))
+    }).collect();
+    (gone, made, patches)
+}
+
+/// Own (BUGS #577): the ids of items made again under new ids (`renamed`: old, new) in a step of Ctrl+Z.
+pub fn rename(items: &mut [Value], renamed: &[(Value, Value)]) {
+    for d in items {
+        if let Some((_, new)) = renamed.iter().find(|(old, _)| d["id"] == *old) {
+            d["id"] = new.clone();
+        }
+    }
+}
+
+/// Own (owner report 2026-12-16, BUGS #577): the patch of a new size of a text: a text box grows by as much (its lines
+/// still fit it, as Excalidraw's text); a shape keeps its box.
+pub fn font_sized(item: &Item, font: f64) -> Value {
+    let mut patch = json!({ "textFontSize": num(font) });
+    if item.tool == "text" && item.text_font_size > 0.0 {
+        let (k, [w, h]) = (font / item.text_font_size, item.size());
+        let size = [js_round((w * k).max(1.0)), js_round((h * k).max(1.0))];
+        patch["size"] = pair(size);
+        patch["points"] = json!([[0, 0], pair(size)]);
+    }
+    patch
+}
+
+/// Own (BUGS #577): the clipboard text of copied drawings (Ctrl+C), read back by `pasted`.
+pub fn clip_of(items: &[Value]) -> String {
+    json!({ "orkestri": "drawings", "drawings": items }).to_string()
+}
+
+/// Own (BUGS #577): Ctrl+V of a `clip_of` text: the items to make, moved together so their top left is at `at`, without id,
+/// zIndex or bindings (ponytail: a pasted arrow is not bound, even to a shape pasted with it).
+pub fn pasted(text: &str, at: P) -> Option<Vec<Value>> {
+    let clip: Value = serde_json::from_str(text.trim()).ok()?;
+    let items = clip["drawings"].as_array().filter(|_| clip["orkestri"] == "drawings")?;
+    let origins: Vec<P> = items.iter().filter_map(|i| p_of(&i["origin"])).collect();
+    let left = origins.iter().map(|o| o[0]).fold(f64::INFINITY, f64::min);
+    let top = origins.iter().map(|o| o[1]).fold(f64::INFINITY, f64::min);
+    let out: Vec<Value> = items.iter().filter_map(|i| {
+        let o = p_of(&i["origin"])?;
+        let mut copy = i.as_object()?.clone();
+        for key in ["id", "zIndex", "sourceConnection", "targetConnection"] {
+            copy.remove(key);
+        }
+        copy.insert("origin".into(), pair([js_round(o[0] - left + at[0]), js_round(o[1] - top + at[1])]));
+        Some(Value::Object(copy))
+    }).collect();
+    (!out.is_empty()).then_some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -823,6 +899,39 @@ mod tests {
         assert_eq!(moved_by(&item(json!({ "origin": [9990, 9675] })), 10.0, 50.0), json!({ "origin": [10000, 9725] }));
     }
 
+
+    // Own (owner report 2026-12-16, BUGS #577): a move is one step of Ctrl+Z (patched back), a made drawing is removed and
+    // made again, a text box counts once it has text; a copy pastes at the pointer without id, zIndex or bindings.
+    #[test]
+    fn a_change_of_the_drawings_is_a_step_of_ctrl_z_and_a_copy_pastes_at_the_pointer() {
+        let a = json!({ "id": "a", "tool": "pen", "origin": [10, 20], "originalSize": [5, 5], "zIndex": 3 });
+        let moved = json!({ "id": "a", "tool": "pen", "origin": [40, 50], "originalSize": [5, 5], "zIndex": 3 });
+        let b = json!({ "id": "b", "tool": "arrow", "origin": [100, 0], "targetConnection": { "drawingId": "a", "edge": "left" } });
+        let (was, now) = changed(&[a.clone(), b.clone()], &[moved.clone(), b.clone()]);
+        assert_eq!((&was, &now), (&vec![a.clone()], &vec![moved.clone()]));
+        assert_eq!(undo_plan(&now, &was), (vec![], vec![], vec![(json!("a"), json!({ "origin": [10, 20] }))]));
+        let (was, now) = changed(&[], &[b.clone()]);
+        assert_eq!(undo_plan(&now, &was).0, vec![json!("b")], "Ctrl+Z removes what was made");
+        assert_eq!(undo_plan(&was, &now).1, vec![b.clone()], "Ctrl+Shift+Z makes it again");
+        let (empty, written) = (json!({ "id": "t", "tool": "text", "textContent": "" }), json!({ "id": "t", "tool": "text", "textContent": "Olá" }));
+        assert_eq!(changed(&[], &[empty.clone()]), (vec![], vec![]));
+        assert_eq!(changed(&[empty], &[written.clone()]), (vec![], vec![written]));
+        let mut again = vec![a.clone()];
+        rename(&mut again, &[(json!("a"), json!("z"))]);
+        assert_eq!(again[0]["id"], "z");
+        let copies = pasted(&clip_of(&[a, b]), [500.0, 600.0]).unwrap();
+        assert_eq!(copies, vec![json!({ "tool": "pen", "origin": [500, 620], "originalSize": [5, 5] }), json!({ "tool": "arrow", "origin": [590, 600] })]);
+        assert!(pasted("Olá", [0.0, 0.0]).is_none() && pasted(r#"{"drawings":[]}"#, [0.0, 0.0]).is_none());
+    }
+
+    // Own (owner report 2026-12-16, BUGS #577): a bigger text grows its text box; a shape keeps its box.
+    #[test]
+    fn a_bigger_text_grows_its_box() {
+        let text = Item::of(&json!({ "id": "t", "tool": "text", "origin": [0, 0], "size": [240, 40], "points": [[0, 0], [240, 40]], "textFontSize": 20 }));
+        assert_eq!(font_sized(&text, 30.0), json!({ "textFontSize": 30, "size": [360, 60], "points": [[0, 0], [360, 60]] }));
+        let shape = Item::of(&json!({ "id": "r", "tool": "rectangle", "origin": [0, 0], "size": [240, 40], "points": [[0, 0], [240, 40]], "textFontSize": 20 }));
+        assert_eq!(font_sized(&shape, 30.0), json!({ "textFontSize": 30 }));
+    }
 
     #[test]
     fn the_drawing_menu_front_above_all_back_under_all_a_duplicate_30_px_right_and_down() {
