@@ -603,7 +603,14 @@ impl CoreDesktop for Wiring {
         self.store(|i| i.root.preferences_get().map(Value::Object).unwrap_or_default()).unwrap_or_default()
     }
     fn set_preferences(&self, patch: Value) {
-        if let Some(Err(e)) = self.store(move |i| i.root.preferences_set(patch)) {
+        // Own (BUGS #581): a role's prompt changed by its agent: the role's files follow and the app sees it now.
+        let roles = patch.get("rolePresets").is_some();
+        if let Some(Err(e)) = self.store(move |i| i.root.preferences_set(patch).map(|result| {
+            if roles {
+                i.roles_follow();
+            }
+            i.emit("preferences.onChanged", Value::Object(result));
+        })) {
             eprintln!("preferences not kept: {e}");
         }
     }

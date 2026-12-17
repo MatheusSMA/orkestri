@@ -412,6 +412,12 @@ impl Broker {
                 let r = self.q("appOp", request.clone())?;
                 match r["error"].as_str() { Some(e) => Err(e.into()), None if r["text"].is_string() => Ok(r), None => Err("Invalid answer".into()) }
             }
+            // Own (BUGS #581): the prompt of the caller's role; the host keeps it in the preferences and the role's files.
+            "prompt" => {
+                self.caller(from)?;
+                let r = self.q("promptOp", request.clone())?;
+                match r["error"].as_str() { Some(e) => Err(e.into()), None if r["text"].is_string() => Ok(r), None => Err("Invalid answer".into()) }
+            }
             // Own (BUGS #566): the caller's own panel; the host keeps it on its terminal.
             "mod" => {
                 self.caller(from)?;

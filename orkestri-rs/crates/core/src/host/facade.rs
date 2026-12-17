@@ -683,6 +683,22 @@ impl Facade {
         Ok(if panel.is_null() { "panel removed".into() } else { "panel shown".into() })
     }
 
+    /// Own (owner request 2026-12-16, BUGS #581): "o próprio terminal conseguir atualizar o prompt dele": the prompt of the
+    /// caller's role, answered as it is, or replaced by `prompt` (its AGENTS.md and CLAUDE.md follow; its agent reads them
+    /// in its next session).
+    fn prompt_op(&self, p: &Value) -> Result<String, String> {
+        let Some((_, t)) = self.locate(&p["fromTerminalId"]) else { return Err("No workspace for this terminal".into()) };
+        let none = "This terminal has no role: give it one in Configurações › Agentes › Responsabilidades";
+        let role = t["assignedRoleId"].as_str().filter(|r| !r.is_empty()).ok_or(none)?;
+        let mut roles = self.d.preferences()["rolePresets"].as_array().cloned().unwrap_or_default();
+        let r = roles.iter_mut().find(|r| r["id"].as_str().is_some_and(|id| id.eq_ignore_ascii_case(role))).ok_or(none)?;
+        let Some(text) = p["prompt"].as_str() else { return Ok(r["prompt"].as_str().unwrap_or_default().to_owned()) };
+        r["prompt"] = json!(text);
+        let name = r["name"].as_str().unwrap_or_default().to_owned();
+        self.d.set_preferences(json!({ "rolePresets": roles }));
+        Ok(format!("prompt of {name} updated (its AGENTS.md and CLAUDE.md too); it takes effect in your next session"))
+    }
+
     fn open_op(&self, p: &Value) -> Result<String, String> {
         let Some((w, t)) = self.locate(&p["fromTerminalId"]) else { return Err("No workspace for this terminal".into()) };
         let ws = w["id"].as_str().unwrap_or("").to_string();
@@ -1146,6 +1162,7 @@ impl Facade {
             // Own (owner request 2026-11-25, BUGS #239): Configurações › Agentes › Controle › Usar computador.
             "computerOp" => Ok(if self.d.preferences()["allowComputerUse"] == false { json!({ "error": "Usar computador está desligado em Configurações › Agentes › Controle" }) } else { json!({ "text": "ok" }) }),
             "modOp" => Ok(self.mod_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
+            "promptOp" => Ok(self.prompt_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
             "openOp" => Ok(self.open_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
             "appOp" => Ok(self.app_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),
             "portalOp" => Ok(self.portal_op(p).map_or_else(|e| json!({ "error": e }), |text| json!({ "text": text }))),

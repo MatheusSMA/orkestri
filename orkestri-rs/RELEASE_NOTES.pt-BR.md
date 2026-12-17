@@ -12,6 +12,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 - Os painéis dos agentes ganharam uma biblioteca visual: linhas e colunas como no CSS, textos, ícones, barras e anéis de progresso, gráficos, degradês, sombras e animações (`orkestri mod help`).
 - Configurações › Agentes › Responsabilidades mostra os painéis de cada responsabilidade como prévias: clique em um para escolher, o x apaga.
+- Um agente lê e reescreve o prompt da própria responsabilidade com `orkestri prompt`; o AGENTS.md e o CLAUDE.md dela acompanham.
 
 ## 0.1.166 (2026-12-16)
 

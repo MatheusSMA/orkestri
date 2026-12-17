@@ -3,7 +3,7 @@ use serde_json::{Map, Value, json};
 use std::io::{Read, Write};
 use std::time::{Duration, Instant};
 
-pub const HELP: &str = "Orkestri: app App [file] | say \"answer\" [--thread topic] [--progress] | say --file path | recall topic [--turns N] | recruit Name [--preset Preset] [--command line] [--dir path] | recruit [Name] --replace Old --preset Preset|--command line | preset list/show | connect A B | dismiss Name | role list/show/create/assign | list | note create \"text\" [--name Name] | portal create URL [--name Name] | portal ACTION \"Portal\" [args] | see \"Name\" | open path|URL [--name Name] | shot [--name Name] | cell new \"Cell\" [--after \"Cell\"] \"code\" | cell edit \"Cell\" \"code\" | cell run [--pipeline] \"Cell\" | cell read \"Cell\" | draw \"Board\" --svg file|- | mod JSON|--file path|off | card read \"Card\" | card write \"Card\" JSON|--file path | computer screenshot|windows|focus|move|click|drag|type|key|scroll | note read \"Name\" [first line] [line count] | note write \"Name\" \"text\" | note edit \"Name\" \"old\" \"new\" | note edit \"Name\" --lines 3-5 \"new\" | ask \"Name\" \"message\" [--async] | ask --batch JSON | ask \"Name\" --raw \"input\\n\" | check \"Name\" [lines] | reply ID \"text\" | wait ID | cancel ID | receive | capabilities";
+pub const HELP: &str = "Orkestri: app App [file] | say \"answer\" [--thread topic] [--progress] | say --file path | recall topic [--turns N] | recruit Name [--preset Preset] [--command line] [--dir path] | recruit [Name] --replace Old --preset Preset|--command line | preset list/show | connect A B | dismiss Name | role list/show/create/assign | list | note create \"text\" [--name Name] | portal create URL [--name Name] | portal ACTION \"Portal\" [args] | see \"Name\" | open path|URL [--name Name] | shot [--name Name] | cell new \"Cell\" [--after \"Cell\"] \"code\" | cell edit \"Cell\" \"code\" | cell run [--pipeline] \"Cell\" | cell read \"Cell\" | draw \"Board\" --svg file|- | mod JSON|--file path|off|help | prompt [\"new prompt\"|--file path] | card read \"Card\" | card write \"Card\" JSON|--file path | computer screenshot|windows|focus|move|click|drag|type|key|scroll | note read \"Name\" [first line] [line count] | note write \"Name\" \"text\" | note edit \"Name\" \"old\" \"new\" | note edit \"Name\" --lines 3-5 \"new\" | ask \"Name\" \"message\" [--async] | ask --batch JSON | ask \"Name\" --raw \"input\\n\" | check \"Name\" [lines] | reply ID \"text\" | wait ID | cancel ID | receive | capabilities";
 /// `portal <op> "Portal" ...`: the actions on a linked portal's page (the app's portal_ops.rs carries them out).
 pub const PORTAL_OPS: [&str; 27] = ["music", "upload", "navigate", "back", "forward", "reload", "info", "text", "snapshot", "click", "fill", "type", "key", "select", "check", "uncheck", "hover", "scroll", "wait", "screenshot", "eval", "html", "drag", "focus", "clear", "logs", "dialog"];
 const MANAGED: [&str; 9] = ["recruit", "preset", "connect", "dismiss", "role", "noteCreate", "portalCreate", "chatSay", "chatRecall"];
@@ -181,6 +181,18 @@ pub fn parse(args: &[String], terminal_id: Option<&str>) -> Result<Value, String
         if !panel.is_object() || text.len() > 65536 { return Err(usage.into()); }
         return done(request, vec![("panel", panel)]);
     }
+    // Own (owner request 2026-12-16, BUGS #581): the prompt of this terminal's role, read or rewritten by the agent itself.
+    if method == "prompt" {
+        let usage = "Usage: prompt  (prints your role's prompt) | prompt 'new prompt' | prompt --file prompt.md";
+        let text = match rest {
+            [] => return done(request, vec![]),
+            [flag, path] if flag == "--file" => std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
+            [text] => text.clone(),
+            _ => return Err(usage.into()),
+        };
+        if text.trim().is_empty() || text.len() > 262144 { return Err(usage.into()); }
+        return done(request, vec![("prompt", json!(text))]);
+    }
     if (method == "list" || method == "receive") && rest.is_empty() { return Ok(Value::Object(request)); }
     let op = rest.first().map(String::as_str);
     // Own (owner items 55/56, 2026-11-19): a part of a note, numbered; lines of it replaced by number; more of a screen.
@@ -243,7 +255,7 @@ pub fn format(method: &str, result: &Value) -> String {
         if result["links"].as_array().is_some_and(|p| !p.is_empty()) { listed += &format!("\nLinked: {}", rows("links", &|p| format!("{} ({}{}{})", s(&p["name"]), kind(p), members(p), path(p)))); }
         return listed;
     }
-    if ["open", "shot", "app", "mod"].contains(&method) && result["text"].is_string() { return s(&result["text"]); }
+    if ["open", "shot", "app", "mod", "prompt"].contains(&method) && result["text"].is_string() { return s(&result["text"]); }
     if ["check", "note", "see", "portal", "code", "cell", "draw", "card"].contains(&method) && result["text"].is_string() { return s(&result["text"]); }
     // A settled request: its answer alone; otherwise one line with its status (and the id to `wait` on).
     let one = |r: &Value| match r["status"].as_str() {
@@ -389,6 +401,10 @@ mod tests {
     fn mod_parses_a_panel_or_off() {
         assert_eq!(p(&["mod", r#"{"tiles":[{"t":"Lint","s":"fail"}]}"#], Some(A)).unwrap(), json!({ "method": "mod", "fromTerminalId": A, "panel": { "tiles": [{ "t": "Lint", "s": "fail" }] } }));
         assert_eq!(p(&["mod", "off"], Some(A)).unwrap()["panel"], Value::Null);
+        // BUGS #581: read with no argument, rewritten with one.
+        assert_eq!(p(&["prompt"], Some(A)).unwrap(), json!({ "method": "prompt", "fromTerminalId": A }));
+        assert_eq!(p(&["prompt", "Review only"], Some(A)).unwrap()["prompt"], "Review only");
+        for bad in [&["prompt", " "][..], &["prompt", "a", "b"]] { assert!(p(bad, Some(A)).is_err(), "{bad:?}"); }
         for bad in [&["mod"][..], &["mod", "not json"], &["mod", "[1]"], &["mod", "a", "b"]] { assert!(p(bad, Some(A)).is_err(), "{bad:?}"); }
     }
 

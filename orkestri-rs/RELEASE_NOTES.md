@@ -26,6 +26,7 @@ outside a bullet list, or an extension bullet without its id.
 
 - Agents' panels have a view library: rows and columns laid out as in CSS, text, icons, progress bars and rings, charts, gradients, shadows and animations (`orkestri mod help`).
 - Settings › Agents › Roles shows each role's panels as small previews: click one to choose it, the x deletes it.
+- An agent can read and rewrite its own role's prompt with `orkestri prompt`; the role's AGENTS.md and CLAUDE.md follow.
 
 ## 0.1.166 (2026-12-16)
 
