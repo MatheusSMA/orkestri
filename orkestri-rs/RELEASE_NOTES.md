@@ -28,7 +28,7 @@ outside a bullet list, or an extension bullet without its id.
 
 ### Fixes
 
-- Notebooks: each cell keeps its own size ; resizing one moves only the cells after it in its row, never crosses another, and no longer makes the layout flicker.
+- Notebooks: each cell keeps its own size; resizing one moves only the cells after it in its row, never crosses another, and no longer makes the layout flicker.
 
 ## 0.1.170 (2026-12-16)
 
