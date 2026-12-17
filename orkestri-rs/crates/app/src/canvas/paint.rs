@@ -655,6 +655,19 @@ impl Canvas {
             // snaps to the canvas grid on its own, so the held one was a few px off the others, and its arrows bent).
             let moving = matches!(&self.gesture, Some(Gesture::Drag { resize: None, starts, .. }) if starts.len() > 1);
             if let Some(k) = held {
+                // Own (owner report 2026-12-17, BUGS #594): "mexer na escala diagonal ou lateral do grupo todo às vezes ainda dá
+                // aquela piscada": a dynamic cell was stretched with the pull and, let go, took its content's height back. While
+                // the whole notebook is resized a dynamic cell keeps its height (its content's, as it is fitted meanwhile).
+                let whole = matches!(&self.gesture, Some(Gesture::Drag { resize: Some(_), starts, .. }) if starts.len() > 1);
+                if whole && !uniform {
+                    let grows = |n: &Value| app.store.state.preferences["growsByKind"]["notebookCell"].as_bool().or_else(|| n["content"]["notebookCell"]["grow"].as_bool()).unwrap_or(false);
+                    for (j, cid) in chain.iter().enumerate() {
+                        if let Some(n) = scene.node(cid).filter(|n| grows(n)) {
+                            frames[j].height = Frame::of(&n["frame"]).height;
+                            self.live.insert(cid.clone(), frames[j]);
+                        }
+                    }
+                }
                 let placed = lay(&frames);
                 for (j, cid) in chain.iter().enumerate().filter(|(j, _)| *j != k || moving && k > 0) {
                     frames[j] = placed[j];
