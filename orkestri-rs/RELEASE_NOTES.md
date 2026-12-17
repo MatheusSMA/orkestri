@@ -24,7 +24,7 @@ outside a bullet list, or an extension bullet without its id.
 
 ### Fixes
 
-- Orkestri Wire: a computer without cloudflared no longer stays home-only; Orkestri downloads it by itself, so the phone app reaches the PC away from home without installing anything.
+- Orkestri Wire: a computer without cloudflared no longer stays home-only; Settings › Wire offers to install it with one button, and the phone app then reaches the PC away from home.
 
 ## 0.1.171 (2026-12-17)
 

@@ -126,14 +126,17 @@ fn own_cloudflared() -> std::path::PathBuf {
 }
 
 /// Own (owner report 2026-12-17, BUGS #598: a friend's phone never reached his PC away from home; the app had no tunnel
-/// address at all): a computer without cloudflared stayed home-only until the person installed it by hand. Orkestri
-/// downloads Cloudflare's own build into its Wire folder; a failed download (no network yet) is tried again a minute later.
+/// address at all): a computer without cloudflared stayed home-only until the person installed it by hand. Settings ›
+/// Wire asks first (owner 2026-12-17: "fala q precisa instalar isso entao e pede permissao"); its Instalar downloads
+/// Cloudflare's own build into the Wire folder. A failed download says so, and the button tries again.
 /// ponytail: x86-64 builds only; ARM computers still install it by hand.
-fn fetch_cloudflared() {
-    static FETCHING: AtomicBool = AtomicBool::new(false);
+static FETCHING: AtomicBool = AtomicBool::new(false);
+
+pub fn install_cloudflared() {
     if FETCHING.swap(true, Relaxed) {
         return;
     }
+    *TUNNEL_ERROR.lock().unwrap() = None;
     std::thread::spawn(|| {
         let asset = if cfg!(windows) { "cloudflared-windows-amd64.exe" } else { "cloudflared-linux-amd64" };
         let to = own_cloudflared();
@@ -154,7 +157,7 @@ fn fetch_cloudflared() {
         }
         if !ok {
             let _ = std::fs::remove_file(&part);
-            std::thread::sleep(Duration::from_secs(60));
+            *TUNNEL_ERROR.lock().unwrap() = Some("cloudflared-failed".into());
         }
         FETCHING.store(false, Relaxed);
         wake();
@@ -189,7 +192,9 @@ fn tunnel(on: bool) {
         return;
     }
     let Some(exe) = cloudflared() else {
-        fetch_cloudflared();
+        if !FETCHING.load(Relaxed) {
+            *TUNNEL_ERROR.lock().unwrap() = Some("cloudflared".into());
+        }
         return;
     };
     *TUNNEL_AT.lock().unwrap() = Some(Instant::now());

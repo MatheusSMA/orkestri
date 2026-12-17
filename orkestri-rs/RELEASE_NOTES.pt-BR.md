@@ -10,7 +10,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### Fixes
 
-- Orkestri Wire: um computador sem o cloudflared não fica mais só na rede de casa; o Orkestri baixa ele sozinho, e o app do celular acha o PC fora de casa sem instalar nada.
+- Orkestri Wire: um computador sem o cloudflared não fica mais só na rede de casa; Ajustes › Wire oferece instalar com um botão, e o app do celular passa a achar o PC fora de casa.
 
 ## 0.1.171 (2026-12-17)
 

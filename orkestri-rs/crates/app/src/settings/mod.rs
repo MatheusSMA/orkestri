@@ -483,7 +483,11 @@ fn frame(app: &mut App, ui: &mut egui::Ui, window: Rect, tab: &'static str, popu
                     let (url, note) = match (&external, &lan) {
                         (Ok(Some(public)), _) => (Some(crate::wire::pairing(public, lan.as_deref(), &code)), pick(app, "Funciona em casa e fora.", "Works at home and away.").to_owned()),
                         (Ok(None), Some(lan)) => (Some(format!("http://{lan}/?k={code}")), pick(app, "Só na rede de casa por enquanto: conectando o acesso de fora…", "Home network only for now: connecting the access from away…").to_owned()),
-                        (Err(e), Some(lan)) => (Some(format!("http://{lan}/?k={code}")), format!("{} {e}", pick(app, "Só na rede de casa: o acesso de fora falhou:", "Home network only: the access from away failed:"))),
+                        (Err(e), Some(lan)) => (Some(format!("http://{lan}/?k={code}")), match e.as_str() {
+                            "cloudflared" => pick(app, "Só na rede de casa: instale o cloudflared abaixo para funcionar fora.", "Home network only: install cloudflared below to work away.").to_owned(),
+                            "cloudflared-failed" => pick(app, "Só em casa: o cloudflared não baixou; confira a internet e tente de novo.", "Home only: cloudflared did not download; check the internet and try again.").to_owned(),
+                            _ => format!("{} {e}", pick(app, "Só na rede de casa: o acesso de fora falhou:", "Home network only: the access from away failed:")),
+                        }),
                         (_, None) => (None, pick(app, "Este computador não está em nenhuma rede.", "This computer is on no network.").to_owned()),
                     };
                     if matches!(external, Ok(None)) {
@@ -503,6 +507,11 @@ fn frame(app: &mut App, ui: &mut egui::Ui, window: Rect, tab: &'static str, popu
                     if let Some(url) = &url {
                         let shown = url.split("/?").next().unwrap_or_default();
                         draw::text(ui, x, square.bottom() - 18.0, 16.0, shown, crate::draw::sans(10.0, 400.0), app.theme.fg_muted, Align2::LEFT_TOP, Some(width));
+                    }
+                    // Own (BUGS #598): away-from-home access needs cloudflared; it is installed only once the person allows it.
+                    if matches!(&external, Err(e) if e.starts_with("cloudflared"))
+                        && let Some(Out::Click) = controls::row(app, ui, &mut f, pick(app, "Instalar o cloudflared", "Install cloudflared"), Some(pick(app, "Programa gratuito da Cloudflare (cerca de 50 MB) que dá ao celular o acesso de fora de casa. Fica na pasta do Orkestri.", "Cloudflare's free program (about 50 MB) that lets the phone in from away. Kept in Orkestri's folder.")), false, vec![Ctl::Button { text: pick(app, "Instalar", "Install"), disabled: false }]).pop() {
+                        crate::wire::install_cloudflared();
                     }
                     // Own (BUGS #340): the QR code's link, for the Android app's "Colar link".
                     if let Some(url) = &url
