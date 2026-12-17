@@ -110,6 +110,8 @@ thread_local! {
     /// painted is the one over the canvas.
     static BIG: std::cell::RefCell<(Option<String>, Option<String>)> = const { std::cell::RefCell::new((None, None)) };
     static IN_BIG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// BUGS #613: the big picture's zoom, where it was moved to, and the frame it was last drawn in.
+    static VIEW: std::cell::Cell<(f32, Vec2, u64)> = const { std::cell::Cell::new((1.0, Vec2::ZERO, u64::MAX)) };
 }
 
 /// BUGS #609: cell `id` of a card over the canvas, larger: a dimmed backdrop, the cell painted at 80 % of the window; Esc,
@@ -137,11 +139,40 @@ fn big(app: &mut App, ui: &mut Ui, card: &Card, id: &str) {
     });
 }
 
-/// BUGS #609: the picture `key` of a cell's outputs over everything, as large as the window allows; a press or Esc closes it.
-fn big_picture(app: &App, ui: &Ui, key: &str) {
-    let Some(Some(texture)) = app.editors.images.get(key) else { return BIG.with_borrow_mut(|b| b.1 = None) };
+/// BUGS #613: the pictures of the outputs of the cells of `chain`, in order: (key of its texture, cell, output, PNG).
+fn pictures_of(ws: &Value, chain: &[String]) -> Vec<(String, String, usize, String)> {
+    let mut out = vec![];
+    for c in chain {
+        let live = notebook::live(c).filter(|l| l.running || l.count.is_some() || !l.outputs.is_empty()).map(|l| l.outputs);
+        let outputs = live.unwrap_or_else(|| ws["nodes"].as_array().into_iter().flatten().find(|n| n["id"] == c.as_str()).and_then(|n| n["content"][KIND]["outputs"].as_array().cloned()).unwrap_or_default());
+        for (n, o) in outputs.iter().enumerate() {
+            if let Some(png) = o["data"]["image/png"].as_str() {
+                out.push((format!("cell:{c}:{n}:{}", png.len()), c.clone(), n, png.to_owned()));
+            }
+        }
+    }
+    out
+}
+
+/// BUGS #609: the picture `key` of a cell's outputs over everything, as large as the window allows; a press beside it or
+/// Esc closes it. Own (owner request 2026-12-17, BUGS #613): "scroll na imagem dá zoom e dá pra apertar pro lado pra ir
+/// indo nas outras do notebook": the wheel zooms at the pointer (a drag moves it, a double click fits it again); ← and →,
+/// or the arrows at its sides, go through the pictures of every cell of its notebook.
+fn big_picture(app: &mut App, ui: &Ui, ws: &Value, chain: &[String], key: &str) {
+    let list = pictures_of(ws, chain);
+    let close = || BIG.with_borrow_mut(|b| b.1 = None);
+    let Some(at) = list.iter().position(|p| p.0 == key) else { return close() };
+    // Once a frame, whichever of its cells is painted first.
+    let pass = ui.ctx().cumulative_pass_nr();
+    let (mut zoom, mut pan, drawn) = VIEW.get();
+    if drawn == pass {
+        return;
+    }
+    let Some(texture) = texture_of(app, ui.ctx(), &list[at].1, list[at].2, &list[at].3) else { return close() };
     let screen = ui.ctx().content_rect();
-    let area = Id::NULL.with(("cell-picture", key));
+    let area = Id::NULL.with("cell-picture");
+    let t = app.theme;
+    let mut go: Option<usize> = None;
     egui::Area::new(area).order(egui::Order::Foreground).fixed_pos(screen.min).constrain(false).show(ui.ctx(), |ui| {
         ui.set_min_size(screen.size());
         let back = ui.interact(screen, area.with("back"), Sense::click());
@@ -149,13 +180,58 @@ fn big_picture(app: &App, ui: &Ui, key: &str) {
         let size = texture.size_vec2();
         let room = screen.size() * 0.92;
         let fit = size * (room.x / size.x).min(room.y / size.y).min(3.0);
-        let at = Rect::from_center_size(screen.center(), fit);
-        ui.painter().rect_filled(at.expand(4.0), draw::radius_of(8.0), Color32::WHITE);
-        ui.painter().image(texture.id(), at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
-        if back.clicked() || ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
-            BIG.with_borrow_mut(|b| b.1 = None);
+        let shown = |zoom: f32, pan: Vec2| Rect::from_center_size(screen.center() + pan, fit * zoom);
+        let hit = ui.interact(shown(zoom, pan), area.with(("picture", at)), Sense::click_and_drag());
+        let wheel = ui.input(|i| i.smooth_scroll_delta.y);
+        if wheel != 0.0 {
+            let p = ui.input(|i| i.pointer.hover_pos()).unwrap_or(screen.center()) - screen.center();
+            let next = (zoom * (wheel * 0.004).exp()).clamp(1.0, 12.0);
+            pan = p - (p - pan) * (next / zoom);
+            zoom = next;
+            ui.input_mut(|i| i.smooth_scroll_delta = Vec2::ZERO);
+        }
+        if hit.dragged() {
+            pan += hit.drag_delta();
+            ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
+        }
+        if hit.double_clicked() || zoom <= 1.0 {
+            (zoom, pan) = (1.0, Vec2::ZERO);
+        }
+        let at_rect = shown(zoom, pan);
+        let painter = ui.painter().with_clip_rect(screen);
+        painter.rect_filled(at_rect.expand(4.0), draw::radius_of(8.0), Color32::WHITE);
+        painter.image(texture.id(), at_rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        // The arrows at its sides and where it is among them.
+        for (k, glyph, x) in [(at.checked_sub(1), "chevron-left", screen.left() + 36.0), ((at + 1 < list.len()).then_some(at + 1), "chevron-right", screen.right() - 36.0)] {
+            let Some(k) = k else { continue };
+            let button = Rect::from_center_size(Pos2::new(x, screen.center().y), Vec2::splat(44.0));
+            let press = ui.interact(button, area.with(("side", glyph)), Sense::click());
+            painter.circle_filled(button.center(), 22.0, if press.hovered() { t.accent } else { Color32::from_black_alpha(170) });
+            app.glyphs.paint(ui, glyph, button.center() - Vec2::splat(10.0), 20.0, 2.0, Color32::WHITE);
+            if press.clicked() {
+                go = Some(k);
+            }
+        }
+        if list.len() > 1 {
+            draw::text(ui, screen.center().x, screen.bottom() - 30.0, 18.0, &format!("{} / {}", at + 1, list.len()), sans(13.0, 600.0), Color32::WHITE, Align2::CENTER_TOP, None);
+        }
+        let (left, right) = ui.input_mut(|i| (i.consume_key(Modifiers::NONE, Key::ArrowLeft), i.consume_key(Modifiers::NONE, Key::ArrowRight)));
+        if left && at > 0 {
+            go = Some(at - 1);
+        }
+        if right && at + 1 < list.len() {
+            go = Some(at + 1);
+        }
+        if (back.clicked() && go.is_none()) || ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            close();
         }
     });
+    if let Some(k) = go {
+        BIG.with_borrow_mut(|b| b.1 = Some(list[k].0.clone()));
+        (zoom, pan) = (1.0, Vec2::ZERO);
+        ui.ctx().request_repaint();
+    }
+    VIEW.set((zoom, pan, pass));
 }
 
 /// Answers what it was: the frame that lets go has to be followed by one more, where the cells take their places.
@@ -333,8 +409,8 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     let ws = workspace(app, card.workspace_id);
     let chain = cells::chain_of(&ws, &id);
     let in_big = IN_BIG.get();
-    if let Some(key) = BIG.with_borrow(|b| b.1.clone()).filter(|k| k.starts_with(&format!("cell:{id}:")) && !in_big) {
-        big_picture(app, ui, &key);
+    if let Some(key) = BIG.with_borrow(|b| b.1.clone()).filter(|k| !in_big && chain.iter().chain([&id]).any(|c| k.starts_with(&format!("cell:{c}:")))) {
+        big_picture(app, ui, &ws, &chain, &key);
     }
     if !in_big && BIG.with_borrow(|b| b.0.as_deref() == Some(id.as_str())) {
         // The cell is over the canvas: its card here is left empty.
@@ -844,18 +920,22 @@ fn header_menu(app: &mut App, ui: &mut Ui, workspace_id: &str, id: &str) {
     }
 }
 
-/// A PNG output at its own size (shrunk to the card's width), decoded once.
-fn picture(app: &mut App, ui: &mut Ui, id: &str, n: usize, png: &str, z: f32, width: f32, tall: f32) {
+/// Output `n` of cell `id`, a PNG, as a texture, decoded once.
+fn texture_of(app: &mut App, ctx: &egui::Context, id: &str, n: usize, png: &str) -> Option<egui::TextureHandle> {
     let cache = format!("cell:{id}:{n}:{}", png.len());
-    let texture = app.editors.images.entry(cache.clone()).or_insert_with(|| {
+    app.editors.images.entry(cache.clone()).or_insert_with(|| {
         let bytes = ork_core::b64_decode(&png.replace(['\n', '\r'], ""));
         // BUGS #561: at most 4096 px a side (a texture's limit).
         let img = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png).ok()?;
         let img = if img.width().max(img.height()) > 4096 { img.thumbnail(4096, 4096) } else { img }.to_rgba8();
         let size = [img.width() as usize, img.height() as usize];
-        Some(ui.ctx().load_texture(cache, egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
-    }).clone();
-    let Some(texture) = texture else { return };
+        Some(ctx.load_texture(cache, egui::ColorImage::from_rgba_unmultiplied(size, img.as_raw()), egui::TextureOptions::LINEAR))
+    }).clone()
+}
+
+/// A PNG output at its own size (shrunk to the card's width), decoded once.
+fn picture(app: &mut App, ui: &mut Ui, id: &str, n: usize, png: &str, z: f32, width: f32, tall: f32) {
+    let Some(texture) = texture_of(app, ui.ctx(), id, n, png) else { return };
     let natural = texture.size_vec2() * z;
     let size = natural * (width / natural.x).min(tall / natural.y).min(1.0);
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width + 2.0 * PAD * z, size.y.ceil()), Sense::hover());
@@ -868,6 +948,7 @@ fn picture(app: &mut App, ui: &mut Ui, id: &str, n: usize, png: &str, z: f32, wi
     }
     if open.clicked() {
         BIG.with_borrow_mut(|b| b.1 = Some(format!("cell:{id}:{n}:{}", png.len())));
+        VIEW.set((1.0, Vec2::ZERO, u64::MAX));
         ui.ctx().request_repaint();
     }
 }

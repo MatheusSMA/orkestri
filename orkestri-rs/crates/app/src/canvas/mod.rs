@@ -597,6 +597,15 @@ impl Canvas {
     fn card_at(&self, scene: &Scene, p: Pos2) -> Option<usize> {
         scene.cards.iter().rposition(|(_, f)| self.rect_of(scene.rect, f).contains(p))
     }
+
+    /// Own (owner request 2026-12-17, BUGS #614): "puxar a conexão até o notebook em qualquer lugar conecta no notebook
+    /// todo": the notebook (its first cell) whose frame or bar is at `p`, or whose cell is.
+    fn notebook_at(&self, scene: &Scene, p: Pos2) -> Option<String> {
+        let (x, y) = self.to_canvas(scene.rect, p);
+        let bar = 34.0 / self.zoom.max(0.05);
+        self.card_at(scene, p).and_then(|i| self.notebook_of.get(&id_of(&scene.cards[i].0)).map(|(h, _)| h.clone()))
+            .or_else(|| self.notebook_of.values().find(|(_, f)| Frame { y: f.y - bar, height: f.height + bar, ..*f }.contains(x, y)).map(|(h, _)| h.clone()))
+    }
 }
 
 fn kind_of(node: &Value) -> &str {
@@ -1017,6 +1026,13 @@ impl Canvas {
         // edges, which took their resizing (it resized the whole notebook).
         let on_cell_edge = scene.cards.iter().any(|(n, c)| self.is_selected(&id_of(n)) && kind_of(n) == "notebookCell"
             && RESIZE.iter().any(|(_, sx, sy)| resize_area(c, *sx, *sy).contains(world.0, world.1)));
+        // BUGS #614: connecting, a press anywhere on a notebook links its first cell (the agent reaches them all).
+        if left && let Some(from) = self.connecting.clone() && let Some(to) = self.notebook_at(scene, p).filter(|to| *to != from) {
+            self.connecting = None;
+            self.aim = None;
+            let _ = ends::connect(app, &scene.ws, &from, &to);
+            return;
+        }
         if *class == Class::Mine && left
             && let Some((head, _, handles, chain, _)) = self.notebook_bars.iter().rev()
                 .find(|(_, g, hs, _, f)| g.contains(p) || !on_cell_edge && hs.iter().any(|(r, _)| r.contains(p)) || (f.contains(p) && !scene.cards.iter().any(|(n, c)| c.contains(world.0, world.1)
@@ -1177,7 +1193,7 @@ impl Canvas {
             }
             Some(Gesture::Handle { from, start }) if button == PointerButton::Primary => {
                 // BUGS #593: dropped on a notebook's cell, the link is the notebook's (its first cell: the agent reaches them all).
-                if let Some(to) = self.card_at(scene, p).map(|i| id_of(&scene.cards[i].0)).map(|to| self.notebook_of.get(&to).map_or(to, |(h, _)| h.clone())).filter(|to| *to != from) {
+                if let Some(to) = self.notebook_at(scene, p).or_else(|| self.card_at(scene, p).map(|i| id_of(&scene.cards[i].0))).filter(|to| *to != from) {
                     self.connecting = None;
                     self.aim = None;
                     let before: HashSet<String> = links_of(&scene.ws).into_iter().map(|l| l.0).collect();
