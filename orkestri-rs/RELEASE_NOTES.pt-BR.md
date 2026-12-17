@@ -14,7 +14,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### Fixes
 
-- Notebooks: cada célula guarda o próprio tamanho (a coluna fica com a largura da célula mais larga); redimensionar uma não muda mais as outras nem faz o layout piscar.
+- Notebooks: cada célula guarda o próprio tamanho ; redimensionar uma só empurra as que vêm depois dela na mesma linha, nunca atravessa outra e não faz mais o layout piscar.
 
 ## 0.1.170 (2026-12-16)
 

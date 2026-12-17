@@ -104,7 +104,20 @@ const STACKED: f64 = 28.0;
 /// as the first; so moving or resizing the first one lays them all out again (a frame each). The notebook's own frame,
 /// its bar (columns, run all, moving it, widening it) and the arrows between its cells are the canvas's (paint.rs
 /// `notebooks`); their links are not drawn.
+thread_local! {
+    /// BUGS #587: a card of the canvas is being moved or resized: its notebooks are laid out live there (paint.rs
+    /// `notebooks`), and nothing is written here meanwhile (two writers made cells cross each other).
+    static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+pub fn set_held(on: bool) {
+    HELD.set(on);
+}
+
 fn stack(app: &mut App, card: &Card, ws: &Value, chain: &[String]) {
+    if HELD.get() {
+        return;
+    }
     let id = card.node["id"].as_str().unwrap_or_default();
     let Some(i) = chain.iter().position(|c| c == id) else { return };
     if !is_notebook(ws, chain) || !super::on_canvas(card) {
@@ -159,18 +172,20 @@ pub fn set_columns(app: &mut App, workspace_id: &str, head: &str, n: usize) {
 }
 
 /// Where each cell of a notebook goes (BUGS #571): the first at `head` (x, y), the others row by row in `columns`
-/// (`sizes`, width and height, in order). BUGS #585: each keeps its size: a column is as wide as its widest cell, a row
-/// starts under the tallest cell of the row before it.
+/// (`sizes`, width and height, in order). BUGS #585/#587: each keeps its size; a cell sits right after the one before it
+/// in its row (a wider cell moves only the ones after it in its row), and a row starts under the tallest of the row
+/// before it.
 pub fn grid(head: (f64, f64), sizes: &[(f64, f64)], columns: usize) -> Vec<(f64, f64)> {
     let columns = columns.max(1);
-    let widths: Vec<f64> = (0..columns).map(|c| sizes.iter().skip(c).step_by(columns).map(|s| s.0).fold(0.0, f64::max)).collect();
-    let mut top = head.1;
+    let (mut top, mut x) = (head.1, head.0);
     let mut out = vec![];
     for i in 0..sizes.len() {
         if i > 0 && i % columns == 0 {
             top += sizes[i - columns..i].iter().map(|s| s.1).fold(0.0, f64::max) + STACKED;
+            x = head.0;
         }
-        out.push((head.0 + widths[..i % columns].iter().map(|w| w + STACKED).sum::<f64>(), top));
+        out.push((x, top));
+        x += sizes[i].0 + STACKED;
     }
     out
 }
@@ -678,9 +693,9 @@ mod tests {
         let at = grid((0.0, 0.0), &[(100.0, 50.0), (100.0, 80.0), (100.0, 10.0)], 2);
         assert_eq!(at, vec![(0.0, 0.0), (100.0 + STACKED, 0.0), (0.0, 80.0 + STACKED)]);
         assert_eq!(grid((5.0, 5.0), &[(100.0, 50.0), (100.0, 20.0)], 1), vec![(5.0, 5.0), (5.0, 55.0 + STACKED)]);
-        // BUGS #585: each keeps its width: a column is as wide as its widest cell.
+        // BUGS #587: each keeps its width; a wider cell moves only the ones after it in its row.
         let at = grid((0.0, 0.0), &[(100.0, 10.0), (50.0, 10.0), (300.0, 10.0), (60.0, 10.0)], 2);
-        assert_eq!(at[1], (300.0 + STACKED, 0.0));
+        assert_eq!(at[1], (100.0 + STACKED, 0.0));
         assert_eq!(at[3], (300.0 + STACKED, 10.0 + STACKED));
     }
 
