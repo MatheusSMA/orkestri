@@ -601,7 +601,12 @@ impl Canvas {
         let english = app.texts.english;
         self.notebook_of.clear();
         self.notebook_bars.clear();
-        cards::notebook_cell::set_held(matches!(self.gesture, Some(Gesture::Drag { .. })));
+        // BUGS #588: the cells are painted before this, so they saw the drag still held in the frame of the release; the
+        // app then went idle and they stayed where they were (crossing each other) until the next move of the mouse.
+        let held = matches!(self.gesture, Some(Gesture::Drag { .. }));
+        if cards::notebook_cell::set_held(held) && !held {
+            w.ctx().request_repaint();
+        }
         let fallback = app.store.state.preferences["notebookColumns"].as_u64().unwrap_or(1) as usize;
         for chain in ork_core::cells::chains(&scene.ws).into_iter().filter(|c| cards::notebook_cell::is_notebook(&scene.ws, c)) {
             let mut frames: Vec<Frame> = chain.iter().filter_map(|id| scene.node(id)).map(|n| self.frame_of(scene.nodes(), &scene.members, n)).collect();

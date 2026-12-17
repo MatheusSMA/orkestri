@@ -110,8 +110,9 @@ thread_local! {
     static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-pub fn set_held(on: bool) {
-    HELD.set(on);
+/// Answers what it was: the frame that lets go has to be followed by one more, where the cells take their places.
+pub fn set_held(on: bool) -> bool {
+    HELD.replace(on)
 }
 
 fn stack(app: &mut App, card: &Card, ws: &Value, chain: &[String]) {
