@@ -352,6 +352,13 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     if empty {
         empty_state(app, ui, card, at, &node, top);
     }
+    // Own (BUGS #591): a page at rest: its paper darker, "Em descanso" in the accent, Acordar loads it again.
+    if unloaded && !empty {
+        let page = Rect::from_min_max(at.p(0.0, top), card.rect.max);
+        if crate::rest::screen(app, ui, page, z, Some(t.bg), None, pick(app, "Acordar", "Wake"), Id::NULL.with(("portal-rest", node.as_str()))) {
+            patch(app, card.workspace_id, &node, json!({ "isUnloaded": false, "status": "idle" }));
+        }
+    }
     if !unloaded {
         // The web view stands here; white while it loads (`.ork-portal-view`). webview: once the page exists the card's
         // paper is under it, so a page a frame late or a shape cut out of it shows paper, not a white band.

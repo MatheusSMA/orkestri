@@ -98,12 +98,6 @@ pub(crate) fn run(app: &mut App, workspace_id: &str, id: &str, pipeline: bool) {
 /// Space between two cells of one notebook (an arrow goes in it).
 const STACKED: f64 = 28.0;
 
-/// Own (owner request 2026-12-16, BUGS #571): "uma view organizada", "nem sei a ordem correta", "escolher como mostrar
-/// na grid, quantas linhas e colunas", "uma setinha entre eles, em vez de usar o grupo". The cells of a pipeline are one
-/// notebook: a grid of the first cell's `columns` (1, a column, by default), in pipeline order, row by row, each as wide
-/// as the first; so moving or resizing the first one lays them all out again (a frame each). The notebook's own frame,
-/// its bar (columns, run all, moving it, widening it) and the arrows between its cells are the canvas's (paint.rs
-/// `notebooks`); their links are not drawn.
 thread_local! {
     /// BUGS #587: a card of the canvas is being moved or resized: its notebooks are laid out live there (paint.rs
     /// `notebooks`), and nothing is written here meanwhile (two writers made cells cross each other).
@@ -115,6 +109,12 @@ pub fn set_held(on: bool) -> bool {
     HELD.replace(on)
 }
 
+/// Own (owner request 2026-12-16, BUGS #571): "uma view organizada", "nem sei a ordem correta", "escolher como mostrar
+/// na grid, quantas linhas e colunas", "uma setinha entre eles, em vez de usar o grupo". The cells of a pipeline are one
+/// notebook: a grid of the first cell's `columns` (1, a column, by default), in pipeline order, row by row, each as wide
+/// as the first; so moving or resizing the first one lays them all out again (a frame each). The notebook's own frame,
+/// its bar (columns, run all, moving it, widening it) and the arrows between its cells are the canvas's (paint.rs
+/// `notebooks`); their links are not drawn.
 fn stack(app: &mut App, card: &Card, ws: &Value, chain: &[String]) {
     if HELD.get() {
         return;

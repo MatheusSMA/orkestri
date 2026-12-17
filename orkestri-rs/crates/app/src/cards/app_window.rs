@@ -193,9 +193,9 @@ fn grabbed(app: &mut App, ui: &mut Ui, card: &Card, node: &str) {
     // back (and its sound, unless it is muted on its own).
     if held == Some(true) && f["resting"] == true {
         let hit = ui.interact(body, egui::Id::NULL.with(("ork-grab-rest", node)), egui::Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
-        crate::ui::glyph(app, ui, "moon", body.center() - Vec2::new(11.0, 30.0) * z, 22.0 * z, t.fg_muted);
-        draw::text(ui, body.center().x, body.center().y, 18.0 * z, pick(app, "Em descanso · clique para voltar", "Resting · click to bring it back"), sans(12.0 * z, 500.0), t.fg_muted, Align2::CENTER_TOP, None);
-        if hit.clicked() {
+        // Own (BUGS #591): its ground darker, "Em descanso" in the accent; a click anywhere (or Acordar) wakes it.
+        let woke = crate::rest::screen(app, ui, body, z, Some(t.bg), None, pick(app, "Acordar", "Wake"), egui::Id::NULL.with(("ork-grab-rest-wake", node)));
+        if hit.clicked() || woke {
             rest(app, card.workspace_id, node, false, f["muted"] == true);
         }
         return;

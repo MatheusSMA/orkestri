@@ -486,6 +486,12 @@ impl Canvas {
                 cards::text_block::edit(w, &id);
             }
             let painted = cards::paint(app, w, &card);
+            // Own (BUGS #591): a terminal, a page or an app's window going to rest switches off as a TV, and on when woken.
+            if matches!(kind, "terminal" | "portal" | "appWindow") {
+                let f = &node["content"][kind];
+                let body = Rect::from_min_max(Pos2::new(r.left(), r.top() + header_height(kind) as f32 * cz), r.max);
+                crate::rest::tv(w, body, Id::NULL.with(("card-tv", &id)), f["isUnloaded"] == true || f["resting"] == true);
+            }
             // Own (BUGS #395): the token meter over an agent terminal, when an extension unlocks it.
             if kind == "terminal" && crate::meter::on() && let Some(tid) = node["content"]["terminal"]["id"].as_str() {
                 crate::meter::paint(app, w, tid, r, cz);
@@ -631,7 +637,7 @@ impl Canvas {
             let lay = |frames: &[Frame]| -> Vec<Frame> {
                 let sizes: Vec<(f64, f64)> = frames.iter().map(|f| if uniform { (frames[0].width, frames[0].height) } else { (f.width, f.height) }).collect();
                 cards::notebook_cell::grid((frames[0].x, frames[0].y), &sizes, columns).into_iter().zip(frames.iter().zip(&sizes))
-                    .map(|((x, y), (f, s))| Frame { x, y, width: s.0, height: s.1, ..*f }).collect()
+                    .map(|((x, y), (_, s))| Frame { x, y, width: s.0, height: s.1 }).collect()
             };
             // Own (owner report 2026-12-16, BUGS #582): "quando mexo fica todo zuado, com mais de duas colunas": the right
             // edge pulled by d widened every cell by d, so the edge ran ahead of the pointer by the number of columns. The
@@ -1088,7 +1094,7 @@ impl Canvas {
 
     /// `.ork-canvas` background: the paper, and the lines of 1 px every GRID * zoom at half the strength of their colour;
     /// own (BUGS #118): the workspace's backdrop between them, the grid fainter over it or left out.
-    fn ground(&self, app: &mut App, w: &egui::Ui, rect: Rect, ws: &str, background: &str) {
+    pub(super) fn ground(&self, app: &mut App, w: &egui::Ui, rect: Rect, ws: &str, background: &str) {
         let t = app.theme;
         if background != "transparent" {
             draw::fill(w, rect, 0.0, t.canvas_bg);

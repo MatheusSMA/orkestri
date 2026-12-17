@@ -15,6 +15,7 @@ mod editor;
 mod emoji;
 mod glyph;
 mod menu;
+mod rest; // Own (owner request 2026-12-17, BUGS #591): what rests: its dark screen and the TV that switches it off and on
 mod mod_view; // Own (owner request 2026-12-16, BUGS #579): the view library of the agents' panels
 mod partituras;
 mod routines;
@@ -481,22 +482,20 @@ impl eframe::App for App {
         // in its place, no card drawn, until Acordar.
         let resting = self.active_id().and_then(|id| self.store.state.workspaces.iter().find(|w| w["id"] == id))
             .filter(|w| w["isUnloaded"] == true).map(|w| (w["id"].as_str().unwrap_or_default().to_owned(), w["name"].as_str().unwrap_or_default().to_owned()));
+        // Own (owner request 2026-12-17, BUGS #591): its own ground darker (no longer the window's see-through), the words in
+        // the accent, and a TV switching off and on as it rests and wakes.
+        let tv_key = egui::Id::NULL.with(("workspace-tv", self.active_id().unwrap_or_default().to_owned()));
         if let Some((id, name)) = resting {
             let en = self.texts.english;
-            let c = main.center();
-            self.glyphs.paint(ui, "moon", Pos2::new(c.x - 14.0, c.y - 70.0), 28.0, 2.0, t.fg_muted);
-            draw::text(ui, c.x, c.y - 30.0, 25.2, &name, draw::sans(18.0, 600.0), t.fg, Align2::CENTER_TOP, None);
-            draw::text(ui, c.x, c.y + 2.0, 18.2, if en { "Resting" } else { "Em descanso" }, draw::sans(13.0, 400.0), t.fg_muted, Align2::CENTER_TOP, None);
+            canvas::ground(self, ui, main, &id);
             let label = if en { "Wake workspace" } else { "Acordar espaço" };
-            let w = draw::width(ui, label, draw::sans(11.5, 500.0)) + 20.0;
-            let button = Rect::from_center_size(Pos2::new(c.x, c.y + 46.0), Vec2::new(w, 26.1));
-            draw::fill(ui, button, 8.0, t.accent);
-            draw::text(ui, c.x, button.top() + 5.0, 16.1, label, draw::sans(11.5, 500.0), egui::Color32::WHITE, Align2::CENTER_TOP, None);
-            if ui.interact(button, ui.scope_id().with("wake"), Sense::click()).clicked() {
+            if rest::screen(self, ui, main, 1.0, None, Some(&name), label, ui.scope_id().with("wake")) {
                 let _ = self.store.change("workspace.setUnloaded", &id, vec![serde_json::json!(false)]);
             }
+            rest::tv(ui, main, tv_key, true);
         } else if !focused && !simple::ui(self, ui, main) {
             canvas::ui(self, ui, main);
+            rest::tv(ui, main, tv_key, false);
         }
         if !focused {
             shell::main_controls(self, ui, main, window);

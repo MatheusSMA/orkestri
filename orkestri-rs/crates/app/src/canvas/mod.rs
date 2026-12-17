@@ -644,6 +644,15 @@ pub(crate) fn add_card(app: &mut App, ws: &Value, main: Rect, kind: &str, fields
 }
 
 /// The canvas of the active workspace inside `main`, under the shell's controls (App.jsx).
+/// BUGS #591: the ground of workspace `ws` (its paper, grid or dots, its backdrop) in `rect`, as its canvas draws it, for
+/// its rest screen.
+pub fn ground(app: &mut App, ui: &egui::Ui, rect: Rect, ws: &str) {
+    let c = std::mem::take(&mut app.canvas);
+    let background = app.store.state.preferences["canvasBackground"].as_str().unwrap_or("grid").to_owned();
+    c.ground(app, ui, rect, ws, &background);
+    app.canvas = c;
+}
+
 pub fn ui(app: &mut App, ui: &mut egui::Ui, main: Rect) {
     let Some(ws) = app.store.state.workspaces.iter().find(|w| w["id"].as_str() == app.active_id() && w["readOnly"] != true).cloned() else {
         if !app.store.state.workspaces.is_empty() {

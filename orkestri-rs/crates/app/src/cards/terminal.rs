@@ -31,8 +31,6 @@ use std::time::Instant;
 pub use dialog::{TerminalDialog, agent_of, glyph_of_icon, theme_of_terminal, SYMBOL_GLYPHS};
 
 pub struct Labels {
-    pub unloaded: &'static str,
-    pub unloaded_hint: &'static str,
     pub reload: &'static str,
     pub no_processes: &'static str,
     pub rename: &'static str,
@@ -78,7 +76,7 @@ pub struct Labels {
 // LABELS of TerminalCard.jsx (the card's own table, picked by the language as `pick` does). `working` and
 // `composer_hint` are its two functions of the terminal's name, filled where they are drawn.
 const PT: Labels = Labels {
-    unloaded: "Descarregado", unloaded_hint: "Parado para economizar recursos", reload: "Recarregar", no_processes: "Os detalhes dos processos não estão disponíveis agora.",
+    reload: "Recarregar", no_processes: "Os detalhes dos processos não estão disponíveis agora.",
     rename: "Renomear terminal", processes: "Processos", edit: "Editar terminal", chat: "Mostrar chat", show_terminal: "Mostrar terminal", panel: "Mostrar painel",
     no_messages: "Ainda não há mensagens", no_messages_hint: "Envie uma mensagem e o agente responderá aqui.", tool_running: "rodando", tool_done: "ok",
     topic_names: ["Tópico Azul", "Tópico Roxo", "Tópico Rosa", "Tópico Vermelho", "Tópico Laranja", "Tópico Amarelo", "Tópico Verde"],
@@ -91,7 +89,7 @@ const PT: Labels = Labels {
     shell_only: "Nenhum agente rodando: este terminal está no shell, e o que você mandar vira comando.", continue_in: "Continuar no {}",
 };
 const EN: Labels = Labels {
-    unloaded: "Unloaded", unloaded_hint: "Stopped to save resources", reload: "Reload", no_processes: "The details of the processes are not available now.",
+    reload: "Reload", no_processes: "The details of the processes are not available now.",
     rename: "Rename terminal", processes: "Processes", edit: "Edit terminal", chat: "Show chat", show_terminal: "Show terminal", panel: "Show panel",
     no_messages: "No messages yet", no_messages_hint: "Send a message and the agent will answer here.", tool_running: "running", tool_done: "ok",
     topic_names: ["Blue topic", "Purple topic", "Pink topic", "Red topic", "Orange topic", "Yellow topic", "Green topic"],
@@ -916,17 +914,9 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
         _ => (t.terminal_paper, t.fg),
     };
     if unloaded {
-        // In place of the screen, in its middle: a moon, what happened and the control that loads it again.
-        let top = screen.center().y - 104.25 / 2.0 * z;
-        let c = screen.center().x;
-        paint_glyph(&mut app.glyphs, ui, "moon", Pos2::new(c - 22.75 / 2.0 * z, top), 22.75 * z, 2.0, ink(t.fg, 0.7));
-        draw::text(ui, c, top + 32.5 * z, 18.2 * z, l.unloaded, sans(13.0 * z, 500.0), t.fg, Align2::CENTER_TOP, None);
-        draw::text(ui, c, top + 57.2 * z, 15.4 * z, l.unloaded_hint, sans(11.0 * z, 400.0), ink(t.fg, 0.55), Align2::CENTER_TOP, None);
-        let w = draw::width(ui, l.reload, sans(11.0 * z, 400.0)) + 19.5 * z;
-        let button = Rect::from_min_size(Pos2::new(c - w / 2.0, top + 82.35 * z), Vec2::new(w, 21.9 * z));
-        painter.rect_filled(button, button.height() / 2.0, ink(t.fg, 0.12));
-        draw::text(ui, c, button.top() + 3.25 * z, 15.4 * z, l.reload, sans(11.0 * z, 400.0), t.fg, Align2::CENTER_TOP, None);
-        if ui.interact(button, Id::NULL.with(("terminal-reload", &node_id)), Sense::click()).clicked() {
+        // Own (BUGS #591): its screen's paper darker, "Em descanso" in the accent and the control that loads it again.
+        let paper = dialog::custom_paper(terminal).unwrap_or_else(|| background(screen_theme(&theme_of_terminal(terminal), &preferences["defaultTerminalTheme"])).0);
+        if crate::rest::screen(app, ui, screen, z, Some(paper), None, l.reload, Id::NULL.with(("terminal-reload", &node_id))) {
             let _ = app.store.change("terminal.reload", card.workspace_id, vec![json!(id)]);
         }
     } else {

@@ -12,6 +12,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 - Notebooks: a barra do notebook esconde o código de todas as células (só os resultados); um olhinho em cada célula mostra ou esconde o dela.
 - Notebooks: grade perfeita (todas as células do mesmo tamanho) com cadeado (travado, redimensionar uma redimensiona todas; aberto, redimensionar uma vira personalizado); toda a borda do notebook redimensiona; células soltas voltam a se juntar no notebook.
+- Descanso: espaço, terminal, página ou janela de app descansando mostra o próprio fundo mais escuro com "Em descanso" na cor de destaque do tema, e desliga e liga como uma TV antiga.
 
 ### Fixes
 
