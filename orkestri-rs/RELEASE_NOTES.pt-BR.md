@@ -10,11 +10,14 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### New
 
+- Modo chat: agora são cinco visuais, cada um com cara própria: Bolhas, Mensagens (claro, cartões com nome), Foco (lilás, a resposta num painel largo), Minimal (creme, pílulas pequenas) e Terminal; os claros trazem o próprio papel, campo de mensagem junto. Escolha no Editar › Aparência do terminal.
 - Notebooks: código Python colorido (palavras-chave, textos, comentários, números) e autocompletar vindo do próprio kernel, com as variáveis que as células criaram: Ctrl+Espaço, Tab depois de uma palavra ou um ponto abre a lista (setas, Enter). O autocompletar precisa da extensão Jupyter 1.3.0.
 - Notebooks: o @ de um terminal cita o notebook uma vez só ("Notebook"), não cada célula; o agente lê ele inteiro com `orkestri see "Notebook"`.
 
 ### Fixes
 
+- Modo chat: o zoom do canvas aumenta e diminui o chat junto com o card, como qualquer card, em vez das mensagens crescerem dentro dele.
+- App do celular: os avisos do Claude Code sobre ele mesmo ("Auto-update failed… claude doctor") não aparecem mais como mensagem no chat.
 - Orkestri Wire: um computador sem o cloudflared não fica mais só na rede de casa; Ajustes › Wire oferece instalar com um botão, e o app do celular passa a achar o PC fora de casa.
 
 ## 0.1.171 (2026-12-17)

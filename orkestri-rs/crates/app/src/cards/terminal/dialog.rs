@@ -979,15 +979,16 @@ fn look(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, panel: Rect, mut y: f
         y += sample.height() + 16.25;
         // Own (owner request 2026-12-16, BUGS #563): the chat's look, a button each.
         label(u, x, y, if app.texts.english { "Look" } else { "Visual" });
-        let names = if app.texts.english { ["Bubbles", "Cards", "Compact", "Terminal"] } else { ["Bolhas", "Cartões", "Compacto", "Terminal"] };
-        let w = (454.0 - 3.0 * 6.5) / 4.0;
+        // BUGS #604: five, each its picture.
+        let names = if app.texts.english { ["Bubbles", "Messages", "Focus", "Minimal", "Terminal"] } else { ["Bolhas", "Mensagens", "Foco", "Minimal", "Terminal"] };
+        let w = (454.0 - 4.0 * 6.5) / 5.0;
         for (index, (_, stored)) in super::Style::ALL.iter().enumerate() {
             let button = Rect::from_min_size(Pos2::new(x + index as f32 * (w + 6.5), y + 18.5714), Vec2::new(w, 30.0));
             let chosen = d.draft.chat_style == *stored;
-            let hit = u.click(button, ["chat-look-0", "chat-look-1", "chat-look-2", "chat-look-3"][index]);
+            let hit = u.click(button, ["chat-look-0", "chat-look-1", "chat-look-2", "chat-look-3", "chat-look-4"][index]);
             draw::rounded(u.ui, button, 6.125, if chosen { t.accent.gamma_multiply(0.15) } else if hit.hovered() { t.bg_hover } else { Color32::TRANSPARENT },
                 Stroke::new(if chosen { 1.5 } else { 1.0 }, if chosen { t.accent } else { u.field_border() }));
-            let font = if index == 3 { mono(12.0) } else { sans(12.5, 500.0) };
+            let font = if *stored == "terminal" { mono(12.0) } else { sans(12.5, 500.0) };
             u.text(button.center().x, button.center().y - 8.0, 16.0, names[index], font, t.fg, Align2::CENTER_TOP, None);
             if hit.clicked() {
                 d.draft.chat_style = stored.to_string();

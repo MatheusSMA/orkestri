@@ -602,17 +602,33 @@ const NAME_LINE: f32 = 18.0;
 
 /// Own (owner request 2026-12-16, BUGS #563): the looks of the chat view, picked in the terminal's Editar
 /// (`chatStyle`): bubbles with tails (the default), cards, compact, and terminal (monospace, the agent's words bare).
+/// Own (owner request 2026-12-17, BUGS #604: the looks read as one, "outras formas reimaginadas", from four pictures):
+/// each is now its picture, with its own paper: Mensagens (`cards`, light, named cards), Foco (`focus`, lavender, the
+/// agent's answer a wide panel), Minimal (`compact`, cream, small pills with the icon by each), Terminal (dark, mono).
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Style { Bubbles, Cards, Compact, Terminal }
+pub enum Style { Bubbles, Cards, Focus, Compact, Terminal }
 
 impl Style {
-    pub const ALL: [(Style, &'static str); 4] = [(Style::Bubbles, ""), (Style::Cards, "cards"), (Style::Compact, "compact"), (Style::Terminal, "terminal")];
+    pub const ALL: [(Style, &'static str); 5] = [(Style::Bubbles, ""), (Style::Cards, "cards"), (Style::Focus, "focus"), (Style::Compact, "compact"), (Style::Terminal, "terminal")];
     pub fn of(terminal: &Value) -> Style {
         let stored = terminal["chatStyle"].as_str().unwrap_or_default();
         Style::ALL.iter().find(|(_, s)| *s == stored).map_or(Style::Bubbles, |(style, _)| *style)
     }
     /// The terminal's icon in a square box and its name over the first bubble of a run.
     fn named(self) -> bool { matches!(self, Style::Bubbles | Style::Cards) }
+
+    /// BUGS #604: the colours of the look: the theme's for Bubbles and Terminal, a paper of its own for the light ones.
+    fn palette(self, theme: crate::theme::Theme) -> crate::theme::Theme {
+        let c = |hex: u32| Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
+        // paper, raised (the agent's), card (avatar tile, code), hover, ink, muted, border, accent
+        let [paper, raised, card, hover, ink, muted, border, accent] = match self {
+            Style::Bubbles | Style::Terminal => return theme,
+            Style::Cards => [0xfbf7f9, 0xf1edf2, 0xffffff, 0xe9e3ec, 0x2a2230, 0x7a6f80, 0xe0d8e4, 0x8e2a4c],
+            Style::Focus => [0xf6f7fd, 0xeef0fa, 0xffffff, 0xe4e7f7, 0x1f2340, 0x6b7090, 0xd9ddf2, 0x3d4fd8],
+            Style::Compact => [0xfbf8f2, 0xefebe3, 0xffffff, 0xe7e2d6, 0x2b2a25, 0x7b776b, 0xe2ddd0, 0x6b7a3a],
+        }.map(c);
+        crate::theme::Theme { dark: false, terminal_paper: paper, bg_active: raised, bg: card, bg_hover: hover, fg: ink, fg_muted: muted, border, accent, ..theme }
+    }
 }
 
 /// Whether a row opens a run of the agent's bubbles (it then wears the icon and the name).
@@ -764,8 +780,12 @@ fn paper(terminals: &mut Terminals, ui: &egui::Ui, style: Style, at: Pos2, w: f3
         _ if fill.a() == 0 => {}
         _ => {
             let r = Rect::from_min_size(at, Vec2::new(w, h) * scale);
-            ui.painter().rect_filled(r, 12.0 * scale, fill);
-            if style == Style::Terminal { ui.painter().rect_stroke(r, 10.0 * scale, Stroke::new(scale, border), StrokeKind::Inside); }
+            // BUGS #604: Mensagens' cards and Foco's panel are outlined; Minimal's pills are tight.
+            let radius = match style { Style::Focus if !mine => 14.0, Style::Compact => 10.0, _ => 12.0 };
+            ui.painter().rect_filled(r, radius * scale, fill);
+            if style == Style::Terminal || (matches!(style, Style::Cards | Style::Focus) && !mine) {
+                ui.painter().rect_stroke(r, radius * scale, Stroke::new(scale, border), StrokeKind::Inside);
+            }
         }
     }
 }
@@ -1079,7 +1099,9 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
     if level == Level::Inside && !app.terminals.away && card.selected {
         composer(app, ui, card, &id, &title, chat && !unloaded, r, z);
     } else if let Some(dock) = dock {
-        idle_bar(app, ui, dock, z, (chat && !unloaded).then_some(title.as_str()));
+        // BUGS #604: in a light chat look the bar wears the look's paper.
+        let bar = if chat { Style::of(&card.node["content"]["terminal"]).palette(app.theme) } else { app.theme };
+        idle_bar(app, ui, dock, z, (chat && !unloaded).then_some(title.as_str()), bar);
     } else if level == Level::Pinned && !app.terminals.away && card.selected {
         // Pinned, it lies over every card (the page portals it to the canvas's host): drawn with the tool bar, after them.
         app.terminals.pinned = Some((node_id.clone(), id.clone(), title.clone(), chat && !unloaded, r, z));
@@ -1342,14 +1364,16 @@ fn panel_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect, panel: 
 }
 
 fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
-    let t = app.theme;
+    let t = Style::of(&card.node["content"]["terminal"]).palette(app.theme);
     let l = labels(app);
     // BUGS #529: the whole log drawn bigger or smaller, the card's size kept.
     let terminal = &card.node["content"]["terminal"];
     // Own (owner report 2026-12-14, BUGS #558): zoomed out, the log keeps its size on screen (fewer words a line) so
     // it can still be read.
     // Own (owner request 2026-12-16, BUGS #562): the canvas's zoom leaves the log's size alone (it was #558's floor).
-    let z = chat_font_size(terminal, &app.store.state.preferences) / 13.0;
+    // Own (owner request 2026-12-17, BUGS #602: "quando da zoom in ou out ele da crescendo as msgs"): the log scales with
+    // the canvas as every card does, so what the card shows is the same at every zoom.
+    let z = card.zoom * chat_font_size(terminal, &app.store.state.preferences) / 13.0;
     let style = Style::of(terminal);
     let bare = style == Style::Terminal;
     // The rows that start at the icons' column: the agent's, and in the Terminal look the person's too.
@@ -1434,9 +1458,13 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
     // Own (owner report 2026-11-24): the person's words in white or black, whichever reads on the accent (the theme's
     // accent_text is the accent as text on the paper: pink on pink in the main theme).
     let (user_ink, agent_ink) = (if style == Style::Bubbles { ink_on(t.accent) } else { t.fg }, t.fg);
+    // BUGS #604: the person's words on a soft wash of the look's accent over its paper.
+    let wash = |share: f32| t.terminal_paper.lerp_to_gamma(t.accent, share);
     let (user_fill, agent_fill) = match style {
         Style::Bubbles => (t.accent, t.bg_active),
-        Style::Cards | Style::Compact => (t.accent.gamma_multiply(0.22), t.bg_active),
+        Style::Cards => (wash(0.12), t.bg),
+        Style::Focus => (wash(0.1), t.bg_active),
+        Style::Compact => (wash(0.16), t.bg_active),
         Style::Terminal => (t.bg_hover, Color32::TRANSPARENT),
     };
     let look = rich::Look {
@@ -1458,7 +1486,8 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                     let lh = if *mine { 18.25 } else { 18.2 };
                     let room = inner - 48.0 - indent(*mine);
                     let galley = wrapped(ui, value, text_font(13.0), if *mine { user_ink } else { agent_ink }, lh, room - 24.0);
-                    let w = if galley.rows.len() > value.lines().count().max(1) { room } else { galley.size().x + 24.0 };
+                    // BUGS #604: in Foco the agent's answer is a panel as wide as the log.
+                    let w = if galley.rows.len() > value.lines().count().max(1) || (style == Style::Focus && !*mine) { room } else { galley.size().x + 24.0 };
                     let size = (w, galley.rows.len() as f32 * lh + 14.0);
                     if *mine { size } else { head(size) }
                 }
@@ -1472,7 +1501,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                     let full = inner - 24.0 - AVATAR;
                     let h = rich::show(ui, blocks, Pos2::ZERO, (full - 24.0) * z, z, &look, false, &mut tools, Id::NULL) / z;
                     // BUGS #554: a bubble of words ends with them (1 px spare so the lines break as measured).
-                    let w = rich::fit(ui, blocks, (full - 24.0) * z, z, &look).map_or(full, |fit| (fit / z + 24.0 + 1.0).min(full));
+                    let w = if style == Style::Focus { full } else { rich::fit(ui, blocks, (full - 24.0) * z, z, &look).map_or(full, |fit| (fit / z + 24.0 + 1.0).min(full)) };
                     head((w, h + 14.0))
                 }
                 _ => (0.0, 0.0),
@@ -1546,9 +1575,7 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                 let icon = Rect::from_min_size(Pos2::new(rect.left() + 12.0 * z, y), Vec2::splat(28.0 * z));
                 draw::rounded(ui, icon, 8.0 * z, t.bg, Stroke::new(z, t.border));
                 icons.push((icon.center() - Vec2::splat(8.0 * z), avatar_glyph, avatar_tint));
-                if named > 0.0 {
-                    draw::text(ui, rect.left() + (12.0 + AVATAR + 12.0) * z, y + 7.0 * z, NAME_LINE * z, agent_name, sans(13.0 * z, 700.0), agent_ink, Align2::LEFT_TOP, Some((w - 24.0) * z));
-                }
+                // BUGS #604: the name goes over its card, once the card is painted (below).
             } else if words && row.mine() == Some(false) && (opens || style == Style::Compact) {
                 icons.push((Pos2::new(rect.left() + 18.0 * z, y + 8.0 * z), avatar_glyph, avatar_tint));
             } else if words && person_opens {
@@ -1600,6 +1627,11 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                 }
                 Row::Tool { .. } => {
                     let live = line.is_some() && last_tool == Some(index);
+                    // BUGS #604: the light looks put a run of tools on a rounded bar of their paper.
+                    if matches!(style, Style::Cards | Style::Focus | Style::Compact) {
+                        let bar = Rect::from_min_size(Pos2::new(rect.left() + 12.0 * z, y), Vec2::new(w, TOOL_ROW) * z);
+                        ui.painter().rect_filled(bar, 8.0 * z, t.bg_hover);
+                    }
                     paint_tool(&mut app.terminals.opened_tools, ui, Pos2::new(rect.left() + 12.0 * z, y), w, z, row, live, &look, &l);
                 }
                 Row::Rich { .. } => {
@@ -1608,6 +1640,9 @@ fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
                     let blocks = laid.parsed[index].as_deref().unwrap_or_default();
                     rich::show(ui, blocks, Pos2::new(x + 12.0 * z, y + 7.0 * z + named), (w - 24.0) * z, z, &look, true, &mut tools, Id::NULL.with(("chat-rich", &id, index)));
                 }
+            }
+            if named > 0.0 {
+                draw::text(ui, rect.left() + (12.0 + AVATAR + 12.0) * z, y + 7.0 * z, NAME_LINE * z, agent_name, sans(13.0 * z, 700.0), agent_ink, Align2::LEFT_TOP, Some((w - 24.0) * z));
             }
         }
         if let Some(line) = &line {
@@ -2006,8 +2041,8 @@ fn bar_paper(ui: &egui::Ui, rect: Rect, z: f32, t: crate::theme::Theme) {
 
 /// The docked bar of a terminal not being typed to: the clip, the hint and the send arrow, at rest (selecting the card
 /// brings the field).
-fn idle_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, chat: Option<&str>) {
-    let (t, l) = (app.theme, labels(app));
+fn idle_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, chat: Option<&str>, t: crate::theme::Theme) {
+    let l = labels(app);
     bar_paper(ui, rect, z, t);
     let mid = rect.center().y;
     paint_glyph(&mut app.glyphs, ui, "paperclip", Pos2::new(rect.left() + 10.0 * z, mid - 7.0 * z), 14.0 * z, 2.0, t.fg_muted);
@@ -2022,9 +2057,10 @@ fn idle_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, chat: Option<&
 /// Shift+Enter makes a new line; Esc stops the agent (docked) or puts it away (pinned).
 #[allow(clippy::too_many_arguments)]
 fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str, chat: bool, r: Rect, z: f32) {
-    let t = app.theme;
     let l = labels(app);
     let pinned = app.terminals.level == Level::Pinned;
+    // BUGS #604: docked under a chat in a light look, the field wears the look's paper.
+    let t = if chat && !pinned { Style::of(&card.node["content"]["terminal"]).palette(app.theme) } else { app.theme };
     // Pinned, it keeps its size on the screen whatever the zoom: 560 wide, 12 under the card, centred.
     let k = if pinned { 1.0 } else { z };
     let draft = app.terminals.drafts.get(id).cloned().unwrap_or_default();

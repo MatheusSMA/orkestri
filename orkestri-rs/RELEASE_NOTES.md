@@ -24,11 +24,14 @@ outside a bullet list, or an extension bullet without its id.
 
 ### New
 
+- Chat mode: the looks are now five and each its own: Bubbles, Messages (light, named cards), Focus (lavender, the answer in a wide panel), Minimal (cream, small pills) and Terminal; the light ones bring their own paper, message field included. Pick one in the terminal's Edit › Appearance.
 - Notebooks: Python code in colour (keywords, strings, comments, numbers), and completion from the kernel itself, with the variables your cells made: Ctrl+Space, Tab after a word, or a dot opens the list (arrows, Enter). Completion needs the Jupyter extension 1.3.0.
 - Notebooks: the @ of a terminal names the notebook once ("Notebook"), not each of its cells; the agent reads it whole with `orkestri see "Notebook"`.
 
 ### Fixes
 
+- Chat mode: zooming the canvas scales the chat with its card, as every card, instead of the messages growing inside it.
+- Phone app: Claude Code's notices about itself ("Auto-update failed… claude doctor") no longer show as messages in the chat.
 - Orkestri Wire: a computer without cloudflared no longer stays home-only; Settings › Wire offers to install it with one button, and the phone app then reaches the PC away from home.
 
 ## 0.1.171 (2026-12-17)

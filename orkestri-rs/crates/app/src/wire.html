@@ -546,6 +546,9 @@ const U = 0.3;
 // says. "> " / "› " lines are what was asked. Frames, spinners and status lines are left out.
 // Codex' footer ("gpt-5 medium · C:\work · title") is a status line too (BUGS #345).
 const NOISE = /^\s{0,2}(gpt|o\d|codex|claude|gemini)[\w.\-]* (minimal|low|medium|high|xhigh)\b.*·|\bf\d+ to view|press up to edit|queued messages?|esc to interrupt|\? for shortcuts|bypass permissions|auto-accept|shift\+tab|ctrl\+\w to |context left|tokens? (used|left)|^\s*\d+% /i;
+// Own (owner 2026-12-17, BUGS #603, a phone screenshot): Claude Code's own notices about itself ("✘ Auto-update failed:
+// claude.exe in use (close other Claude Code sessions, including VS Code) · Run claude doctor") are not the conversation.
+const NOTICE = /^\s*[✘✗✓✔]?\s*(auto-?update (failed|installed)|update (available|installed)|claude\.exe in use)|\bclaude doctor\b|including VS Code\)/i;
 const TOOK = /^\s*[✻✶✳✢✽❊❋✺✹∗⋆*·]\s+(\p{L}+ed for \d+(?:h|m|s|ms)\b.*)$/u;
 const TOOL = /^(Bash|Read|Edit|Update|Write|MultiEdit|Search|Grep|Glob|Fetch|WebFetch|WebSearch|Task|Agent|TodoWrite|NotebookEdit|Skill|Ran|Running|Explored|Edited|Added|Deleted|Listed|Called|List|Read|Search|mcp__\w+|[A-Z][A-Za-z_]+\()/;
 function blocks(lines) {
@@ -557,6 +560,7 @@ function blocks(lines) {
     if (/^\s*[╰└]─/.test(rawLine)) { boxed = false; continue; }
     if (boxed) continue;
     const l = rawLine.replace(/\s+$/, "");
+    if (NOTICE.test(l)) { cur = null; continue; }
     if (NOISE.test(l)) {
       // The input field's own line (Codex' "› Ask something" above its status line) is not a message.
       if (cur && cur.kind === "user" && cur.body.length === 1 && out[out.length - 1] === cur && /context left|\? for shortcuts/i.test(l)) out.pop();
