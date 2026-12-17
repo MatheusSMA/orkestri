@@ -619,6 +619,15 @@ impl Canvas {
             let lay = |head: Frame| -> Vec<Frame> {
                 cards::notebook_cell::grid((head.x, head.y, head.width), &heights, columns).into_iter().zip(&heights).map(|((x, y), h)| Frame { x, y, width: head.width, height: *h }).collect()
             };
+            // Own (owner report 2026-12-16, BUGS #582): "quando mexo fica todo zuado, com mais de duas colunas": the right
+            // edge pulled by d widened every cell by d, so the edge ran ahead of the pointer by the number of columns. The
+            // pull is shared: each cell takes d / columns (canvas `drag_moved`, the columns kept here).
+            if self.gesture.is_none() {
+                self.notebook_grip = None;
+            }
+            if let Some(grip) = self.notebook_grip.as_mut().filter(|g| g.0 == id) {
+                grip.1 = columns;
+            }
             // Owner request 2026-12-16: while a cell of it is moved or resized, the others take their places at once.
             let held = match &self.gesture { Some(Gesture::Drag { node, moved: true, .. }) => chain.iter().position(|c| c == node), _ => None };
             if let Some(k) = held {
@@ -642,8 +651,12 @@ impl Canvas {
             draw::rounded(w, frame, 14.0 * z, t.fg.gamma_multiply(0.035), Stroke::new(if picked { 1.5 * z } else { z }, if picked { t.accent } else { t.border }));
             // The arrows: along a row from the right of one to the left of the next, else down from its foot to the gap
             // over the next row, across, and down.
-            for pair in frames.windows(2) {
+            // Own (owner request 2026-12-16, BUGS #582): "as setas mais visíveis e animação quando passa de um para o outro":
+            // thicker and lighter; the one into the cell that runs now carries light along it.
+            let now = w.input(|i| i.time) as f32;
+            for (k, pair) in frames.windows(2).enumerate() {
                 let (a, n) = (pair[0], pair[1]);
+                let flowing = crate::notebook::live(&chain[k + 1]).is_some_and(|l| l.running);
                 let path: Vec<(f64, f64)> = if (a.y - n.y).abs() < 1.0 {
                     vec![(a.x + a.width + 3.0, a.y + 15.0), (n.x - 3.0, n.y + 15.0)]
                 } else {
@@ -652,13 +665,30 @@ impl Canvas {
                     if (ax - nx).abs() < 1.0 { vec![(ax, a.y + a.height + 3.0), (nx, n.y - 3.0)] } else { vec![(ax, a.y + a.height + 3.0), (ax, gap), (nx, gap), (nx, n.y - 3.0)] }
                 };
                 let points: Vec<Pos2> = path.iter().map(|(x, y)| self.to_screen(rect, *x, *y)).collect();
-                w.painter().add(Shape::line(points.clone(), Stroke::new(1.5 * z, t.fg_muted)));
+                let ink = if flowing { t.accent } else { t.fg.gamma_multiply(0.55) };
+                let thick = (2.5 * z).max(1.5);
+                w.painter().add(Shape::line(points.clone(), Stroke::new(thick, ink)));
                 let (p, q) = (points[points.len() - 2], points[points.len() - 1]);
-                let back = (p - q).normalized() * 7.0 * z;
+                let back = (p - q).normalized() * (10.0 * z).max(6.0);
                 let side = Vec2::new(-back.y, back.x) * 0.6;
-                w.painter().add(Shape::convex_polygon(vec![q, q + back + side, q + back - side], t.fg_muted, Stroke::NONE));
+                w.painter().add(Shape::convex_polygon(vec![q, q + back + side, q + back - side], ink, Stroke::NONE));
+                if flowing {
+                    // Three lights running along the arrow, one after another, toward the cell that runs.
+                    let lengths: Vec<f32> = points.windows(2).map(|s| (s[1] - s[0]).length()).collect();
+                    let total: f32 = lengths.iter().sum();
+                    for d in 0..3 {
+                        let mut at = ((now / 1.1 + d as f32 / 3.0).fract()) * total;
+                        let spot = points.windows(2).zip(&lengths).find_map(|(s, l)| if at <= *l { Some(s[0] + (s[1] - s[0]) * (at / l.max(0.001))) } else { at -= l; None });
+                        if let Some(c) = spot {
+                            w.painter().circle_filled(c, thick * 2.6, t.accent.gamma_multiply(0.25));
+                            w.painter().circle_filled(c, thick * 1.3, Color32::WHITE.gamma_multiply(0.9));
+                        }
+                    }
+                    w.ctx().request_repaint();
+                }
             }
-            // The bar over the frame.
+            // The bar over the frame. Own (BUGS #582): never smaller than at 75 %, so it can be pressed zoomed out.
+            let z = z.clamp(0.75, 1.25);
             let h = 24.0 * z;
             let top = frame.top() - h - 6.0 * z;
             let name = if english { format!("Notebook · {} cells", chain.len()) } else { format!("Notebook · {} células", chain.len()) };
@@ -703,13 +733,15 @@ impl Canvas {
                 let _ = app.store.change("node.patch", &scene.id, vec![json!(id), json!({ "content": { "kind": "notebookCell", "patch": { "notebook": false } } })]);
             }
             // The grip on the right edge: the cells' width.
-            let grip = Rect::from_center_size(Pos2::new(frame.right(), frame.center().y), Vec2::new(12.0 * z, 48.0 * z));
+            // Own (BUGS #582): the whole right edge takes the press; its mark stays in the middle.
+            let grip = Rect::from_min_max(Pos2::new(frame.right() - 6.0 * z, frame.top()), Pos2::new(frame.right() + 6.0 * z, frame.bottom()));
             let pulled = own.hit(w, grip, ("notebook-width", &id), Sense::drag());
+            let mark = Rect::from_center_size(Pos2::new(frame.right(), frame.center().y), Vec2::new(12.0 * z, 48.0 * z));
             if pulled.hovered() || pulled.dragged() {
                 w.ctx().set_cursor_icon(CursorIcon::ResizeHorizontal);
             }
-            draw::rounded(w, grip.shrink2(Vec2::new(4.0 * z, 8.0 * z)), 3.0 * z, if pulled.hovered() || pulled.dragged() { t.fg_muted } else { t.border }, Stroke::NONE);
-            self.notebook_bars.push((id.clone(), grab, grip, chain.clone()));
+            draw::rounded(w, mark.shrink2(Vec2::new(4.0 * z, 8.0 * z)), 3.0 * z, if pulled.hovered() || pulled.dragged() { t.fg_muted } else { t.border }, Stroke::NONE);
+            self.notebook_bars.push((id.clone(), grab, grip, chain.clone(), frame));
         }
     }
 

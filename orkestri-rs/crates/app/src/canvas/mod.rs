@@ -304,7 +304,10 @@ pub struct Canvas {
     notebook_width: Option<(String, f64)>,
     /// BUGS #571: each notebook's first cell, its bar's name and its grip (as drawn last frame), and its cells: a press
     /// there moves them all, or widens the first, as a group's pill does.
-    notebook_bars: Vec<(String, Rect, Rect, Vec<String>)>,
+    /// Own (owner report 2026-12-16, BUGS #582): and the frame, whose empty part moves them too.
+    notebook_bars: Vec<(String, Rect, Rect, Vec<String>, Rect)>,
+    /// BUGS #582: the notebook whose right edge is being pulled (its first cell): the pull is shared by its columns.
+    notebook_grip: Option<(String, usize)>,
     /// BUGS #571: each notebook cell's notebook this frame: its first cell's id and its frame (where links to it end).
     notebook_of: HashMap<String, (String, Frame)>,
     drop_on: Option<DropOn>,
@@ -1001,15 +1004,19 @@ impl Canvas {
         let world = self.to_canvas(rect, p);
         // Own (BUGS #571): a notebook's bar moves its cells, its grip widens them (through its first cell).
         if *class == Class::Mine && left
-            && let Some((head, grab, _, chain)) = self.notebook_bars.iter().rev().find(|(_, g, r, _)| g.contains(p) || r.contains(p)).cloned()
+            && let Some((head, grab, grip, chain, _)) = self.notebook_bars.iter().rev()
+                .find(|(_, g, r, _, f)| g.contains(p) || r.contains(p) || (f.contains(p) && !scene.cards.iter().any(|(_, c)| c.contains(world.0, world.1)))).cloned()
         {
-            if grab.contains(p) {
+            // Own (owner report 2026-12-16, BUGS #582): "não consigo clicar na parte vazia do grupo de jupyters": the
+            // empty part of its frame moves it as its bar does.
+            if !grip.contains(p) {
                 let free: Vec<String> = chain.iter().filter(|id| scene.node(id).is_some_and(|n| n["isLocked"] != true)).cloned().collect();
                 if let Some(first) = free.first().cloned() {
                     self.drag_node(scene, &first, p, None, Some(free));
                 }
             } else {
                 self.drag_node(scene, &head, p, RESIZE.iter().position(|r| r.0 == "r"), None);
+                self.notebook_grip = Some((head.clone(), 0));
             }
             self.selected = chain;
             return;
@@ -1370,8 +1377,11 @@ impl Canvas {
     }
 
     fn drag_moved(&mut self, scene: &Scene, p: Pos2, now: f64) {
+        let grip = self.notebook_grip.clone();
         let Some(Gesture::Drag { node, resize, starts, start, zoom, grab, moved }) = &mut self.gesture else { return };
         let (dx, dy) = ((p.x - start.x) as f64 / *zoom, (p.y - start.y) as f64 / *zoom);
+        // Own (BUGS #582): a notebook's right edge pulled: every column widens, so each takes its share of the pull.
+        let dx = match grip { Some((head, columns)) if head == *node && columns > 1 && resize.is_some() => dx / columns as f64, _ => dx };
         if !*moved && dx.abs() + dy.abs() < 2.0 {
             return;
         }

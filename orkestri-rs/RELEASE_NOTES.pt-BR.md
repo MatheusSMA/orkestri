@@ -6,6 +6,13 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.168 (2026-12-16)
+
+### Fixes
+
+- Notebooks: puxar a borda direita acompanha o mouse com qualquer número de colunas; a borda inteira pode ser puxada; a parte vazia do quadro move o notebook; a barra continua usável com zoom afastado.
+- Notebooks: setas mais grossas, e a que chega na célula que está rodando acende e leva uma luz andando.
+
 ## 0.1.167 (2026-12-16)
 
 ### New
