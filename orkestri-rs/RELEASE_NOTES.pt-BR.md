@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.174 (2026-12-17)
+
+### New
+
+- Notebook: a célula rodando mostra isso: uma energia na cor do tema gira pela borda até terminar; a seta para a próxima célula acende uma vez, na passagem.
+
 ## 0.1.173 (2026-12-17)
 
 ### Fixes

@@ -397,7 +397,54 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         // for them, grew back, every frame. What is there is the outputs' own rect.
         super::fit(app, card, code_h - code.height() + scrolled.content_size.y - inner.height());
     }
+    // Own (owner request 2026-12-17, BUGS #607): "depois que passar pra uma célula ela fica com alguma animação da cor do
+    // tema mostrando que tá carregando": once the run has come down the arrow (the first cell at once), energy runs
+    // round the cell's edge until it is done.
+    if let Some(since) = live.as_ref().filter(|l| l.running).and_then(|l| l.since)
+        && (chain.first() == Some(&id) || since.elapsed().as_secs_f32() >= passage(app))
+    {
+        energy(ui, r, z, t.accent, ui.input(|i| i.time) as f32);
+        ui.ctx().request_repaint();
+    }
     add_button(app, ui, card, &id);
+}
+
+/// How long the run takes down the arrow into the next cell: one way of the connections' animation, else 0.9 s.
+pub fn passage(app: &App) -> f32 {
+    let anim = crate::canvas::flight::setting(&app.store.state.preferences, &app.themes.backdrop[2]);
+    if anim.moves() { (anim.ms / 2000.0).max(0.3) } else { 0.9 }
+}
+
+/// A running cell: its edge breathes in `color` while a bright head with a fading tail goes round it.
+fn energy(ui: &Ui, r: Rect, z: f32, color: Color32, now: f32) {
+    let painter = ui.painter().with_clip_rect(r.expand(16.0 * z));
+    let rad = 8.125 * z;
+    let mut edge = vec![];
+    for (c, from) in [(Pos2::new(r.right() - rad, r.top() + rad), -90.0f32), (Pos2::new(r.right() - rad, r.bottom() - rad), 0.0), (Pos2::new(r.left() + rad, r.bottom() - rad), 90.0), (Pos2::new(r.left() + rad, r.top() + rad), 180.0)] {
+        for s in 0..=6 {
+            let a = (from + 15.0 * s as f32).to_radians();
+            edge.push(c + Vec2::new(a.cos(), a.sin()) * rad);
+        }
+    }
+    edge.push(edge[0]);
+    let breath = 0.5 + 0.5 * (now * 3.0).sin();
+    painter.add(egui::Shape::closed_line(edge.clone(), egui::Stroke::new(6.0 * z, color.gamma_multiply(0.08 + 0.1 * breath))));
+    painter.add(egui::Shape::closed_line(edge.clone(), egui::Stroke::new(1.5 * z, color.gamma_multiply(0.45 + 0.3 * breath))));
+    let total = crate::canvas::flight::length(&edge);
+    let twice: Vec<Pos2> = edge.iter().chain(&edge[1..]).copied().collect();
+    let head = (now / 1.6).fract() * total + total;
+    let tail = total * 0.3;
+    for i in 0..32 {
+        let fade = (i + 1) as f32 / 32.0;
+        let part = crate::canvas::flight::slice(&twice, head - tail * (1.0 - i as f32 / 32.0), head - tail * (1.0 - fade));
+        if part.len() > 1 {
+            painter.add(egui::Shape::line(part.clone(), egui::Stroke::new((4.0 + 8.0 * fade) * z, color.gamma_multiply(0.12 * fade * fade))));
+            painter.add(egui::Shape::line(part, egui::Stroke::new((1.5 + 2.0 * fade) * z, color.lerp_to_gamma(Color32::WHITE, 0.3 * fade).gamma_multiply(fade))));
+        }
+    }
+    let at = crate::canvas::flight::slice(&twice, head, head + 1.0).first().copied().unwrap_or(edge[0]);
+    painter.circle_filled(at, 7.0 * z, color.gamma_multiply(0.3));
+    painter.circle_filled(at, 3.0 * z, Color32::WHITE.gamma_multiply(0.9));
 }
 
 /// Own (owner request 2026-12-17, BUGS #601): the completion list of the cell that has the keyboard: its asked answer,

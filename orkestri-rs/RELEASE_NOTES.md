@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.174 (2026-12-17)
+
+### New
+
+- Notebook: a running cell shows it: energy in the theme's colour runs round its edge until it is done; the arrow into the next cell carries the run once as it passes on.
+
 ## 0.1.173 (2026-12-17)
 
 ### Fixes

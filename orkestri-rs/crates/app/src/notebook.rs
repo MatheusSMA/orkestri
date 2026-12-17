@@ -251,6 +251,8 @@ pub struct Live {
     pub count: Option<i64>,
     pub running: bool,
     pub queued: bool,
+    /// When it began to run (BUGS #607: the arrow carries the run for one trip, then the cell shows it).
+    pub since: Option<std::time::Instant>,
 }
 
 struct Session {
@@ -404,7 +406,7 @@ fn run_now(r: Run) -> Result<String, String> {
         {
             let mut a = all();
             let l = a.live.entry(id.clone()).or_default();
-            *l = Live { running: true, ..Default::default() };
+            *l = Live { running: true, since: Some(std::time::Instant::now()), ..Default::default() };
             repaint(&a);
         }
         let (outputs, count, ok) = execute(&kernel, id, code);

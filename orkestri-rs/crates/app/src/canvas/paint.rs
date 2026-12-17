@@ -710,7 +710,10 @@ impl Canvas {
                     continue;
                 }
                 let (a, n) = (pair[0], pair[1]);
-                let flowing = crate::notebook::live(&chain[k + 1]).is_some_and(|l| l.running);
+                // BUGS #607: the arrow carries the run once, as it passes; then the cell itself shows it running.
+                let trip = cards::notebook_cell::passage(app);
+                let into = crate::notebook::live(&chain[k + 1]).filter(|l| l.running).and_then(|l| l.since).map(|s| s.elapsed().as_secs_f32() / trip).filter(|d| *d < 1.0);
+                let flowing = into.is_some();
                 // BUGS #592: along a row, at the middle of the shorter cell; to the next row, through the middle of the gap.
                 let path: Vec<(f64, f64)> = if (a.y - n.y).abs() < 1.0 {
                     let mid = a.y + a.height.min(n.height) / 2.0;
@@ -730,9 +733,9 @@ impl Canvas {
                 w.painter().add(Shape::convex_polygon(vec![q, q + back + side, q + back - side], ink, Stroke::NONE));
                 // BUGS #592: the run passing on to the next cell moves along its arrow as a message along a link (the
                 // connections' animation, as chosen in the settings); with that off, three lights.
-                if flowing && anim.moves() {
-                    let cycle = (anim.ms as f32 / 1000.0).max(0.3);
-                    flight::paint(w.painter(), &points, true, anim, (now / cycle).fract(), t.link_active(), z);
+                if let Some(done) = into.filter(|_| anim.moves()) {
+                    // One way only: the first half of a flight's time is its way there.
+                    flight::paint(w.painter(), &points, true, anim, done * 0.5, t.link_active(), z);
                     w.ctx().request_repaint();
                 } else if flowing {
                     // Three lights running along the arrow, one after another, toward the cell that runs.
