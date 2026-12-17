@@ -1364,13 +1364,16 @@ then Orkestri's own code, and an extension **unlocks** it and brings what it run
 can rely on:
 
 - **The card**: kind `notebookCell`, fields `{ name, code, outputs, executionCount }`; `outputs` in nbformat 4's shape
-  (`stream`, `execute_result`, `display_data` with `text/plain` and `image/png`, `error` with its `traceback`), kept
+  (`stream`, `execute_result`, `display_data` with `text/plain`, `image/png` and `text/html`, `error` with its `traceback`; an
+  HTML table, pandas' DataFrame, is drawn as a table, BUGS #610), kept
   trimmed (each text to its last 20 000 characters, pictures dropped first when a cell's outputs pass 200 000).
 - **Pipelines**: two cells linked with the canvas's Conectar make `cellConnections` `{ cellNodeIdA, cellNodeIdB }` (A
   runs before B). The cells of one connected chain share one kernel (variables flow down the chain) and run in link
   order (a cell after every cell linked into it; ties top to bottom). `ork_core::cells` has the rules (`chains`,
   `describe`, `kept`, `to_ipynb` / `from_ipynb`). In the simple view a pipeline and the terminal linked to it are one
-  tab group, and "+" makes a cell.
+  tab group, and "+" makes a cell. A chain of two or more is one notebook: in the `@` menu one Notebook row names it
+  whole, its arrow lists its cells to name one (BUGS #611); `orkestri see` gives either. A custom notebook keeps its
+  cells where they are dropped, the perfect grid lays them out (BUGS #608).
 - **Growing a pipeline** (owner request 2026-11-19, BUGS #90): the "+" on a cell's bottom edge (while the pointer is
   over it), "Adicionar célula abaixo" in the menu of its header's glyph, or Alt+Enter in its code (which runs it first,
   as in Jupyter) adds the next cell: under it and as wide, linked after it; in the middle of a pipeline between it and
