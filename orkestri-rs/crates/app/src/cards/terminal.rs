@@ -603,8 +603,9 @@ const NAME_LINE: f32 = 18.0;
 /// Own (owner request 2026-12-16, BUGS #563): the looks of the chat view, picked in the terminal's Editar
 /// (`chatStyle`): bubbles with tails (the default), cards, compact, and terminal (monospace, the agent's words bare).
 /// Own (owner request 2026-12-17, BUGS #604: the looks read as one, "outras formas reimaginadas", from four pictures):
-/// each is now its picture, with its own paper: Mensagens (`cards`, light, named cards), Foco (`focus`, lavender, the
-/// agent's answer a wide panel), Minimal (`compact`, cream, small pills with the icon by each), Terminal (dark, mono).
+/// each is now its picture in the theme's colours (owner 2026-12-17: "devem seguir a cor do tema"): Mensagens (`cards`,
+/// outlined named cards), Foco (`focus`, the agent's answer a wide panel), Minimal (`compact`, small pills with the icon
+/// by each), Terminal (monospace); each with its picture's message bar (`bar_look`).
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Style { Bubbles, Cards, Focus, Compact, Terminal }
 
@@ -616,19 +617,6 @@ impl Style {
     }
     /// The terminal's icon in a square box and its name over the first bubble of a run.
     fn named(self) -> bool { matches!(self, Style::Bubbles | Style::Cards) }
-
-    /// BUGS #604: the colours of the look: the theme's for Bubbles and Terminal, a paper of its own for the light ones.
-    fn palette(self, theme: crate::theme::Theme) -> crate::theme::Theme {
-        let c = |hex: u32| Color32::from_rgb((hex >> 16) as u8, (hex >> 8) as u8, hex as u8);
-        // paper, raised (the agent's), card (avatar tile, code), hover, ink, muted, border, accent
-        let [paper, raised, card, hover, ink, muted, border, accent] = match self {
-            Style::Bubbles | Style::Terminal => return theme,
-            Style::Cards => [0xfbf7f9, 0xf1edf2, 0xffffff, 0xe9e3ec, 0x2a2230, 0x7a6f80, 0xe0d8e4, 0x8e2a4c],
-            Style::Focus => [0xf6f7fd, 0xeef0fa, 0xffffff, 0xe4e7f7, 0x1f2340, 0x6b7090, 0xd9ddf2, 0x3d4fd8],
-            Style::Compact => [0xfbf8f2, 0xefebe3, 0xffffff, 0xe7e2d6, 0x2b2a25, 0x7b776b, 0xe2ddd0, 0x6b7a3a],
-        }.map(c);
-        crate::theme::Theme { dark: false, terminal_paper: paper, bg_active: raised, bg: card, bg_hover: hover, fg: ink, fg_muted: muted, border, accent, ..theme }
-    }
 }
 
 /// Whether a row opens a run of the agent's bubbles (it then wears the icon and the name).
@@ -1099,9 +1087,8 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
     if level == Level::Inside && !app.terminals.away && card.selected {
         composer(app, ui, card, &id, &title, chat && !unloaded, r, z);
     } else if let Some(dock) = dock {
-        // BUGS #604: in a light chat look the bar wears the look's paper.
-        let bar = if chat { Style::of(&card.node["content"]["terminal"]).palette(app.theme) } else { app.theme };
-        idle_bar(app, ui, dock, z, (chat && !unloaded).then_some(title.as_str()), bar);
+        let look = if chat { Style::of(&card.node["content"]["terminal"]) } else { Style::Bubbles };
+        idle_bar(app, ui, dock, z, (chat && !unloaded).then_some(title.as_str()), look);
     } else if level == Level::Pinned && !app.terminals.away && card.selected {
         // Pinned, it lies over every card (the page portals it to the canvas's host): drawn with the tool bar, after them.
         app.terminals.pinned = Some((node_id.clone(), id.clone(), title.clone(), chat && !unloaded, r, z));
@@ -1364,7 +1351,7 @@ fn panel_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect, panel: 
 }
 
 fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {
-    let t = Style::of(&card.node["content"]["terminal"]).palette(app.theme);
+    let t = app.theme;
     let l = labels(app);
     // BUGS #529: the whole log drawn bigger or smaller, the card's size kept.
     let terminal = &card.node["content"]["terminal"];
@@ -2041,15 +2028,49 @@ fn bar_paper(ui: &egui::Ui, rect: Rect, z: f32, t: crate::theme::Theme) {
 
 /// The docked bar of a terminal not being typed to: the clip, the hint and the send arrow, at rest (selecting the card
 /// brings the field).
-fn idle_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, chat: Option<&str>, t: crate::theme::Theme) {
-    let l = labels(app);
+fn idle_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, chat: Option<&str>, look: Style) {
+    let (t, l) = (app.theme, labels(app));
     bar_paper(ui, rect, z, t);
     let mid = rect.center().y;
-    paint_glyph(&mut app.glyphs, ui, "paperclip", Pos2::new(rect.left() + 10.0 * z, mid - 7.0 * z), 14.0 * z, 2.0, t.fg_muted);
+    let clip = Rect::from_center_size(Pos2::new(rect.left() + 17.0 * z, mid), Vec2::splat(19.5 * z));
+    let send = Rect::from_center_size(Pos2::new(rect.right() - 17.75 * z, mid), Vec2::splat(19.5 * z));
+    let filled = bar_look(ui, look, rect, clip, send.left() - 6.0 * z, send, z, t, false);
+    paint_glyph(&mut app.glyphs, ui, "paperclip", clip.center() - Vec2::splat(7.0 * z), 14.0 * z, 2.0, t.fg_muted);
     let hint = chat.map_or_else(|| l.quick_hint.to_owned(), |name| l.chat_hint.replace("{}", name));
-    let right = rect.right() - 30.0 * z;
-    draw::text(ui, rect.left() + 34.0 * z, mid - 10.0 * z, 20.0 * z, &hint, sans(13.0 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some((right - rect.left() - 40.0 * z).max(0.0)));
-    paint_glyph(&mut app.glyphs, ui, "send", Pos2::new(right + 6.0 * z, mid - 7.0 * z), 14.0 * z, 2.0, ink(t.fg_muted, 0.6));
+    let right = send.left() - 10.0 * z;
+    draw::text(ui, rect.left() + 34.0 * z, mid - 10.0 * z, 20.0 * z, &hint, sans(13.0 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some((right - rect.left() - 34.0 * z).max(0.0)));
+    paint_glyph(&mut app.glyphs, ui, "send", send.center() - Vec2::splat(7.0 * z), 14.0 * z, 2.0, if filled { ink_on(t.accent).gamma_multiply(0.85) } else { ink(t.fg_muted, 0.6) });
+}
+
+/// Own (owner request 2026-12-17, BUGS #605: "o importante é a barra de envio ser parecida com as imagens", in the
+/// theme's colours): the message bar of each chat look, under its clip, field and send: Terminal a boxed field between
+/// the clip and a bare accent send; Mensagens one pill holding the clip, the field and a filled send; Foco and Minimal a
+/// boxed field with a filled send beside it (`field_end` is where the field ends). True when the send is filled.
+#[allow(clippy::too_many_arguments)]
+fn bar_look(ui: &egui::Ui, look: Style, rect: Rect, clip: Rect, field_end: f32, send: Rect, z: f32, t: crate::theme::Theme, ready: bool) -> bool {
+    let (top, bottom) = (rect.bottom() - (DOCK - 5.0) * z, rect.bottom() - 5.0 * z);
+    let top = top.min(rect.top() + 5.0 * z);
+    let boxed = |left: f32, right: f32, radius: f32| {
+        let r = Rect::from_min_max(Pos2::new(left, top), Pos2::new(right, bottom));
+        draw::rounded(ui, r, radius, t.bg_hover, Stroke::new(z, t.border_strong));
+    };
+    let fill_send = |radius: f32| {
+        let r = send.expand(4.0 * z);
+        draw::rounded(ui, r, radius, if ready { t.accent } else { t.accent.gamma_multiply(0.55) }, Stroke::NONE);
+    };
+    match look {
+        Style::Bubbles => return false,
+        Style::Terminal => boxed(clip.right() + 4.0 * z, send.right() + 5.0 * z, 9.0 * z),
+        Style::Cards => {
+            boxed(clip.left() - 4.0 * z, send.right() + 6.0 * z, ((bottom - top) / 2.0).min(14.0 * z));
+            fill_send(8.0 * z);
+        }
+        Style::Focus | Style::Compact => {
+            boxed(clip.left() - 4.0 * z, field_end, if look == Style::Focus { 7.0 * z } else { 11.0 * z });
+            fill_send(if look == Style::Focus { 6.0 * z } else { 9.0 * z });
+        }
+    }
+    !matches!(look, Style::Terminal)
 }
 
 /// The prompt composer: a round field over the foot of the screen (or pinned under the card). Enter sends what was
@@ -2059,8 +2080,9 @@ fn idle_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, chat: Option<&
 fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str, chat: bool, r: Rect, z: f32) {
     let l = labels(app);
     let pinned = app.terminals.level == Level::Pinned;
-    // BUGS #604: docked under a chat in a light look, the field wears the look's paper.
-    let t = if chat && !pinned { Style::of(&card.node["content"]["terminal"]).palette(app.theme) } else { app.theme };
+    let t = app.theme;
+    // BUGS #605: docked under a chat, the bar of its look.
+    let look = if chat && !pinned { Style::of(&card.node["content"]["terminal"]) } else { Style::Bubbles };
     // Pinned, it keeps its size on the screen whatever the zoom: 560 wide, 12 under the card, centred.
     let k = if pinned { 1.0 } else { z };
     let draft = app.terminals.drafts.get(id).cloned().unwrap_or_default();
@@ -2099,13 +2121,19 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
     }
     ui.interact(rect, Id::NULL.with(("composer-frame", id)), Sense::click());
     let bottom = rect.bottom() - (1.0 + 7.25) * k;
-    let clip = Rect::from_min_size(Pos2::new(rect.left() + 8.0 * k, bottom - 19.5 * k), Vec2::splat(19.5 * k));
-    composer::clip(app, ui, id, clip, k, l.attach);
-    let send = Rect::from_min_size(Pos2::new(rect.right() - 8.0 * k - 19.5 * k, bottom - 19.5 * k), Vec2::splat(19.5 * k));
+    // BUGS #605: a filled send of a chat look takes a little more room.
+    let inset = if look == Style::Bubbles { 8.0 } else { 12.0 };
+    let clip = Rect::from_min_size(Pos2::new(rect.left() + inset * k, bottom - 19.5 * k), Vec2::splat(19.5 * k));
+    let send = Rect::from_min_size(Pos2::new(rect.right() - inset * k - 19.5 * k, bottom - 19.5 * k), Vec2::splat(19.5 * k));
     // Own (owner request 2026-11-24, BUGS #192): the microphone (dictation into this field) and the speaker (the agent's
     // replies read aloud), left of the send arrow.
-    let mic = Rect::from_min_size(Pos2::new(send.left() - 6.0 * k - 19.5 * k, send.top()), send.size());
+    let gap = if matches!(look, Style::Focus | Style::Compact) { 14.0 } else { 6.0 };
+    let mic = Rect::from_min_size(Pos2::new(send.left() - gap * k - 19.5 * k, send.top()), send.size());
     let speaker = Rect::from_min_size(Pos2::new(mic.left() - 4.0 * k - 19.5 * k, send.top()), send.size());
+    let draft_ready = !draft.chars().filter(|c| composer::marked(*c).is_none()).collect::<String>().trim().is_empty()
+        || app.terminals.composer.attachments.get(id).is_some_and(|a| a.iter().any(|a| a.kind != "gone"));
+    let filled = bar_look(ui, look, rect, clip, mic.right() + 5.0 * k, send, k, t, draft_ready);
+    composer::clip(app, ui, id, clip, k, l.attach);
     voice_tools(app, ui, card, id, mic, speaker, k);
     let field = Rect::from_min_max(Pos2::new(clip.right() + 6.5 * k, rect.top() + k), Pos2::new(speaker.left() - 6.5 * k - problem_w, rect.bottom() - k));
     let text_rect = field.shrink2(Vec2::new(4.875 * k, 7.0 * k));
@@ -2152,7 +2180,9 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
     let attached = app.terminals.composer.attachments.get(id).cloned().unwrap_or_default();
     let plain: String = text.chars().filter(|c| composer::marked(*c).is_none()).collect();
     let ready = !plain.trim().is_empty() || attached.iter().any(|a| a.kind != "gone");
-    if !pinned {
+    if filled {
+        paint_glyph(&mut app.glyphs, ui, "send", send.center() - Vec2::splat(7.0 * k), 14.0 * k, 2.0, ink_on(t.accent));
+    } else if !pinned {
         paint_glyph(&mut app.glyphs, ui, "send", send.center() - Vec2::splat(7.0 * k), 14.0 * k, 2.0, if ready { t.accent } else { t.fg_muted });
     } else if ready {
         ui.painter().circle_filled(send.center(), send.width() / 2.0, t.accent);

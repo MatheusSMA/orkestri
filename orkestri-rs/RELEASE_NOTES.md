@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.173 (2026-12-17)
+
+### Fixes
+
+- Chat mode: the new looks follow the theme's colours again, and each has the message bar of its picture: a pill with a filled send (Messages), a boxed field with the send beside it (Focus, Minimal), a boxed field with a bare send (Terminal).
+
 ## 0.1.172 (2026-12-17)
 
 ### New

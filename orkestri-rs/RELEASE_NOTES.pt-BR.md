@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.173 (2026-12-17)
+
+### Fixes
+
+- Modo chat: os visuais novos voltam a seguir as cores do tema, e cada um tem a barra de envio da sua imagem: pílula com o enviar preenchido (Mensagens), campo em caixa com o enviar ao lado (Foco, Minimal), campo em caixa com o enviar solto (Terminal).
+
 ## 0.1.172 (2026-12-17)
 
 ### New
