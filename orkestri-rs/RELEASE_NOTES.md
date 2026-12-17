@@ -20,6 +20,15 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.175 (2026-12-17)
+
+### New
+
+- OpenRouter 1.1: today's spend against the key's limit at a glance: a ring that turns yellow and red, what is left, when it resets (OpenRouter's day starts at midnight UTC, 21:00 in Brasília) and what the day closes at at this pace; tiles for the week, credits (how many days they last at your pace) and free requests; with a management key, a bar a day for the last 30 days. Keys, models and pinned models fold away.
+- Airflow 1.1: totals on top that filter (active, running, failed, paused), the DAGs that need a look first, each with its last runs as coloured bars and the last and next run as "5 min ago", "in 2 h"; a DAG shows its success rate, mean duration and next run over the grid. Not connected yet, it shows how to start a test Airflow with Docker.
+- GitLab 1.1: a project's health on top: how many of its last pipelines passed, a bar each, and the newest one's state.
+- Extension cards wear Orkestri's theme: the OpenRouter, Airflow and GitLab pages take its colours and follow a change of theme. Airflow's and draw.io's cards open without the address bar, at the size of the other extension cards.
+
 ## 0.1.174 (2026-12-17)
 
 ### New

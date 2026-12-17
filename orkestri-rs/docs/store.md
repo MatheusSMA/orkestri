@@ -1319,6 +1319,21 @@ inside shapes, redo.
   page and forwards `/af/api/*` and `/af/auth/token` to the Airflow the page names, only with the card's token and its
   own `Host`. Airflow 2 (`/api/v1`, basic auth) and 3 (`/api/v2`, a token from `/auth/token`) are told apart by
   `/version`. DAGs, a grid of runs, trigger with conf, pause, clear, logs; agents through `orkestri portal eval`.
+- 1.1.0 (BUGS #617, owner 2026-12-17: "mais bonitas, dinâmicas, úteis"): OpenRouter opens on a hero, the spend of the
+  key's window against its limit (a ring, what is left, the reset at midnight UTC with a countdown, the pace of the
+  day), then tiles and, with a management key, a bar a day for 30 days; Airflow has filtering totals, rows sorted by
+  what needs a look with their last 8 runs, and a DAG's stats; GitLab a health strip of its last pipelines.
+
+### The theme in an extension's page (BUGS #617)
+
+A card of an extension (a page app's or a web app's whose address carries `card=`) gets Orkestri's theme as CSS
+variables on `:root`, in a constructed style sheet put on the page and on every page it loads after
+(`webview::theme_page`), set again when the theme changes: `--ork-bg` (the card's paper), `--ork-panel`,
+`--ork-hover`, `--ork-fg`, `--ork-muted`, `--ork-subtle`, `--ork-line`, `--ork-accent`, `--ork-accent-soft`,
+`--ork-bad`, `--ork-warn`, `--ork-ok`, and `color-scheme`; the event `orkestri-theme` fires on `window` each time. A
+page uses them with its own fallback, so it still looks right in a plain browser:
+`--bg: var(--ork-bg, #18181b)`. A web app made per card (`${card}` in its `path`) opens without the address bar (the
+card's menu shows it again) and at least 1000 × 680, as a page app.
 
 ## An extension that unlocks a built-in card (built 2026-11-19, BUGS #86, #90: Jupyter)
 

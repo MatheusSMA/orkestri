@@ -80,6 +80,7 @@ pub fn prefer_x11() {
 }
 
 pub fn pick(_node: &str) {}
+pub fn theme_page(_node: &str, _css: &str) {}
 pub fn picked(_node: &str) -> Option<String> {
     None
 }

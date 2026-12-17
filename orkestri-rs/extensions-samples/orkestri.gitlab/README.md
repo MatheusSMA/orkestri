@@ -15,4 +15,5 @@ GitLab.
 - **Refresh**: every 10 s while a pipeline or the open job runs, else every minute; ⟳ at once.
 - **Agents** (`AGENTS.md`): `orkestri portal eval "GitLab" "await ork.jobs()"` reads the latest pipeline's jobs,
   `ork.log(id)` a failed job's log, without the token leaving the page (`page/page.js`, `window.ork`).
-- It follows the system's light or dark theme. Links do not leave the card (a GitLab page would replace it).
+- On top, the project's health: how many of the last pipelines passed, a bar each, the newest one's state.
+- It wears Orkestri's theme (`--ork-*`), the system's light or dark one in a plain browser. Links do not leave the card (a GitLab page would replace it).

@@ -228,6 +228,7 @@ function draw() {
       m.pipeline && open.has(m.pipeline.id) && pipelineRow(m.pipeline)))
       : [h('div', { class: 'muted small', style: 'padding:8px' }, at ? 'Nenhum merge request aberto.' : 'Carregando…')]));
   } else {
+    if (pipelines.length) body.append(health());
     body.append(...(pipelines.length ? pipelines.map(pipelineRow) : [h('div', { class: 'muted small', style: 'padding:8px' }, at ? 'Nenhum pipeline.' : 'Carregando…')]));
   }
   const tab = (k, t) => h('button', { class: st.tab === k ? 'on' : '', onclick: () => { st.tab = k; save(); draw(); refresh(); } }, t);
@@ -238,6 +239,19 @@ function draw() {
     h('button', { class: 'icon', title: 'Conta e endereço', onclick: () => login() }, '⚙')), body);
   const now = app.querySelector('.log pre');
   if (now) now.scrollTop = stick || !pre ? now.scrollHeight : pre.scrollTop;
+}
+
+// The project at a glance: how many of the last pipelines passed, a bar each (oldest left), the newest one's state.
+function health() {
+  const list = pipelines.slice().reverse(), ended = list.filter((p) => ['success', 'failed'].includes(p.status));
+  const ok = ended.filter((p) => p.status === 'success').length, rate = ended.length ? Math.round(ok / ended.length * 100) : null;
+  const newest = pipelines[0];
+  return h('div', { class: 'health' },
+    h('div', {}, h('div', { class: 'big', style: `color:var(--${rate == null ? 'muted' : rate >= 80 ? 'ok' : rate >= 50 ? 'wait' : 'bad'})` }, rate == null ? '—' : rate + '%'),
+      h('div', { class: 'small muted' }, `passaram (${ok} de ${ended.length})`)),
+    h('div', { class: 'strip' }, list.map((p) => h('span', { class: 's-' + p.status, style: ACTIVE.has(p.status) ? '' : 'animation:none', title: `#${p.iid || p.id} ${p.ref}: ${LABEL[p.status] || p.status} · ${ago(p.created_at)}` }))),
+    h('div', { style: 'text-align:right' }, h('div', {}, dot(newest.status), ' ', h('b', {}, LABEL[newest.status] || newest.status)),
+      h('div', { class: 'small muted' }, h('code', {}, newest.ref), ' · ', ago(newest.created_at))));
 }
 
 // A job's log as text: no colours, no section markers, a line redrawn with \r kept as its last state.

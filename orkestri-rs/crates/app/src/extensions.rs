@@ -775,6 +775,14 @@ fn card(app: &mut App, workspace: &str, key: &str, name: &str, port: u16, url: &
     let url = page_url(app, url, workspace, &id);
     let ((width, height), mut fields) = crate::cards::portal::create(&app.store.state.preferences, &json!({ "id": id, "name": name, "url": url }));
     fields["app"] = json!(key);
+    // Own (owner request 2026-12-17, BUGS #617): a page made per card (`${card}`) is the app's own screen, as a page app's:
+    // no address bar (it only showed the local address and its token) and a page app's size.
+    let (width, height) = if own {
+        fields["chromeHidden"] = json!(true);
+        (width.max(1000.0), height.max(680.0))
+    } else {
+        (width, height)
+    };
     let (x, y) = place(&ws, at, (width, height));
     let z = nodes.iter().filter_map(|n| n["zIndex"].as_i64()).max().unwrap_or(0).max(0) + 1;
     let at = ork_store::iso_now();

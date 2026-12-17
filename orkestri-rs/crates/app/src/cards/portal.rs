@@ -376,7 +376,9 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         };
         let radius = egui::CornerRadius { nw: 0, ne: 0, sw: draw::radius_of(8.125 * z).sw, se: draw::radius_of(8.125 * z).se };
         // Own (BUGS #372): on Linux the page is a window over the card: the paper under it is the theme's.
-        let paper = if cfg!(unix) || crate::webview::contents_id(&node).is_some() { t.bg } else { Color32::WHITE };
+        // Own (BUGS #617): an extension's card (its address carries `card=`) wears the app's colours, its paper too.
+        let ours = first.contains("?card=") || first.contains("&card=");
+        let paper = if cfg!(unix) || ours || crate::webview::contents_id(&node).is_some() { t.bg } else { Color32::WHITE };
         let fill = ui.painter().add(egui::epaint::RectShape::filled(page, radius, paper));
         // webview: the page over it, in the partition `partitionOf` names (portal-host.cjs keeps the shared one for the rest).
         let partition = partition_of(portal["storageScope"].as_str(), &node, card.workspace_id);
@@ -404,6 +406,9 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
                 crate::servo_view::close(&node);
             }
             crate::webview::want(want);
+            if ours {
+                crate::webview::theme_page(&node, &page_css(&t));
+            }
         }
         if let Some(design) = design {
             design_layer(app, ui, card, &node, page, radius, design);
@@ -1529,4 +1534,18 @@ mod tests {
         assert_eq!(short_address("https://google.com.br/"), "google.com.br/");
         assert_eq!(short_address("http://127.0.0.1:5000/a?b#c"), "127.0.0.1:5000/a?b#c");
     }
+}
+
+/// Own (BUGS #617): the theme as CSS variables for an extension's page (`--ork-bg`, `--ork-accent`, ...).
+fn page_css(t: &crate::theme::Theme) -> String {
+    let c = |c: Color32| {
+        let [r, g, b, a] = c.to_srgba_unmultiplied();
+        format!("rgba({r},{g},{b},{:.3})", a as f32 / 255.0)
+    };
+    format!(
+        ":root{{color-scheme:{};--ork-bg:{};--ork-panel:{};--ork-hover:{};--ork-fg:{};--ork-muted:{};--ork-subtle:{};--ork-line:{};--ork-accent:{};--ork-accent-soft:{};--ork-bad:{};--ork-warn:{};--ork-ok:{}}}",
+        if t.dark { "dark" } else { "light" },
+        c(t.bg), c(t.bg_elevated), c(t.bg_hover), c(t.fg), c(t.fg_muted), c(t.fg_subtle), c(t.border), c(t.accent), c(t.accent_soft),
+        c(t.destructive), c(t.warning), c(t.success)
+    )
 }

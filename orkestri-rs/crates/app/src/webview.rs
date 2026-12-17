@@ -818,6 +818,28 @@ pub(crate) fn call(node: &str, method: &str, params: Value, done: impl FnOnce(Re
     }
 }
 
+thread_local! {
+    /// Own (BUGS #617): the colours each extension page was last given, and which web view took them.
+    static THEMED: RefCell<HashMap<String, (usize, String)>> = RefCell::default();
+}
+
+/// Own (owner request 2026-12-17, BUGS #617): an extension's page takes the app's theme as CSS variables (`--ork-bg`,
+/// `--ork-accent`, ...): put on the page now and on every page it loads after, again when the theme changes.
+pub fn theme_page(node: &str, css: &str) {
+    let Some(webview) = webview_of(node) else { return };
+    let seen = (webview.as_raw() as usize, css.to_owned());
+    if THEMED.with_borrow(|t| t.get(node) == Some(&seen)) {
+        return;
+    }
+    THEMED.with_borrow_mut(|t| t.insert(node.to_owned(), seen));
+    let js = format!(
+        "(()=>{{const s=new CSSStyleSheet();s.replaceSync({});s.ork=1;document.adoptedStyleSheets=[...document.adoptedStyleSheets.filter(x=>!x.ork),s];dispatchEvent(new Event('orkestri-theme'))}})()",
+        json!(css)
+    );
+    call(node, "Page.addScriptToEvaluateOnNewDocument", json!({ "source": js }), |_| {});
+    call(node, "Runtime.evaluate", json!({ "expression": js }), |_| {});
+}
+
 /// Own (BUGS #131): what the card's page waits for the person to answer, if anything: a dialog, a permission, a sign-in,
 /// or that it stopped (its process ended, or a call has waited STALL since the person last chose to wait).
 pub fn asked(node: &str) -> Option<Asked> {

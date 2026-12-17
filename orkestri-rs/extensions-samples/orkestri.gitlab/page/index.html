@@ -4,33 +4,39 @@
 <meta charset="utf-8">
 <title>GitLab</title>
 <style>
-:root { --bg: #fafafa; --panel: #fff; --line: #e4e4e7; --text: #18181b; --muted: #6b6b74; --hover: #f1f1f3; --accent: #6d5ce8;
-  --ok: #1f9d55; --bad: #e5484d; --run: #3b82f6; --wait: #d49a1f; --off: #8b8b93; --manual: #9b7cf0; --warn: #ea7b1c; color-scheme: light; }
-@media (prefers-color-scheme: dark) {
-  :root { --bg: #18181b; --panel: #222226; --line: #303036; --text: #e4e4e7; --muted: #9a9aa3; --hover: #2a2a2f; --accent: #8b7cf6; color-scheme: dark; }
+:root { /* Orkestri gives its theme as --ork-* (BUGS #617); the fallbacks are for a plain browser. */
+  --bg: var(--ork-bg, #18181b); --panel: var(--ork-panel, #222226); --line: var(--ork-line, #303036); --text: var(--ork-fg, #e4e4e7);
+  --muted: var(--ork-muted, #9a9aa3); --hover: var(--ork-hover, #2a2a2f); --accent: var(--ork-accent, #8b7cf6);
+  --ok: var(--ork-ok, #1f9d55); --bad: var(--ork-bad, #e5484d); --run: #3b82f6; --wait: var(--ork-warn, #d49a1f); --off: #8b8b93; --manual: #9b7cf0; --warn: #ea7b1c; color-scheme: dark; }
+@media (prefers-color-scheme: light) {
+  :root { --bg: var(--ork-bg, #fafafa); --panel: var(--ork-panel, #fff); --line: var(--ork-line, #e4e4e7); --text: var(--ork-fg, #18181b);
+    --muted: var(--ork-muted, #6b6b74); --hover: var(--ork-hover, #f1f1f3); --accent: var(--ork-accent, #6d5ce8); color-scheme: light; }
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); font: 13px/1.4 system-ui, "Segoe UI", sans-serif; }
 #app { height: 100%; display: flex; flex-direction: column; }
 button, input, select { font: inherit; color: inherit; }
-button { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
+button { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 11px; cursor: pointer; transition: border-color .15s, background .15s; }
 button:hover { background: var(--hover); }
-button.on { border-color: var(--accent); color: var(--accent); }
-button.icon { padding: 3px 7px; }
+button.on { border-color: var(--accent); color: var(--accent); background: color-mix(in srgb, var(--accent) 12%, var(--panel)); }
+button.icon { padding: 4px 8px; border-color: transparent; background: none; color: var(--muted); }
+button.icon:hover { color: var(--text); background: var(--hover); }
 button.link { border: 0; background: none; padding: 0; font-weight: 600; }
-input { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; width: 100%; }
-input:focus { outline: 1px solid var(--accent); }
-.bar { display: flex; gap: 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); background: var(--panel); }
+input { background: var(--bg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; width: 100%; }
+input:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent); }
+.bar { display: flex; gap: 6px; align-items: center; padding: 8px 10px; border-bottom: 1px solid var(--line); }
 .grow { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.body { flex: 1; overflow: auto; padding: 6px 10px 12px; }
+.body { flex: 1; overflow: auto; padding: 10px 10px 14px; }
 .muted { color: var(--muted); }
 .small { font-size: 12px; }
 .err { color: var(--bad); padding: 6px 0; }
 .form { max-width: 360px; margin: 24px auto; display: flex; flex-direction: column; gap: 8px; padding: 0 12px; }
-.row { padding: 7px 8px; border-radius: 6px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
+.row { padding: 9px 10px; border-radius: 10px; cursor: pointer; display: flex; gap: 8px; align-items: center; }
 .row:hover { background: var(--hover); }
-.item { border-bottom: 1px solid var(--line); }
-.dot { width: 9px; height: 9px; border-radius: 50%; flex: none; background: var(--off); }
+.item { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; margin-bottom: 6px; transition: border-color .15s; }
+.item:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--line)); }
+.item .row:hover { background: none; }
+.dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; flex: none; background: var(--off); }
 .s-success { background: var(--ok); } .s-failed { background: var(--bad); } .s-warn { background: var(--warn); }
 .s-running, .s-canceling { background: var(--run); animation: pulse 1.2s infinite; }
 .s-pending, .s-created, .s-preparing, .s-waiting_for_resource, .s-scheduled, .s-waiting_for_callback { background: var(--wait); }
@@ -41,12 +47,18 @@ input:focus { outline: 1px solid var(--accent); }
 .stages { display: flex; gap: 10px; overflow-x: auto; padding: 2px 8px 8px 25px; }
 .stage { min-width: 130px; }
 .stage h4 { margin: 0 0 4px; font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); font-weight: 600; }
-.job { display: flex; gap: 6px; align-items: center; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; margin-bottom: 4px; cursor: pointer; background: var(--panel); white-space: nowrap; }
+.job { display: flex; gap: 6px; align-items: center; padding: 4px 8px; border: 1px solid var(--line); border-radius: 8px; margin-bottom: 4px; cursor: pointer; background: var(--panel); white-space: nowrap; }
 .job:hover, .job.sel { border-color: var(--accent); }
-.log { margin: 0 8px 8px 25px; border: 1px solid var(--line); border-radius: 6px; background: var(--panel); }
+.log { margin: 0 8px 10px 25px; border: 1px solid var(--line); border-radius: 10px; background: var(--bg); overflow: hidden; }
 .log pre { margin: 0; padding: 8px; max-height: 280px; overflow: auto; font: 11.5px/1.45 ui-monospace, Consolas, monospace; white-space: pre-wrap; word-break: break-all; }
 .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; color: var(--muted); }
 code { font: 12px ui-monospace, Consolas, monospace; }
+.health { background: var(--panel); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin-bottom: 10px; display: flex; gap: 16px; align-items: center; flex-wrap: wrap; }
+.health .big { font-size: 26px; font-weight: 700; font-variant-numeric: tabular-nums; line-height: 1; }
+.health .strip { flex: 1; min-width: 160px; display: flex; gap: 3px; align-items: flex-end; height: 26px; }
+:where(.health .strip span) { background: var(--off); }
+.health .strip span { flex: 1; height: 18px; border-radius: 3px; max-width: 16px; }
+.health .strip span:last-child { height: 26px; }
 h3 { font-size: 11px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 10px 0 4px; }
 </style>
 </head>

@@ -6,6 +6,15 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.175 (2026-12-17)
+
+### New
+
+- OpenRouter 1.1: o gasto de hoje contra o limite da chave num relance: um anel que fica amarelo e vermelho, quanto sobra, quando zera (o dia do OpenRouter começa à meia-noite UTC, 21:00 em Brasília) e em quanto o dia fecha nesse ritmo; blocos da semana, dos créditos (quantos dias eles duram no seu ritmo) e dos pedidos grátis; com a chave de gerenciamento, uma barra por dia dos últimos 30 dias. Chaves, modelos e modelos fixados se recolhem.
+- Airflow 1.1: totais no topo que filtram (ativas, rodando, com falha, pausadas), as DAGs que pedem atenção primeiro, cada uma com as últimas execuções em barrinhas coloridas e a última e a próxima como "há 5 min", "em 2 h"; uma DAG mostra a taxa de sucesso, a duração média e a próxima execução acima da grade. Sem conexão, ensina a subir um Airflow de teste com o Docker.
+- GitLab 1.1: a saúde do projeto no topo: quantos dos últimos pipelines passaram, uma barra para cada um, e o estado do mais novo.
+- Os cards das extensões usam o tema do Orkestri: as páginas do OpenRouter, do Airflow e do GitLab pegam as cores dele e acompanham a troca de tema. Os cards do Airflow e do draw.io abrem sem a barra de endereço, do tamanho dos outros cards de extensão.
+
 ## 0.1.174 (2026-12-17)
 
 ### New
