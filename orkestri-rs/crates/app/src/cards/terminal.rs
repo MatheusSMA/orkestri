@@ -2034,43 +2034,70 @@ fn idle_bar(app: &mut App, ui: &mut egui::Ui, rect: Rect, z: f32, chat: Option<&
     let mid = rect.center().y;
     let clip = Rect::from_center_size(Pos2::new(rect.left() + 17.0 * z, mid), Vec2::splat(19.5 * z));
     let send = Rect::from_center_size(Pos2::new(rect.right() - 17.75 * z, mid), Vec2::splat(19.5 * z));
-    let filled = bar_look(ui, look, rect, clip, send.left() - 6.0 * z, send, z, t, false);
+    let (shape, shift) = bar_look(ui, &mut app.glyphs, look, rect, clip, send.left() - 10.0 * z, send, z, t, false);
     paint_glyph(&mut app.glyphs, ui, "paperclip", clip.center() - Vec2::splat(7.0 * z), 14.0 * z, 2.0, t.fg_muted);
     let hint = chat.map_or_else(|| l.quick_hint.to_owned(), |name| l.chat_hint.replace("{}", name));
-    let right = send.left() - 10.0 * z;
-    draw::text(ui, rect.left() + 34.0 * z, mid - 10.0 * z, 20.0 * z, &hint, sans(13.0 * z, 400.0), t.fg_muted, Align2::LEFT_TOP, Some((right - rect.left() - 34.0 * z).max(0.0)));
-    paint_glyph(&mut app.glyphs, ui, "send", send.center() - Vec2::splat(7.0 * z), 14.0 * z, 2.0, if filled { ink_on(t.accent).gamma_multiply(0.85) } else { ink(t.fg_muted, 0.6) });
+    let right = send.left() - 14.0 * z;
+    let left = rect.left() + (34.0 + shift) * z;
+    let font = if look == Style::Terminal { mono(12.5 * z) } else { sans(13.0 * z, 400.0) };
+    draw::text(ui, left, mid - 10.0 * z, 20.0 * z, &hint, font, t.fg_muted, Align2::LEFT_TOP, Some((right - left).max(0.0)));
+    send_glyph(&mut app.glyphs, ui, shape, send, z, t, false);
 }
 
+/// The send's mark on its shape: white (or black) on a filled one, the accent or muted when bare.
+fn send_glyph(glyphs: &mut crate::glyph::Glyphs, ui: &egui::Ui, shape: Send, send: Rect, k: f32, t: crate::theme::Theme, ready: bool) {
+    let (name, color) = match shape {
+        Send::Bare => ("send", if ready { t.accent } else { ink(t.fg_muted, 0.6) }),
+        Send::Circle | Send::Pill => ("arrow-up", ink_on(t.accent)),
+        Send::Square => ("send", ink_on(t.accent)),
+    };
+    glyphs.paint(ui, name, send.center() - Vec2::splat(7.0 * k), 14.0 * k, 2.0, color);
+}
+
+/// How a chat look's send is drawn (BUGS #605/#606).
+#[derive(Clone, Copy, PartialEq)]
+enum Send { Bare, Square, Circle, Pill }
+
 /// Own (owner request 2026-12-17, BUGS #605: "o importante é a barra de envio ser parecida com as imagens", in the
-/// theme's colours): the message bar of each chat look, under its clip, field and send: Terminal a boxed field between
-/// the clip and a bare accent send; Mensagens one pill holding the clip, the field and a filled send; Foco and Minimal a
-/// boxed field with a filled send beside it (`field_end` is where the field ends). True when the send is filled.
+/// theme's colours; BUGS #606: "precisa de outras variações pra n ficar 100% igual"): each chat look's own message bar,
+/// drawn under its clip, field and send: Mensagens a pill floating over the bar with a round send; Foco a field boxed
+/// in the accent with a square send beside it; Minimal no box, an accent line under the field and a sparkle before it,
+/// a pill send; Terminal the chat's own paper, a `❯` prompt in the accent and a bare send. `field_end` is where the
+/// field ends. Gives the send's shape and how far the field's words start further right.
 #[allow(clippy::too_many_arguments)]
-fn bar_look(ui: &egui::Ui, look: Style, rect: Rect, clip: Rect, field_end: f32, send: Rect, z: f32, t: crate::theme::Theme, ready: bool) -> bool {
-    let (top, bottom) = (rect.bottom() - (DOCK - 5.0) * z, rect.bottom() - 5.0 * z);
-    let top = top.min(rect.top() + 5.0 * z);
-    let boxed = |left: f32, right: f32, radius: f32| {
-        let r = Rect::from_min_max(Pos2::new(left, top), Pos2::new(right, bottom));
-        draw::rounded(ui, r, radius, t.bg_hover, Stroke::new(z, t.border_strong));
-    };
-    let fill_send = |radius: f32| {
-        let r = send.expand(4.0 * z);
-        draw::rounded(ui, r, radius, if ready { t.accent } else { t.accent.gamma_multiply(0.55) }, Stroke::NONE);
-    };
+fn bar_look(ui: &egui::Ui, glyphs: &mut crate::glyph::Glyphs, look: Style, rect: Rect, clip: Rect, field_end: f32, send: Rect, z: f32, t: crate::theme::Theme, ready: bool) -> (Send, f32) {
+    let (top, bottom) = ((rect.bottom() - (DOCK - 5.0) * z).min(rect.top() + 5.0 * z), rect.bottom() - 5.0 * z);
+    let accent = if ready { t.accent } else { t.accent.gamma_multiply(0.55) };
     match look {
-        Style::Bubbles => return false,
-        Style::Terminal => boxed(clip.right() + 4.0 * z, send.right() + 5.0 * z, 9.0 * z),
-        Style::Cards => {
-            boxed(clip.left() - 4.0 * z, send.right() + 6.0 * z, ((bottom - top) / 2.0).min(14.0 * z));
-            fill_send(8.0 * z);
+        Style::Bubbles => (Send::Bare, 0.0),
+        Style::Terminal => {
+            ui.painter().rect_filled(rect, 0.0, t.terminal_paper);
+            ui.painter().hline(rect.x_range(), rect.top() + 0.5 * z, Stroke::new(z, t.border));
+            glyphs.paint(ui, "chevron-right", Pos2::new(clip.right() + 6.0 * z, rect.center().y - 7.0 * z), 14.0 * z, 2.4, t.accent);
+            (Send::Bare, 14.0)
         }
-        Style::Focus | Style::Compact => {
-            boxed(clip.left() - 4.0 * z, field_end, if look == Style::Focus { 7.0 * z } else { 11.0 * z });
-            fill_send(if look == Style::Focus { 6.0 * z } else { 9.0 * z });
+        Style::Cards => {
+            let pill = Rect::from_min_max(Pos2::new(rect.left() + 5.0 * z, top - 1.0 * z), Pos2::new(rect.right() - 5.0 * z, bottom + 1.0 * z));
+            tools::shadow(ui.painter(), pill, pill.height() / 2.0, 2.0 * z, 6.0 * z, -1.0 * z, Color32::from_black_alpha(0x30));
+            draw::rounded(ui, pill, pill.height() / 2.0, t.bg_active, Stroke::new(z, t.border_strong));
+            ui.painter().circle_filled(send.center(), send.width() / 2.0 + 4.0 * z, accent);
+            (Send::Circle, 0.0)
+        }
+        Style::Focus => {
+            let r = Rect::from_min_max(Pos2::new(clip.left() - 4.0 * z, top), Pos2::new(field_end, bottom));
+            draw::rounded(ui, r, 7.0 * z, t.bg, Stroke::new(1.5 * z, t.accent.gamma_multiply(0.8)));
+            draw::rounded(ui, send.expand(4.0 * z), 6.0 * z, accent, Stroke::NONE);
+            (Send::Square, 0.0)
+        }
+        Style::Compact => {
+            let y = bottom - 1.0 * z;
+            ui.painter().hline((clip.right() + 4.0 * z)..=field_end, y, Stroke::new(1.5 * z, t.accent.gamma_multiply(0.7)));
+            glyphs.paint(ui, "sparkles", Pos2::new(clip.right() + 6.0 * z, rect.center().y - 6.5 * z), 13.0 * z, 2.0, t.accent);
+            let pill = Rect::from_center_size(send.center(), Vec2::new(send.width() + 14.0 * z, send.height() + 4.0 * z));
+            draw::rounded(ui, pill, pill.height() / 2.0, accent, Stroke::NONE);
+            (Send::Pill, 16.0)
         }
     }
-    !matches!(look, Style::Terminal)
 }
 
 /// The prompt composer: a round field over the foot of the screen (or pinned under the card). Enter sends what was
@@ -2132,10 +2159,10 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
     let speaker = Rect::from_min_size(Pos2::new(mic.left() - 4.0 * k - 19.5 * k, send.top()), send.size());
     let draft_ready = !draft.chars().filter(|c| composer::marked(*c).is_none()).collect::<String>().trim().is_empty()
         || app.terminals.composer.attachments.get(id).is_some_and(|a| a.iter().any(|a| a.kind != "gone"));
-    let filled = bar_look(ui, look, rect, clip, mic.right() + 5.0 * k, send, k, t, draft_ready);
+    let (shape, shift) = bar_look(ui, &mut app.glyphs, look, rect, clip, mic.right() + 5.0 * k, send, k, t, draft_ready);
     composer::clip(app, ui, id, clip, k, l.attach);
     voice_tools(app, ui, card, id, mic, speaker, k);
-    let field = Rect::from_min_max(Pos2::new(clip.right() + 6.5 * k, rect.top() + k), Pos2::new(speaker.left() - 6.5 * k - problem_w, rect.bottom() - k));
+    let field = Rect::from_min_max(Pos2::new(clip.right() + (6.5 + shift) * k, rect.top() + k), Pos2::new(speaker.left() - 6.5 * k - problem_w, rect.bottom() - k));
     let text_rect = field.shrink2(Vec2::new(4.875 * k, 7.0 * k));
     let field_id = Id::NULL.with(("composer-field", id));
     app.terminals.composer_field = Some(field_id);
@@ -2151,7 +2178,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
     composer::place(app, ui.ctx(), field_id, id, &mut text);
     if text.is_empty() {
         let hint = if pinned { l.composer_hint.replace("{}", name) } else if chat { l.chat_hint.replace("{}", name) } else { l.quick_hint.to_owned() };
-        draw::text(ui, text_rect.left(), text_rect.top(), 20.0 * k, &hint, sans(13.0 * k, 400.0), t.fg_muted, Align2::LEFT_TOP, Some(text_rect.width()));
+        let font = if look == Style::Terminal { mono(12.5 * k) } else { sans(13.0 * k, 400.0) };
+        draw::text(ui, text_rect.left(), text_rect.top(), 20.0 * k, &hint, font, t.fg_muted, Align2::LEFT_TOP, Some(text_rect.width()));
     }
     let enter = ui.memory(|m| m.has_focus(field_id)) && ui.input_mut(sends);
     let escape = ui.memory(|m| m.has_focus(field_id)) && ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape));
@@ -2180,8 +2208,8 @@ fn composer(app: &mut App, ui: &mut egui::Ui, card: &Card, id: &str, name: &str,
     let attached = app.terminals.composer.attachments.get(id).cloned().unwrap_or_default();
     let plain: String = text.chars().filter(|c| composer::marked(*c).is_none()).collect();
     let ready = !plain.trim().is_empty() || attached.iter().any(|a| a.kind != "gone");
-    if filled {
-        paint_glyph(&mut app.glyphs, ui, "send", send.center() - Vec2::splat(7.0 * k), 14.0 * k, 2.0, ink_on(t.accent));
+    if look != Style::Bubbles {
+        send_glyph(&mut app.glyphs, ui, shape, send, k, t, ready);
     } else if !pinned {
         paint_glyph(&mut app.glyphs, ui, "send", send.center() - Vec2::splat(7.0 * k), 14.0 * k, 2.0, if ready { t.accent } else { t.fg_muted });
     } else if ready {

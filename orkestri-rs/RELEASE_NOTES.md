@@ -24,7 +24,7 @@ outside a bullet list, or an extension bullet without its id.
 
 ### Fixes
 
-- Chat mode: the new looks follow the theme's colours again, and each has the message bar of its picture: a pill with a filled send (Messages), a boxed field with the send beside it (Focus, Minimal), a boxed field with a bare send (Terminal).
+- Chat mode: the new looks follow the theme's colours again, and each has a message bar of its own: a floating pill with a round send (Messages), a field outlined in the accent with a square send (Focus), an underlined field with a sparkle and a pill send (Minimal), a `❯` prompt in monospace (Terminal).
 
 ## 0.1.172 (2026-12-17)
 

@@ -10,7 +10,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### Fixes
 
-- Modo chat: os visuais novos voltam a seguir as cores do tema, e cada um tem a barra de envio da sua imagem: pílula com o enviar preenchido (Mensagens), campo em caixa com o enviar ao lado (Foco, Minimal), campo em caixa com o enviar solto (Terminal).
+- Modo chat: os visuais novos voltam a seguir as cores do tema, e cada um tem a sua barra de envio: pílula flutuante com enviar redondo (Mensagens), campo com borda na cor de destaque e enviar quadrado (Foco), campo sublinhado com brilho e enviar em pílula (Minimal), prompt `❯` em fonte mono (Terminal).
 
 ## 0.1.172 (2026-12-17)
 
