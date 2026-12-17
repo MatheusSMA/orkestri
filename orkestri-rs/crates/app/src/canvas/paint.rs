@@ -599,12 +599,6 @@ impl Canvas {
         let rect = scene.rect;
         let z = self.zoom as f32;
         let english = app.texts.english;
-        // A width a cell was dragged to, kept for its notebook's first cell once the button is up.
-        if self.gesture.is_none() && let Some((head, width)) = self.notebook_width.take()
-            && let Some(f) = scene.node(&head).map(|n| Frame::of(&n["frame"]))
-        {
-            let _ = app.store.change("node.setFrame", &scene.id, vec![json!(head), Frame { width, ..f }.json()]);
-        }
         self.notebook_of.clear();
         self.notebook_bars.clear();
         let fallback = app.store.state.preferences["notebookColumns"].as_u64().unwrap_or(1) as usize;
@@ -615,9 +609,11 @@ impl Canvas {
             }
             let id = chain[0].clone();
             let columns = cards::notebook_cell::columns_of(&scene.ws, &chain, fallback);
-            let heights: Vec<f64> = frames.iter().map(|f| f.height).collect();
-            let lay = |head: Frame| -> Vec<Frame> {
-                cards::notebook_cell::grid((head.x, head.y, head.width), &heights, columns).into_iter().zip(&heights).map(|((x, y), h)| Frame { x, y, width: head.width, height: *h }).collect()
+            // Own (owner report 2026-12-17, BUGS #585): "mexer em jupyter dentro está mudando fora, não deveria ser assim":
+            // each cell keeps its own size; a column is as wide as its widest cell, a row as tall as its tallest.
+            let lay = |frames: &[Frame]| -> Vec<Frame> {
+                let sizes: Vec<(f64, f64)> = frames.iter().map(|f| (f.width, f.height)).collect();
+                cards::notebook_cell::grid((frames[0].x, frames[0].y), &sizes, columns).into_iter().zip(frames).map(|((x, y), f)| Frame { x, y, ..*f }).collect()
             };
             // Own (owner report 2026-12-16, BUGS #582): "quando mexo fica todo zuado, com mais de duas colunas": the right
             // edge pulled by d widened every cell by d, so the edge ran ahead of the pointer by the number of columns. The
@@ -634,8 +630,7 @@ impl Canvas {
             // snaps to the canvas grid on its own, so the held one was a few px off the others, and its arrows bent).
             let moving = matches!(&self.gesture, Some(Gesture::Drag { resize: None, starts, .. }) if starts.len() > 1);
             if let Some(k) = held {
-                let width = frames[k].width;
-                let placed = lay(if k == 0 { frames[0] } else { Frame { width, ..frames[0] } });
+                let placed = lay(&frames);
                 for (j, cid) in chain.iter().enumerate().filter(|(j, _)| *j != k || moving && k > 0) {
                     frames[j] = placed[j];
                     self.live.insert(cid.clone(), frames[j]);
@@ -645,8 +640,6 @@ impl Canvas {
                     frames[k] = Frame { x: placed[k].x, y: placed[k].y, ..frames[k] };
                     self.live.insert(chain[k].clone(), frames[k]);
                 }
-                let stored = scene.node(&id).map(|n| Frame::of(&n["frame"]).width).unwrap_or(width);
-                self.notebook_width = (k > 0 && (stored - width).abs() >= 1.0).then(|| (id.clone(), width));
             }
             let Some(b) = Frame::union(frames.iter().copied()) else { continue };
             let pad = 14.0;

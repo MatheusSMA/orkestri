@@ -299,9 +299,6 @@ pub struct Canvas {
     glide: Option<Glide>,
     selected: Vec<String>,
     live: HashMap<String, Frame>,
-    /// Own (BUGS #571): a notebook cell dragged wider or narrower: its first cell's id and that width, stored when the
-    /// button is up (paint.rs `notebooks`).
-    notebook_width: Option<(String, f64)>,
     /// BUGS #571: each notebook's first cell, its bar's name and its grip (as drawn last frame), and its cells: a press
     /// there moves them all, or widens the first, as a group's pill does.
     /// Own (owner report 2026-12-16, BUGS #582): and the frame, whose empty part moves them too.
@@ -1018,8 +1015,9 @@ impl Canvas {
                 self.notebook_grip = Some((head.clone(), 0, 0));
                 self.drag_node(scene, &head, p, RESIZE.iter().position(|r| r.0 == "br"), Some(free));
             } else if grip.contains(p) {
-                self.drag_node(scene, &head, p, RESIZE.iter().position(|r| r.0 == "r"), None);
+                // BUGS #585: every cell keeps its own width: the right edge widens them all, the pull shared by the columns.
                 self.notebook_grip = Some((head.clone(), 0, 0));
+                self.drag_node(scene, &head, p, RESIZE.iter().position(|r| r.0 == "r"), Some(free));
             } else if let Some(first) = free.first().cloned() {
                 // Own (owner report 2026-12-16, BUGS #582): "não consigo clicar na parte vazia do grupo de jupyters": the
                 // empty part of its frame moves it as its bar does.

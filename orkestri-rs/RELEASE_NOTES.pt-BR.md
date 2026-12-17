@@ -6,6 +6,16 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.171 (2026-12-17)
+
+### New
+
+- Notebooks: a barra do notebook esconde o código de todas as células (só os resultados); um olhinho em cada célula mostra ou esconde o dela.
+
+### Fixes
+
+- Notebooks: cada célula guarda o próprio tamanho (a coluna fica com a largura da célula mais larga); redimensionar uma não muda mais as outras nem faz o layout piscar.
+
 ## 0.1.170 (2026-12-16)
 
 ### Fixes

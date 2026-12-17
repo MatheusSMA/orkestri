@@ -20,6 +20,16 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.171 (2026-12-17)
+
+### New
+
+- Notebooks: the notebook's bar hides the code of every cell (results only); an eye on each cell shows or hides its own.
+
+### Fixes
+
+- Notebooks: each cell keeps its own size (a column is as wide as its widest cell); resizing one no longer changes the others or makes the layout flicker.
+
 ## 0.1.170 (2026-12-16)
 
 ### Fixes

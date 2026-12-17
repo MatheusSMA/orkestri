@@ -124,12 +124,17 @@ fn stack(app: &mut App, card: &Card, ws: &Value, chain: &[String]) {
         return;
     }
     let fallback = app.store.state.preferences["notebookColumns"].as_u64().unwrap_or(1) as usize;
-    let placed = grid((frames[0].0, frames[0].1, frames[0].2), &frames.iter().map(|f| f.3).collect::<Vec<_>>(), columns_of(ws, chain, fallback));
+    let placed = grid((frames[0].0, frames[0].1), &frames.iter().map(|f| (f.2, f.3)).collect::<Vec<_>>(), columns_of(ws, chain, fallback));
     let (x, y, width, height) = super::stored_frame(app, card).unwrap_or_else(|| super::frame(card));
-    let want = (placed[i].0, placed[i].1, frames[0].2);
-    if (x - want.0).abs() >= 1.0 || (y - want.1).abs() >= 1.0 || (width - want.2).abs() >= 1.0 {
-        let _ = app.store.change("node.setFrame", card.workspace_id, vec![json!(id), json!({ "x": want.0, "y": want.1, "width": want.2, "height": height })]);
+    // BUGS #585: only its place; its size is its own.
+    if (x - placed[i].0).abs() >= 1.0 || (y - placed[i].1).abs() >= 1.0 {
+        let _ = app.store.change("node.setFrame", card.workspace_id, vec![json!(id), json!({ "x": placed[i].0, "y": placed[i].1, "width": width, "height": height })]);
     }
+}
+
+/// BUGS #586: whether cell `node`'s code is hidden: its own eye, else its notebook's (only the results shown).
+fn code_hidden(ws: &Value, chain: &[String], node: &Value) -> bool {
+    node["content"][KIND]["codeHidden"].as_bool().unwrap_or_else(|| is_notebook(ws, chain) && head_of(ws, chain).is_some_and(|h| h["content"][KIND]["hideCode"] == true))
 }
 
 fn head_of<'a>(ws: &'a Value, chain: &[String]) -> Option<&'a Value> {
@@ -153,16 +158,19 @@ pub fn set_columns(app: &mut App, workspace_id: &str, head: &str, n: usize) {
     let _ = app.store.set_preferences(json!({ "notebookColumns": n }));
 }
 
-/// Where each cell of a notebook goes (BUGS #571): the first at `head` (x, y, width), the others row by row in
-/// `columns`, each as wide as it; a row starts under the tallest cell of the row before it (`heights` in order).
-pub fn grid(head: (f64, f64, f64), heights: &[f64], columns: usize) -> Vec<(f64, f64)> {
+/// Where each cell of a notebook goes (BUGS #571): the first at `head` (x, y), the others row by row in `columns`
+/// (`sizes`, width and height, in order). BUGS #585: each keeps its size: a column is as wide as its widest cell, a row
+/// starts under the tallest cell of the row before it.
+pub fn grid(head: (f64, f64), sizes: &[(f64, f64)], columns: usize) -> Vec<(f64, f64)> {
+    let columns = columns.max(1);
+    let widths: Vec<f64> = (0..columns).map(|c| sizes.iter().skip(c).step_by(columns).map(|s| s.0).fold(0.0, f64::max)).collect();
     let mut top = head.1;
     let mut out = vec![];
-    for (i, _) in heights.iter().enumerate() {
+    for i in 0..sizes.len() {
         if i > 0 && i % columns == 0 {
-            top += heights[i - columns..i].iter().copied().fold(0.0, f64::max) + STACKED;
+            top += sizes[i - columns..i].iter().map(|s| s.1).fold(0.0, f64::max) + STACKED;
         }
-        out.push((head.0 + (i % columns) as f64 * (head.2 + STACKED), top));
+        out.push((head.0 + widths[..i % columns].iter().map(|w| w + STACKED).sum::<f64>(), top));
     }
     out
 }
@@ -199,7 +207,20 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     let x_room = if super::shows_x(app) { 22.0 * z } else { 0.0 };
     super::close_x(app, ui, Rect::from_min_size(Pos2::new(r.right() - 24.0 * z, r.top() + 4.0 * z), Vec2::splat(20.0 * z)), z, card.node["id"].as_str().unwrap_or_default());
     let button = Rect::from_min_size(Pos2::new(r.right() - 24.0 * z - x_room, r.top() + 4.0 * z), Vec2::splat(20.0 * z));
-    let mut right = button.left() - 6.0 * z;
+    // Own (owner request 2026-12-17, BUGS #586): "em cada um pode ter um olhinho se quiser mostrar individualmente": the
+    // eye shows or hides this cell's code, over what its notebook says.
+    let hidden = code_hidden(&ws, &chain, card.node);
+    let eye = button.translate(Vec2::new(-22.0 * z, 0.0));
+    let look_at = ui.interact(eye, Id::NULL.with(("cell-eye", id.as_str())), Sense::click())
+        .on_hover_text(if hidden { crate::cards::tools::pick(app, "Mostrar o código", "Show the code") } else { crate::cards::tools::pick(app, "Esconder o código (só o resultado)", "Hide the code (the result only)") });
+    if look_at.hovered() {
+        draw::fill(ui, eye, 6.0 * z, t.bg_hover);
+    }
+    crate::ui::glyph(app, ui, if hidden { "eye-off" } else { "eye" }, eye.center() - Vec2::splat(6.0 * z), 12.0 * z, if look_at.hovered() { t.fg } else { t.fg_muted });
+    if look_at.clicked() {
+        let _ = app.store.change("node.patch", card.workspace_id, vec![json!(id), json!({ "content": { "kind": KIND, "patch": { "codeHidden": !hidden } } })]);
+    }
+    let mut right = eye.left() - 6.0 * z;
     if chain.len() > 1 {
         let at = chain.iter().position(|c| *c == id).map_or(0, |i| i + 1);
         right -= draw::text(ui, right, mid - 7.7 * z, 15.4 * z, &x.call("notebook.place", &[&at.to_string(), &chain.len().to_string()]), sans(11.0 * z, 400.0), t.fg_muted, Align2::RIGHT_TOP, None) + 6.0 * z;
@@ -242,16 +263,20 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     // Own (owner request 2026-12-02, BUGS #494): a dynamic cell shows all its code and all its outputs, the card taking
     // the height they need; a fixed one gives its code up to 60 % and scrolls.
     let grow = super::grows(app, card, false);
-    let code_h = code_height(lines, size, if grow { f32::INFINITY } else { body.height() / z }) * z;
+    let code_h = if hidden { 0.0 } else { code_height(lines, size, if grow { f32::INFINITY } else { body.height() / z }) * z };
     let code = Rect::from_min_size(body.min, Vec2::new(body.width(), code_h.min(body.height())));
-    ui.painter().with_clip_rect(ui.clip_rect()).rect_filled(code, 0.0, t.bg_elevated);
+    if !hidden {
+        ui.painter().with_clip_rect(ui.clip_rect()).rect_filled(code, 0.0, t.bg_elevated);
+    }
     if focused && ui.input_mut(|i| i.consume_key(Modifiers::SHIFT, Key::Enter)) {
         go = true;
     }
     // Own (BUGS #90): Alt+Enter runs it and adds the next cell, as in Jupyter.
     let add = focused && ui.input_mut(|i| i.consume_key(Modifiers::ALT, Key::Enter));
     let look = editor::Look { font: Some("Cascadia Mono"), size, wrap: false, markdown: false, read_only: card.node["isLocked"] == true, ink: t.fg, padding: PAD, line: CODE_LINE, base: Default::default(), live: None };
-    editor::show(app, ui, &k, code, z, &look);
+    if !hidden {
+        editor::show(app, ui, &k, code, z, &look);
+    }
     // Typed code is kept 400 ms after the last key, as a note's text.
     let now = ui.input(|i| i.time);
     if let Some(at) = app.editors.open.get(&k).and_then(|e| e.unsaved) {
@@ -576,6 +601,15 @@ pub fn notebook_tools(app: &mut App, ui: &mut Ui, workspace_id: &str, chain: &[S
         set_columns(app, workspace_id, &head, columns + 1);
     }
     bar.separator(app, ui);
+    // Own (owner request 2026-12-17, BUGS #586): "esconder o código e ficar só com o resultado": every cell's code, its
+    // own eyes set back to the notebook's choice.
+    let hiding = head_node["content"][KIND]["hideCode"] == true;
+    if clicked(bar.tool(app, ui, if hiding { "eye" } else { "eye-off" }, if hiding { if english { "Show the code" } else { "Mostrar o código" } } else if english { "Hide the code (results only)" } else { "Esconder o código (só os resultados)" }, hiding, false)) {
+        let _ = app.store.change("node.patch", workspace_id, vec![json!(head), json!({ "content": { "kind": KIND, "patch": { "hideCode": !hiding } } })]);
+        for c in chain {
+            let _ = app.store.change("node.patch", workspace_id, vec![json!(c), json!({ "content": { "kind": KIND, "patch": { "codeHidden": null } } })]);
+        }
+    }
     if clicked(bar.tool(app, ui, "file-output", x.get("notebook.export"), false, false)) {
         export(app, ui, &ws, chain);
     }
@@ -641,9 +675,13 @@ mod tests {
 
     #[test]
     fn a_notebook_lays_its_cells_out_row_by_row() {
-        let at = grid((0.0, 0.0, 100.0), &[50.0, 80.0, 10.0], 2);
+        let at = grid((0.0, 0.0), &[(100.0, 50.0), (100.0, 80.0), (100.0, 10.0)], 2);
         assert_eq!(at, vec![(0.0, 0.0), (100.0 + STACKED, 0.0), (0.0, 80.0 + STACKED)]);
-        assert_eq!(grid((5.0, 5.0, 100.0), &[50.0, 20.0], 1), vec![(5.0, 5.0), (5.0, 55.0 + STACKED)]);
+        assert_eq!(grid((5.0, 5.0), &[(100.0, 50.0), (100.0, 20.0)], 1), vec![(5.0, 5.0), (5.0, 55.0 + STACKED)]);
+        // BUGS #585: each keeps its width: a column is as wide as its widest cell.
+        let at = grid((0.0, 0.0), &[(100.0, 10.0), (50.0, 10.0), (300.0, 10.0), (60.0, 10.0)], 2);
+        assert_eq!(at[1], (300.0 + STACKED, 0.0));
+        assert_eq!(at[3], (300.0 + STACKED, 10.0 + STACKED));
     }
 
     // BUGS #114 (owner, 2026-11-20): the cells' text size steps by a point and stays readable; the code grows with it,
