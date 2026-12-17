@@ -20,6 +20,13 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.167 (2026-12-16)
+
+### New
+
+- Agents' panels have a view library: rows and columns laid out as in CSS, text, icons, progress bars and rings, charts, gradients, shadows and animations (`orkestri mod help`).
+- Settings › Agents › Roles shows each role's panels as small previews: click one to choose it, the x deletes it.
+
 ## 0.1.166 (2026-12-16)
 
 ### New

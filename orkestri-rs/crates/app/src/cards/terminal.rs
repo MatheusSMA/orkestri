@@ -1344,59 +1344,11 @@ pub fn panel_of(app: &App, terminal: &Value) -> Value {
 }
 
 fn panel_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect, panel: &Value) {
-    let t = app.theme;
-    let z = card.zoom;
     // The screen under it takes no press while the panel shows.
-    let _ = ui.interact(rect, Id::NULL.with(("mod-panel", card.node["id"].as_str())), Sense::click_and_drag());
-    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(rect));
-    child.set_clip_rect(rect.intersect(ui.clip_rect()));
-    let ui = &child;
-    ui.painter().rect_filled(rect, 0.0, t.bg);
-    let tone = |s: &Value| match s.as_str().unwrap_or_default() { "pass" => t.success, "fail" => t.destructive, "warn" => t.warning, "run" => Color32::from_rgb(0x3b, 0x82, 0xf6), _ => t.fg_muted };
-    let words = |v: &Value| v.as_str().map(str::to_owned).unwrap_or_else(|| if v.is_null() { String::new() } else { v.to_string() });
-    let (left, width) = (rect.left() + 16.0 * z, rect.width() - 32.0 * z);
-    let mut y = rect.top() + 14.0 * z;
-    if let Some(title) = panel["title"].as_str() {
-        draw::text(ui, left, y, 22.0 * z, title, sans(16.0 * z, 700.0), t.fg, Align2::LEFT_TOP, Some(width));
-        y += 32.0 * z;
-    }
-    let tiles = panel["tiles"].as_array().map_or(&[][..], Vec::as_slice);
-    let (tw, th, gap) = (128.0 * z, 76.0 * z, 10.0 * z);
-    let across = ((width + gap) / (tw + gap)).floor().max(1.0) as usize;
-    for (i, tile) in tiles.iter().enumerate() {
-        let at = Pos2::new(left + (i % across) as f32 * (tw + gap), y + (i / across) as f32 * (th + gap));
-        let r = Rect::from_min_size(at, Vec2::new(tw, th));
-        let color = tone(&tile["s"]);
-        draw::rounded(ui, r, 12.0 * z, color.gamma_multiply(0.10), Stroke::new(1.5 * z, color));
-        let detail = words(&tile["v"]);
-        let mid = if detail.is_empty() { r.center().y - 10.0 * z } else { r.center().y - 18.0 * z };
-        draw::text(ui, r.center().x, mid, 20.0 * z, &words(&tile["t"]), sans(15.0 * z, 600.0), color, Align2::CENTER_TOP, Some(tw - 16.0 * z));
-        if !detail.is_empty() {
-            draw::text(ui, r.center().x, mid + 22.0 * z, 16.0 * z, &detail, sans(11.5 * z, 400.0), t.fg_muted, Align2::CENTER_TOP, Some(tw - 16.0 * z));
-        }
-    }
-    if !tiles.is_empty() {
-        y += tiles.len().div_ceil(across) as f32 * (th + gap) + 6.0 * z;
-    }
-    if let Some(share) = panel["progress"].as_f64() {
-        let bar = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, 8.0 * z));
-        draw::rounded(ui, bar, 4.0 * z, t.bg_active, Stroke::NONE);
-        draw::rounded(ui, Rect::from_min_size(bar.min, Vec2::new(width * share.clamp(0.0, 1.0) as f32, bar.height())), 4.0 * z, t.accent, Stroke::NONE);
-        y += 22.0 * z;
-    }
-    let text = words(&panel["text"]);
-    if !text.is_empty() {
-        let galley = wrapped(ui, &text, sans(15.0 * z, 400.0), t.fg_muted, 21.0 * z, width - 32.0 * z);
-        let r = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, galley.size().y + 28.0 * z));
-        draw::rounded(ui, r, 12.0 * z, Color32::TRANSPARENT, Stroke::new(1.5 * z, t.border));
-        ui.painter().galley(r.min + Vec2::splat(14.0 * z) + Vec2::new(2.0 * z, 0.0), galley, t.fg_muted);
-        y = r.bottom() + 14.0 * z;
-    }
-    for item in panel["items"].as_array().map_or(&[][..], Vec::as_slice) {
-        ui.painter().circle_filled(Pos2::new(left + 5.0 * z, y + 9.0 * z), 4.0 * z, tone(&item["s"]));
-        draw::text(ui, left + 18.0 * z, y, 18.0 * z, &words(&item["t"]), sans(13.0 * z, 400.0), t.fg, Align2::LEFT_TOP, Some(width - 18.0 * z));
-        y += 24.0 * z;
-    }
+    let key = Id::NULL.with(("mod-panel", card.node["id"].as_str()));
+    let _ = ui.interact(rect, key, Sense::click_and_drag());
+    // BUGS #579: drawn by the view library (mod_view.rs).
+    crate::mod_view::paint(ui, &mut app.glyphs, app.theme, rect, card.zoom, panel, key);
 }
 
 fn chat_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect) {

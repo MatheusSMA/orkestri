@@ -15,6 +15,7 @@ mod editor;
 mod emoji;
 mod glyph;
 mod menu;
+mod mod_view; // Own (owner request 2026-12-16, BUGS #579): the view library of the agents' panels
 mod partituras;
 mod routines;
 mod settings;

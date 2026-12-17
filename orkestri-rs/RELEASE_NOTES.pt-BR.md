@@ -6,6 +6,13 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.167 (2026-12-16)
+
+### New
+
+- Os painéis dos agentes ganharam uma biblioteca visual: linhas e colunas como no CSS, textos, ícones, barras e anéis de progresso, gráficos, degradês, sombras e animações (`orkestri mod help`).
+- Configurações › Agentes › Responsabilidades mostra os painéis de cada responsabilidade como prévias: clique em um para escolher, o x apaga.
+
 ## 0.1.166 (2026-12-16)
 
 ### New

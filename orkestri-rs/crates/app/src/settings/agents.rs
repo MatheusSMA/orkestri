@@ -217,32 +217,59 @@ fn roles(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     // Own (owner request 2026-12-16, BUGS #578): the panels kept on each role (`orkestri mod`): which one its terminals
     // show, or none, and deleting one.
     let english = app.texts.english;
+    // Own (owner request 2026-12-16, BUGS #579): "um thumbnail com prévia, só escrito é duro de entender, e algo dizendo
+    // mods criados": each role's panels as small pictures of themselves; a click picks the one its terminals show, the x
+    // deletes one.
     for (index, role) in roles.iter().enumerate().filter(|(_, r)| r["mods"].as_array().is_some_and(|m| !m.is_empty())) {
         let name = role["name"].as_str().unwrap_or_default();
-        let mods: Vec<String> = role["mods"].as_array().into_iter().flatten().filter_map(|m| m["name"].as_str().map(str::to_owned)).collect();
+        let mods: Vec<Value> = role["mods"].as_array().cloned().unwrap_or_default();
         let chosen = role["mod"].as_str().unwrap_or_default().to_owned();
-        let mut options = vec![(String::new(), if english { "None".to_owned() } else { "Nenhum".to_owned() })];
-        options.extend(mods.iter().map(|m| (m.clone(), m.clone())));
-        let label = if english { format!("Panel of {name}") } else { format!("Painel de {name}") };
-        let hint = if english { "What its terminals show over their screen (agents make them with orkestri mod)" } else { "O que os terminais dela mostram sobre a tela (os agentes criam com orkestri mod)" };
-        let outs = row(app, ui, f, &label, Some(hint), false, vec![Ctl::Select { value: &chosen, options, disabled: false }]);
-        if let Some(Out::Pick(v)) = outs.into_iter().next() {
-            let picked = roles.iter().cloned().map(|mut r| { if r["id"] == role["id"] { r["mod"] = if v.is_empty() { Value::Null } else { json!(v) }; } r }).collect();
-            next = Some(picked);
-        }
-        if !chosen.is_empty() {
-            let text = if english { format!("Delete \"{chosen}\"") } else { format!("Apagar \"{chosen}\"") };
-            let top = f.item(23.0);
-            if controls::button(app, ui, Rect::from_min_size(Pos2::new(f.left, top), Vec2::new(controls::button_width(ui, &text), 23.0)), &text, false, Id::unique(("role-mod-delete", index))) {
-                let kept = roles.iter().cloned().map(|mut r| {
-                    if r["id"] == role["id"] {
-                        let left: Vec<Value> = r["mods"].as_array().into_iter().flatten().filter(|m| m["name"] != chosen.as_str()).cloned().collect();
-                        r["mod"] = left.first().map_or(Value::Null, |m| m["name"].clone());
-                        r["mods"] = json!(left);
-                    }
-                    r
-                }).collect();
-                next = Some(kept);
+        let title = if english { format!("Panels made (mods) of {name}") } else { format!("Painéis criados (mods) de {name}") };
+        let hint = if english { "Click the one its terminals show; the agents make them with orkestri mod" } else { "Clique no que os terminais dela mostram; os agentes criam com orkestri mod" };
+        let top = f.item(38.0);
+        draw::text(ui, f.left, top, 19.0, &title, sans(13.0, 600.0), app.theme.fg, Align2::LEFT_TOP, Some(f.width()));
+        draw::text(ui, f.left, top + 19.0, 17.0, hint, sans(11.5, 400.0), app.theme.fg_muted, Align2::LEFT_TOP, Some(f.width()));
+        let (w, h, gap) = (176.0, 110.0, 12.0);
+        let across = ((f.width() + gap) / (w + gap)).floor().max(1.0) as usize;
+        let count = mods.len() + 1;
+        let top = f.item((count.div_ceil(across)) as f32 * (h + 22.0 + gap) - gap);
+        for i in 0..count {
+            let at = Pos2::new(f.left + (i % across) as f32 * (w + gap), top + (i / across) as f32 * (h + 22.0 + gap));
+            let frame = Rect::from_min_size(at, Vec2::new(w, h));
+            let (key, label, panel) = match i {
+                0 => (String::new(), if english { "None".to_owned() } else { "Nenhum".to_owned() }, Value::Null),
+                _ => (mods[i - 1]["name"].as_str().unwrap_or_default().to_owned(), mods[i - 1]["name"].as_str().unwrap_or_default().to_owned(), mods[i - 1]["panel"].clone()),
+            };
+            let id = Id::unique(("role-mod", index, i));
+            let response = ui.interact(frame, id, Sense::click());
+            let picked = key == chosen;
+            if panel.is_object() {
+                crate::mod_view::paint(ui, &mut app.glyphs, app.theme, frame.shrink(1.0), 0.42, &panel, id);
+            } else {
+                draw::rounded(ui, frame, 10.0, app.theme.bg, egui::Stroke::NONE);
+                draw::text(ui, frame.center().x, frame.center().y - 9.0, 18.0, "—", sans(14.0, 400.0), app.theme.fg_muted, Align2::CENTER_TOP, None);
+            }
+            let ring = if picked { egui::Stroke::new(2.0, app.theme.accent) } else if response.hovered() { egui::Stroke::new(1.0, app.theme.border_strong) } else { egui::Stroke::new(1.0, app.theme.border) };
+            draw::rounded(ui, frame, 10.0, Color32::TRANSPARENT, ring);
+            draw::text(ui, at.x, frame.bottom() + 4.0, 17.0, &label, sans(12.0, if picked { 600.0 } else { 400.0 }), if picked { app.theme.fg } else { app.theme.fg_muted }, Align2::LEFT_TOP, Some(w));
+            if response.clicked() && !picked {
+                next = Some(roles.iter().cloned().map(|mut r| { if r["id"] == role["id"] { r["mod"] = if key.is_empty() { Value::Null } else { json!(key) }; } r }).collect());
+            }
+            if i > 0 && response.hovered() {
+                let x = Rect::from_min_size(Pos2::new(frame.right() - 24.0, frame.top() + 4.0), Vec2::splat(20.0));
+                let tip = if english { format!("Delete \"{label}\"") } else { format!("Apagar \"{label}\"") };
+                if controls::icon_button(app, ui, x, Face::Icon("x", 11.0), false, &tip, id.with("delete")) {
+                    next = Some(roles.iter().cloned().map(|mut r| {
+                        if r["id"] == role["id"] {
+                            let left: Vec<Value> = r["mods"].as_array().into_iter().flatten().filter(|m| m["name"] != key.as_str()).cloned().collect();
+                            if r["mod"] == key.as_str() {
+                                r["mod"] = left.first().map_or(Value::Null, |m| m["name"].clone());
+                            }
+                            r["mods"] = json!(left);
+                        }
+                        r
+                    }).collect());
+                }
             }
         }
     }

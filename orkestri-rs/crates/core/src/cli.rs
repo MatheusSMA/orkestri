@@ -170,7 +170,7 @@ pub fn parse(args: &[String], terminal_id: Option<&str>) -> Result<Value, String
     }
     // Own (owner request 2026-12-16, BUGS #566): this terminal's panel (its "mod"), drawn by Orkestri over its screen.
     if method == "mod" {
-        let usage = "Usage: mod 'JSON' | mod --file panel.json | mod off  (JSON: {\"title\", \"tiles\": [{\"t\": \"Lint\", \"s\": \"pass|fail|warn|run|idle\", \"v\": \"detail\"}], \"progress\": 0.5, \"text\", \"items\": [{\"t\", \"s\"}]})";
+        let usage = "Usage: mod 'JSON' | mod --file panel.json | mod off | mod help (the view library: rows, columns, icons, rings, charts, gradients, animations)  (simple JSON: {\"title\", \"tiles\": [{\"t\": \"Lint\", \"s\": \"pass|fail|warn|run|idle\", \"v\": \"detail\"}], \"progress\": 0.5, \"text\", \"items\": [{\"t\", \"s\"}]})";
         let text = match rest {
             [off] if off == "off" => return done(request, vec![("panel", Value::Null)]),
             [flag, path] if flag == "--file" => std::fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?,
@@ -310,6 +310,8 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> i32 {
     let args = &match env("WSL_DISTRO_NAME").filter(|d| !d.is_empty()) { Some(d) => from_wsl(args, &d), None => args.to_vec() };
     let method = args.first().map(String::as_str).unwrap_or("");
     if ["", "help", "--help", "-h"].contains(&method) { println!("{HELP}"); return 0; }
+    // Own (owner request 2026-12-16, BUGS #579): the view library of the panels, for the agent to read.
+    if method == "mod" && args.get(1).is_some_and(|a| a == "help") { println!("{}", include_str!("mod_reference.md")); return 0; }
     let fail = |m: &str| { eprintln!("{m}"); 1 };
     // Own (owner request 2026-11-24, BUGS #199): the computer is driven here, in the agent's own session.
     if method == "computer" {
