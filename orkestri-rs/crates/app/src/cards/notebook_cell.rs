@@ -98,6 +98,8 @@ pub(crate) fn run(app: &mut App, workspace_id: &str, id: &str, pipeline: bool) {
 /// Space between two cells of one notebook (an arrow goes in it). Own (owner request 2026-12-17, BUGS #592): 56, room to
 /// see the arrows (28 hid them under their heads).
 pub const STACKED: f64 = 56.0;
+/// Own (owner request 2026-12-17, BUGS #593): between two rows, room for the arrow that goes back to the next row's start.
+pub const ROW_GAP: f64 = 120.0;
 
 thread_local! {
     /// BUGS #587: a card of the canvas is being moved or resized: its notebooks are laid out live there (paint.rs
@@ -196,7 +198,7 @@ pub fn grid(head: (f64, f64), sizes: &[(f64, f64)], columns: usize) -> Vec<(f64,
     let mut out = vec![];
     for i in 0..sizes.len() {
         if i > 0 && i % columns == 0 {
-            top += sizes[i - columns..i].iter().map(|s| s.1).fold(0.0, f64::max) + STACKED;
+            top += sizes[i - columns..i].iter().map(|s| s.1).fold(0.0, f64::max) + ROW_GAP;
             x = head.0;
         }
         out.push((x, top));
@@ -412,7 +414,7 @@ fn add_button(app: &mut App, ui: &mut Ui, card: &Card, id: &str) {
 /// Own (BUGS #90): a new cell after cell `id` (cells::insert_after): under it and as wide, linked after it; in the middle
 /// of a pipeline between it and the next one, the cells under it moving down. It is brought to view (the canvas puts it
 /// in the middle, the simple view shows it) with its code field focused.
-fn add_after(app: &mut App, ui: &Ui, workspace_id: &str, id: &str) {
+pub(crate) fn add_after(app: &mut App, ui: &Ui, workspace_id: &str, id: &str) {
     let ws = self::workspace(app, workspace_id);
     let Some(at) = cells::insert_after(&ws, id, 320.0) else { return };
     let new = ork_core::random_uuid();
@@ -723,12 +725,12 @@ mod tests {
     #[test]
     fn a_notebook_lays_its_cells_out_row_by_row() {
         let at = grid((0.0, 0.0), &[(100.0, 50.0), (100.0, 80.0), (100.0, 10.0)], 2);
-        assert_eq!(at, vec![(0.0, 0.0), (100.0 + STACKED, 0.0), (0.0, 80.0 + STACKED)]);
-        assert_eq!(grid((5.0, 5.0), &[(100.0, 50.0), (100.0, 20.0)], 1), vec![(5.0, 5.0), (5.0, 55.0 + STACKED)]);
+        assert_eq!(at, vec![(0.0, 0.0), (100.0 + STACKED, 0.0), (0.0, 80.0 + ROW_GAP)]);
+        assert_eq!(grid((5.0, 5.0), &[(100.0, 50.0), (100.0, 20.0)], 1), vec![(5.0, 5.0), (5.0, 55.0 + ROW_GAP)]);
         // BUGS #587: each keeps its width; a wider cell moves only the ones after it in its row.
         let at = grid((0.0, 0.0), &[(100.0, 10.0), (50.0, 10.0), (300.0, 10.0), (60.0, 10.0)], 2);
         assert_eq!(at[1], (100.0 + STACKED, 0.0));
-        assert_eq!(at[3], (300.0 + STACKED, 10.0 + STACKED));
+        assert_eq!(at[3], (300.0 + STACKED, 10.0 + ROW_GAP));
     }
 
     // BUGS #114 (owner, 2026-11-20): the cells' text size steps by a point and stays readable; the code grows with it,

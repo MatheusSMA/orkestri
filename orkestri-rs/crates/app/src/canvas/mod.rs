@@ -423,7 +423,8 @@ impl Canvas {
     }
     /// The card whose edge dot is under `p` (the front one).
     fn handle_at(&self, scene: &Scene, p: Pos2) -> Option<String> {
-        scene.cards.iter().rev().filter(|(n, _)| handled(n)).find(|(_, f)| {
+        // BUGS #593: a notebook's cells have no dot (the notebook is linked whole).
+        scene.cards.iter().rev().filter(|(n, _)| handled(n) && !self.notebook_of.contains_key(&id_of(n))).find(|(_, f)| {
             side_dot(self.rect_of(scene.rect, f), p).is_some_and(|c| p.distance(c) <= HANDLE)
         }).map(|(n, _)| id_of(n))
     }
@@ -1082,7 +1083,8 @@ impl Canvas {
                 self.connecting = None;
                 self.aim = None;
                 // Own (owner report 2026-11-19, BUGS #92): dropped on a terminal, the terminal's link (ends::resolve).
-                let _ = ends::connect(app, &scene.ws, &from, &id);
+                let to = self.notebook_of.get(&id).map_or(id.clone(), |(h, _)| h.clone());
+                let _ = ends::connect(app, &scene.ws, &from, &to);
                 return;
             }
             // The handle is the header: a drag of it moves the selection that holds the card (as selected before this press).
@@ -1170,7 +1172,8 @@ impl Canvas {
                 let _ = app.store.call("preferences.set", vec![json!({ "linkAnchors": all })]);
             }
             Some(Gesture::Handle { from, start }) if button == PointerButton::Primary => {
-                if let Some(to) = self.card_at(scene, p).map(|i| id_of(&scene.cards[i].0)).filter(|to| *to != from) {
+                // BUGS #593: dropped on a notebook's cell, the link is the notebook's (its first cell: the agent reaches them all).
+                if let Some(to) = self.card_at(scene, p).map(|i| id_of(&scene.cards[i].0)).map(|to| self.notebook_of.get(&to).map_or(to, |(h, _)| h.clone())).filter(|to| *to != from) {
                     self.connecting = None;
                     self.aim = None;
                     let before: HashSet<String> = links_of(&scene.ws).into_iter().map(|l| l.0).collect();

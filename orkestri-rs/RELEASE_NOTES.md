@@ -25,7 +25,7 @@ outside a bullet list, or an extension bullet without its id.
 ### New
 
 - Notebooks: the notebook's bar hides the code of every cell (results only); an eye on each cell shows or hides its own.
-- Notebooks: a perfect grid (every cell the same size) with a padlock (locked, resizing one resizes all; open, resizing one makes it custom); every border of the notebook resizes it; loose cells can join their notebook again; more room between cells, the arrows in the middle, and the one into the running cell moves like a message on a link.
+- Notebooks: a perfect grid (every cell the same size) with a padlock (locked, resizing one resizes all; open, resizing one makes it custom); every border of the notebook resizes it; loose cells can join their notebook again; more room between cells and rows, the arrows in the middle, a + beside the last cell adds one, a link to any cell links the whole notebook, and the one into the running cell moves like a message on a link.
 - Resting: a workspace, terminal, page or app window that rests shows its own background darker with "Resting" in the theme's accent, and switches off and on like an old TV.
 
 ### Fixes

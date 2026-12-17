@@ -695,7 +695,7 @@ impl Canvas {
                     let mid = a.y + a.height.min(n.height) / 2.0;
                     vec![(a.x + a.width + 4.0, mid), (n.x - 4.0, mid)]
                 } else {
-                    let gap = n.y - cards::notebook_cell::STACKED / 2.0;
+                    let gap = n.y - cards::notebook_cell::ROW_GAP / 2.0;
                     let (ax, nx) = (a.x + a.width / 2.0, n.x + n.width / 2.0);
                     if (ax - nx).abs() < 1.0 { vec![(ax, a.y + a.height + 3.0), (nx, n.y - 3.0)] } else { vec![(ax, a.y + a.height + 3.0), (ax, gap), (nx, gap), (nx, n.y - 3.0)] }
                 };
@@ -726,6 +726,26 @@ impl Canvas {
                         }
                     }
                     w.ctx().request_repaint();
+                }
+            }
+            // Own (owner request 2026-12-17, BUGS #593): "um + do lado da última célula se der hover naquela região": the
+            // place the next cell would take, right of the last one (or the next row's start), offers one.
+            if let Some(last) = frames.last().copied() {
+                let n = chain.len();
+                let (x, y) = if n % columns != 0 { (last.x + last.width + cards::notebook_cell::STACKED, last.y) } else {
+                    let row = &frames[n - columns..];
+                    (frames[0].x, row.iter().map(|f| f.y + f.height).fold(f64::MIN, f64::max) + cards::notebook_cell::ROW_GAP)
+                };
+                let zone = self.rect_of(rect, &Frame { x: x - cards::notebook_cell::STACKED * 0.6, y, width: frames[0].width.min(420.0), height: last.height.min(frames[0].height) });
+                if w.rect_contains_pointer(zone) && self.gesture.is_none() {
+                    let zc = z.clamp(0.75, 1.25);
+                    let plus = Rect::from_center_size(Pos2::new(zone.left() + 28.0 * zc, self.to_screen(rect, 0.0, last.y + last.height.min(frames[0].height) / 2.0).y), Vec2::splat(34.0 * zc));
+                    let hit = own.hit(w, plus, ("notebook-add", &id), Sense::click()).on_hover_text(if english { "Add a cell" } else { "Adicionar uma célula" });
+                    draw::rounded(w, plus, 17.0 * zc, if hit.hovered() { t.accent } else { t.bg_elevated }, Stroke::new(zc, if hit.hovered() { t.accent } else { t.border }));
+                    app.glyphs.paint(w, "plus", plus.center() - Vec2::splat(8.0 * zc), 16.0 * zc, 2.0, if hit.hovered() { Color32::WHITE } else { t.fg });
+                    if hit.clicked() {
+                        cards::notebook_cell::add_after(app, w, &scene.id, &chain[n - 1]);
+                    }
                 }
             }
             // The bar over the frame. Own (BUGS #582): never smaller than at 75 %, so it can be pressed zoomed out.
@@ -962,6 +982,10 @@ impl Canvas {
         if self.tool.is_none() && self.connecting.is_none() && self.gesture.is_none() {
             for (node, frame) in &scene.cards {
                 let r = self.rect_of(rect, frame);
+                // Own (owner request 2026-12-17, BUGS #593): no dot on a notebook's cells: a notebook is linked whole.
+                if self.notebook_of.contains_key(node["id"].as_str().unwrap_or_default()) {
+                    continue;
+                }
                 let Some(c) = pointer.filter(|_| handled(node)).and_then(|p| super::side_dot(r, p)) else { continue };
                 let hot = pointer.is_some_and(|p| p.distance(c) <= HANDLE);
                 w.painter().circle(c, 7.0, t.bg, Stroke::new(1.0, if hot { t.accent } else { t.border }));
