@@ -539,6 +539,8 @@ impl Canvas {
         let indicator = preferences["selectionIndicatorStyle"].as_str().unwrap_or("dashedBorder");
         for (node, frame) in scene.cards.iter().filter(|(n, _)| self.is_selected(n["id"].as_str().unwrap_or_default())) {
             let id = id_of(node);
+            // BUGS #589: a notebook cell's mark goes where the cell is drawn (laid out this frame), not where the scene took it.
+            let frame = if kind_of(node) == "notebookCell" { self.live.get(&id).unwrap_or(frame) } else { frame };
             let mark = self.rect_of(rect, &Frame { x: frame.x - 3.25, y: frame.y - 3.25, width: frame.width + 6.5, height: frame.height + 6.5 });
             let stroke = Stroke::new(1.5 * z, t.accent);
             let radius = 9.25 * z;
