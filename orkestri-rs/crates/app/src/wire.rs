@@ -112,12 +112,53 @@ fn overlay_in(text: &str) -> Option<String> {
         .find(|v| v.octets()[0] == 100 && (64..128).contains(&v.octets()[1])).map(|v| v.to_string())
 }
 
-/// cloudflared: on PATH or where its installer puts it.
+/// cloudflared: on PATH, where its installer puts it, or the copy Orkestri downloaded itself.
 fn cloudflared() -> Option<std::path::PathBuf> {
-    let path = std::env::var_os("PATH")?;
+    let path = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&path).map(|d| d.join(ork_os::exe("cloudflared")))
         .chain([r"C:\Program Files (x86)\cloudflared\cloudflared.exe", r"C:\Program Files\cloudflared\cloudflared.exe", "/usr/local/bin/cloudflared", "/usr/bin/cloudflared"].map(std::path::PathBuf::from))
+        .chain(std::iter::once(own_cloudflared()))
         .find(|p| p.is_file())
+}
+
+fn own_cloudflared() -> std::path::PathBuf {
+    wire_folder().join(ork_os::exe("cloudflared"))
+}
+
+/// Own (owner report 2026-12-17, BUGS #598: a friend's phone never reached his PC away from home; the app had no tunnel
+/// address at all): a computer without cloudflared stayed home-only until the person installed it by hand. Orkestri
+/// downloads Cloudflare's own build into its Wire folder; a failed download (no network yet) is tried again a minute later.
+/// ponytail: x86-64 builds only; ARM computers still install it by hand.
+fn fetch_cloudflared() {
+    static FETCHING: AtomicBool = AtomicBool::new(false);
+    if FETCHING.swap(true, Relaxed) {
+        return;
+    }
+    std::thread::spawn(|| {
+        let asset = if cfg!(windows) { "cloudflared-windows-amd64.exe" } else { "cloudflared-linux-amd64" };
+        let to = own_cloudflared();
+        let part = to.with_extension("part");
+        let _ = std::fs::create_dir_all(to.parent().unwrap_or(&to));
+        let mut c = std::process::Command::new("curl");
+        c.args(["-s", "-f", "-L", "-m", "600", "-o"]).arg(&part).arg(format!("https://github.com/cloudflare/cloudflared/releases/latest/download/{asset}"))
+            .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
+        #[cfg(windows)]
+        c.arg("--ssl-no-revoke");
+        #[cfg(windows)]
+        ork_os::NoWindow::no_window(&mut c);
+        let ok = c.status().is_ok_and(|s| s.success()) && std::fs::rename(&part, &to).is_ok();
+        #[cfg(unix)]
+        if ok {
+            use std::os::unix::fs::PermissionsExt;
+            let _ = std::fs::set_permissions(&to, std::fs::Permissions::from_mode(0o755));
+        }
+        if !ok {
+            let _ = std::fs::remove_file(&part);
+            std::thread::sleep(Duration::from_secs(60));
+        }
+        FETCHING.store(false, Relaxed);
+        wake();
+    });
 }
 
 /// The public address away from home: Ok(Some) once the tunnel answers, Ok(None) while it starts, Err why it cannot.
@@ -147,11 +188,11 @@ fn tunnel(on: bool) {
     if t.is_some() || TUNNEL_ERROR.lock().unwrap().is_some() {
         return;
     }
-    *TUNNEL_AT.lock().unwrap() = Some(Instant::now());
     let Some(exe) = cloudflared() else {
-        *TUNNEL_ERROR.lock().unwrap() = Some("cloudflared".into());
+        fetch_cloudflared();
         return;
     };
+    *TUNNEL_AT.lock().unwrap() = Some(Instant::now());
     let mut c = std::process::Command::new(exe);
     c.args(["tunnel", "--no-autoupdate", "--url", &format!("http://127.0.0.1:{}", port())]).stdin(std::process::Stdio::null())
         .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::piped());

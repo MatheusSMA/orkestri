@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.172 (2026-12-17)
+
+### Fixes
+
+- Orkestri Wire: um computador sem o cloudflared não fica mais só na rede de casa; o Orkestri baixa ele sozinho, e o app do celular acha o PC fora de casa sem instalar nada.
+
 ## 0.1.171 (2026-12-17)
 
 ### New

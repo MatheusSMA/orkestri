@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.172 (2026-12-17)
+
+### Fixes
+
+- Orkestri Wire: a computer without cloudflared no longer stays home-only; Orkestri downloads it by itself, so the phone app reaches the PC away from home without installing anything.
+
 ## 0.1.171 (2026-12-17)
 
 ### New

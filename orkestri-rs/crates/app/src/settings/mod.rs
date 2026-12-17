@@ -483,9 +483,7 @@ fn frame(app: &mut App, ui: &mut egui::Ui, window: Rect, tab: &'static str, popu
                     let (url, note) = match (&external, &lan) {
                         (Ok(Some(public)), _) => (Some(crate::wire::pairing(public, lan.as_deref(), &code)), pick(app, "Funciona em casa e fora.", "Works at home and away.").to_owned()),
                         (Ok(None), Some(lan)) => (Some(format!("http://{lan}/?k={code}")), pick(app, "Só na rede de casa por enquanto: conectando o acesso de fora…", "Home network only for now: connecting the access from away…").to_owned()),
-                        (Err(e), Some(lan)) => (Some(format!("http://{lan}/?k={code}")), if e == "cloudflared" {
-                            pick(app, "Só na rede de casa: para funcionar fora, instale o cloudflared (winget install Cloudflare.cloudflared).", "Home network only: to work away, install cloudflared (winget install Cloudflare.cloudflared).").to_owned()
-                        } else { format!("{} {e}", pick(app, "Só na rede de casa: o acesso de fora falhou:", "Home network only: the access from away failed:")) }),
+                        (Err(e), Some(lan)) => (Some(format!("http://{lan}/?k={code}")), format!("{} {e}", pick(app, "Só na rede de casa: o acesso de fora falhou:", "Home network only: the access from away failed:"))),
                         (_, None) => (None, pick(app, "Este computador não está em nenhuma rede.", "This computer is on no network.").to_owned()),
                     };
                     if matches!(external, Ok(None)) {
