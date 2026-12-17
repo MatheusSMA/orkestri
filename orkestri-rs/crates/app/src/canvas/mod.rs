@@ -1029,7 +1029,11 @@ impl Canvas {
             // em toda borda do grupo": each side and corner of its frame resizes every cell, the pull shared among its
             // columns and rows (BUGS #582/#583).
             if let Some((_, i)) = handles.iter().find(|(r, _)| r.contains(p)).filter(|_| !on_cell_edge) {
-                self.notebook_grip = Some((head.clone(), 0, 0));
+                // Own (owner report 2026-12-17, BUGS #595): its columns and rows known at the press: a fast first move came
+                // before the layout had told them, undivided, and the notebook jumped for a frame.
+                let fallback = preferences["notebookColumns"].as_u64().unwrap_or(1) as usize;
+                let columns = crate::cards::notebook_cell::columns_of(&scene.ws, &chain, fallback);
+                self.notebook_grip = Some((head.clone(), columns, chain.len().div_ceil(columns.max(1))));
                 self.drag_node(scene, &head, p, Some(*i), Some(free));
             } else if let Some(first) = free.first().cloned() {
                 // Own (owner report 2026-12-16, BUGS #582): "não consigo clicar na parte vazia do grupo de jupyters": the
