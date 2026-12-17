@@ -116,13 +116,13 @@ thread_local! {
     static INK: std::cell::RefCell<Ink> = std::cell::RefCell::new(Ink::default());
 }
 
-/// BUGS #615: the pen and the marker over the big picture: the tool (0 moves the picture, 1 pen, 2 marker), the colour,
-/// and the strokes of each picture (tool, colour, points as parts of the picture's width and height).
+/// BUGS #615: the pen and the laser over the big picture: the tool (0 moves the picture, 1 pen, 2 laser), the colour,
+/// and the strokes of each picture (tool, colour, points as parts of the picture's width and height, when last drawn).
 #[derive(Default)]
 struct Ink {
     tool: u8,
     color: usize,
-    strokes: std::collections::HashMap<String, Vec<(u8, Color32, Vec<Pos2>)>>,
+    strokes: std::collections::HashMap<String, Vec<(u8, Color32, Vec<Pos2>, f64)>>,
 }
 
 /// BUGS #609: cell `id` of a card over the canvas, larger: a dimmed backdrop, the cell painted at 80 % of the window; Esc,
@@ -205,6 +205,7 @@ fn big_picture(app: &mut App, ui: &Ui, ws: &Value, chain: &[String], key: &str) 
         // Own (owner request 2026-12-17, BUGS #615): "caneta de marcador e desenho nas imagens, algo simples".
         let colors = [t.accent, Color32::from_rgb(0xff, 0x3b, 0x30), Color32::from_rgb(0xff, 0xd6, 0x0a), Color32::from_rgb(0x34, 0xc7, 0x59)];
         let (tool, color) = INK.with_borrow(|i| (i.tool, i.color));
+        let now = ui.input(|i| i.time);
         if tool == 0 && hit.dragged() {
             pan += hit.drag_delta();
             ui.ctx().set_cursor_icon(egui::CursorIcon::Grabbing);
@@ -214,10 +215,11 @@ fn big_picture(app: &mut App, ui: &Ui, ws: &Value, chain: &[String], key: &str) 
             INK.with_borrow_mut(|i| {
                 let list = i.strokes.entry(key.to_owned()).or_default();
                 if hit.drag_started() || list.is_empty() {
-                    list.push((tool, colors[color.min(3)], vec![]));
+                    list.push((tool, colors[color.min(3)], vec![], now));
                 }
                 if let Some(last) = list.last_mut() {
                     last.2.push(uv);
+                    last.3 = now;
                 }
             });
         }
@@ -232,16 +234,39 @@ fn big_picture(app: &mut App, ui: &Ui, ws: &Value, chain: &[String], key: &str) 
         painter.rect_filled(at_rect.expand(4.0), draw::radius_of(8.0), Color32::WHITE);
         painter.image(texture.id(), at_rect, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
         let ink = painter.with_clip_rect(at_rect.intersect(screen));
-        INK.with_borrow(|i| for (tool, color, points) in i.strokes.get(key).into_iter().flatten() {
-            let line: Vec<Pos2> = points.iter().map(|uv| at_rect.min + Vec2::new(uv.x * at_rect.width(), uv.y * at_rect.height())).collect();
-            let (width, ink_color) = if *tool == 2 { (16.0 * zoom.sqrt(), color.gamma_multiply(0.4)) } else { (3.0 * zoom.sqrt(), *color) };
-            if line.len() == 1 {
-                ink.circle_filled(line[0], width / 2.0, ink_color);
-            } else {
-                ink.add(egui::Shape::line(line, egui::Stroke::new(width, ink_color)));
+        // Owner 2026-12-17: "pode ser só caneta e laser, laser você desenha e some": a laser stroke glows, then fades out
+        // a moment after it was last drawn.
+        const LASER: f64 = 1.4;
+        let drawing = hit.dragged();
+        INK.with_borrow_mut(|i| {
+            if let Some(list) = i.strokes.get_mut(key) {
+                let last = list.len().saturating_sub(1);
+                let mut k = 0;
+                list.retain(|s| { k += 1; s.0 != 2 || now - s.3 < LASER || (drawing && k - 1 == last) });
             }
         });
-        // The tools over it: move, pen, marker, the colours, undo, clear.
+        let mut glowing = false;
+        INK.with_borrow(|i| for (tool, color, points, when) in i.strokes.get(key).into_iter().flatten() {
+            let line: Vec<Pos2> = points.iter().map(|uv| at_rect.min + Vec2::new(uv.x * at_rect.width(), uv.y * at_rect.height())).collect();
+            let fade = if *tool == 2 { (1.0 - ((now - when - 0.5) / (LASER - 0.5)).max(0.0)) as f32 } else { 1.0 };
+            let looks: &[(f32, Color32)] = if *tool == 2 {
+                glowing = true;
+                &[(14.0, color.gamma_multiply(0.22 * fade)), (4.0, color.lerp_to_gamma(Color32::WHITE, 0.45).gamma_multiply(fade))]
+            } else {
+                &[(3.0, *color)]
+            };
+            for (width, ink_color) in looks {
+                if line.len() == 1 {
+                    ink.circle_filled(line[0], width * zoom.sqrt() / 2.0, *ink_color);
+                } else {
+                    ink.add(egui::Shape::line(line.clone(), egui::Stroke::new(width * zoom.sqrt(), *ink_color)));
+                }
+            }
+        });
+        if glowing {
+            ui.ctx().request_repaint();
+        }
+        // The tools over it: move, pen, laser, the colours, undo, clear.
         let bar = Rect::from_center_size(Pos2::new(screen.center().x, screen.top() + 34.0), Vec2::new(9.0 * 36.0 + 16.0, 44.0));
         painter.rect_filled(bar, draw::radius_of(22.0), Color32::from_black_alpha(200));
         let _ = ui.interact(bar, area.with("bar"), Sense::click());
@@ -259,7 +284,7 @@ fn big_picture(app: &mut App, ui: &Ui, ws: &Value, chain: &[String], key: &str) 
             }
             press.clicked()
         };
-        for (n, glyph) in [(0u8, "hand"), (1, "pencil"), (2, "brush")] {
+        for (n, glyph) in [(0u8, "hand"), (1, "pencil"), (2, "wand-sparkles")] {
             if tool_button(ui, glyph, tool == n, None) {
                 INK.with_borrow_mut(|i| i.tool = n);
             }
