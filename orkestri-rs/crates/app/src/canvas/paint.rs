@@ -443,6 +443,10 @@ impl Canvas {
         for (index, (node, frame)) in scene.cards.iter().enumerate() {
             let id = id_of(node);
             let kind = kind_of(node);
+            // Own (owner report 2026-12-17, BUGS #589): "o outline de cada célula fica sobrepondo a vizinha, em vez de
+            // empurrá-la": the scene's frames were taken before `notebooks` laid its cells out for this frame, so the
+            // pushed ones came a frame late (on a slow frame, under the cell being widened). The place laid out now.
+            let frame = if kind == "notebookCell" { self.live.get(&id).unwrap_or(frame) } else { frame };
             let mut r = self.rect_of(rect, frame);
             let mut cz = z;
             if let Some(d) = self.drop_on.as_ref().filter(|d| d.id == id) {
