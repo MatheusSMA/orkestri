@@ -253,7 +253,15 @@ fn shown(app: &mut App, ui: &egui::Ui, workspace: &str, id: &str, place: impl Fn
         }
         return None;
     };
+    // BUGS #611: a notebook's arrow shows its cells under it; the picker stays open.
+    if let Act::Unfold(i) = act {
+        let name = targets.get(i).map(|t| t.name.clone());
+        let c = &mut app.terminals.composer;
+        c.unfolded = if c.unfolded == name { None } else { name };
+        return None;
+    }
     app.terminals.mention.open = None;
+    app.terminals.composer.unfolded = None;
     // BUGS #425: a folded section opens again with its word typed.
     if let Act::More(n) = act {
         app.terminals.mention.open = Some(Open { terminal: id.to_owned(), word: composer::more_word(app, n), lit: 0, chosen: None, role: None });
@@ -617,7 +625,7 @@ mod tests {
 
     #[test]
     fn the_mention_is_typed_as_the_composers_tag_in_one_paste() {
-        let t = |name: &str, kind| Target { name: name.into(), kind, glyph: "", color: None, id: String::new() };
+        let t = |name: &str, kind| Target { name: name.into(), kind, glyph: "", color: None, id: String::new(), inside: None };
         let agent = typed("w", Act::Mention(0), &[t("Receiver", "agent")]).unwrap();
         assert_eq!(agent, "<orkestri-canvas-agent name=\"Receiver\" /> ");
         // Bracketed when the program asked for it (Claude Code, Codex), plain otherwise; never a line end.
@@ -640,7 +648,7 @@ mod tests {
     #[test]
     fn the_picker_has_every_row_of_the_composers_menu() {
         let x = crate::texts::Texts::default();
-        let t = |name: &str, kind| Target { name: name.into(), kind, glyph: "brain", color: None, id: String::new() };
+        let t = |name: &str, kind| Target { name: name.into(), kind, glyph: "brain", color: None, id: String::new(), inside: None };
         let targets = [t("Codex", "agent"), t("Plano", "note")];
         let of = |list: Vec<Row>| list.into_iter().map(|r| (r.label, r.act)).collect::<Vec<_>>();
         let shown = |portals, word| of(rows(x, portals, &targets, word));
@@ -675,7 +683,7 @@ mod tests {
     // Indisponível row type nothing.
     #[test]
     fn each_row_types_what_the_composer_sends_for_it() {
-        let targets = [Target { name: "Codex".into(), kind: "agent", glyph: "", color: None, id: String::new() }];
+        let targets = [Target { name: "Codex".into(), kind: "agent", glyph: "", color: None, id: String::new(), inside: None }];
         let of = |act| typed("w", act, &targets);
         assert_eq!(of(Act::Mention(0)).as_deref(), Some("<orkestri-canvas-agent name=\"Codex\" /> "));
         assert_eq!(of(Act::Note).as_deref(), Some("<orkestri-new-note /> "));

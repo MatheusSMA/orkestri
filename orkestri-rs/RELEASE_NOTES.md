@@ -25,6 +25,10 @@ outside a bullet list, or an extension bullet without its id.
 ### New
 
 - Notebook: a running cell shows it: energy in the theme's colour runs round its edge until it is done; the arrow into the next cell carries the run once as it passes on.
+- Notebook: in a custom notebook the cells stay wherever you put them (the arrows follow, with right-angle turns); the columns button lays them out again.
+- Notebook: the expand button of a cell opens it large over the canvas (Esc puts it back); a click on a picture of its results shows it large.
+- Notebook: a table in a result (a pandas DataFrame shown with `display(df)` or as the cell's last line) is drawn as a table.
+- `@` menu: the Notebook row has an arrow that lists its cells under it, to mention one; the Notebook alone still names them all.
 
 ## 0.1.173 (2026-12-17)
 

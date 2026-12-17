@@ -51,6 +51,8 @@ pub struct Target {
     pub color: Option<Color32>,
     /// Own (BUGS #113): what links it, for the canvas to light: its card (a terminal's own id), or the link's own id.
     pub id: String,
+    /// Own (BUGS #611): a cell, the name of its notebook (listed under it when its arrow is opened).
+    pub inside: Option<String>,
 }
 
 /// The things `reach` (the answer of `orkestri list` for a terminal: facade.rs `list_reachable`) names, in its order:
@@ -66,13 +68,13 @@ pub fn targets_of(reach: &Value, ws: &Value, preferences: &Value) -> Vec<Target>
     let mut out = vec![];
     for t in list("terminals") {
         let (glyph, color) = terminal(&t["id"]).map_or(("terminal-window", None), |t| (super::glyph_of(t, preferences), super::tint(t)));
-        out.push(Target { name: name(t), kind: "agent", glyph, color, id: id(t) });
+        out.push(Target { name: name(t), kind: "agent", glyph, color, id: id(t), inside: None });
     }
     for n in list("notes") {
-        out.push(Target { name: name(n), kind: "note", glyph: "scroll", color: Some(YELLOW), id: id(n) });
+        out.push(Target { name: name(n), kind: "note", glyph: "scroll", color: Some(YELLOW), id: id(n), inside: None });
     }
     for p in list("portals") {
-        out.push(Target { name: name(p), kind: "portal", glyph: "globe", color: Some(BLUE), id: id(p) });
+        out.push(Target { name: name(p), kind: "portal", glyph: "globe", color: Some(BLUE), id: id(p), inside: None });
     }
     for l in list("links") {
         let node = nodes.iter().find(|n| n["id"] == l["target"]);
@@ -80,7 +82,7 @@ pub fn targets_of(reach: &Value, ws: &Value, preferences: &Value) -> Vec<Target>
         // dashed square, in the group's colour when it has one), mentioned as a group: `ask`/`see` reach it as a whole.
         if l["kind"] == "group" {
             let tint = ws["groups"].as_array().into_iter().flatten().find(|g| g["id"] == l["target"]).and_then(|g| g["colorHex"].as_str()).and_then(draw::css_color);
-            out.push(Target { name: name(l), kind: "group", glyph: "square-dashed", color: tint, id: id(l) });
+            out.push(Target { name: name(l), kind: "group", glyph: "square-dashed", color: tint, id: id(l), inside: None });
             continue;
         }
         let (glyph, color) = match l["kind"].as_str().unwrap_or_default() {
@@ -101,7 +103,14 @@ pub fn targets_of(reach: &Value, ws: &Value, preferences: &Value) -> Vec<Target>
             // Own (owner request 2026-11-25, BUGS #247): any other card (Tarefas, Checklist, Git, Bot…) with its tool bar glyph.
             _ => node.map_or(("square-stack", None), |n| (crate::canvas::glyph_of(n, preferences), None)),
         };
-        out.push(Target { name: name(l), kind: "item", glyph, color, id: id(l) });
+        out.push(Target { name: name(l), kind: "item", glyph, color, id: id(l), inside: None });
+        // Own (owner request 2026-12-17, BUGS #611): "no @ o notebook e cada célula, dentro do notebook pra não poluir":
+        // its cells, under it.
+        if l["kind"] == "notebook" {
+            for cell in l["members"].as_array().into_iter().flatten().filter_map(Value::as_str) {
+                out.push(Target { name: cell.to_owned(), kind: "item", glyph: "notebook-tabs", color: None, id: id(l), inside: Some(name(l)) });
+            }
+        }
     }
     out.retain(|t| !t.name.trim().is_empty());
     out
@@ -202,6 +211,8 @@ pub struct State {
     skills: Option<(String, std::time::Instant, Vec<super::skills::Skill>)>,
     /// Own (BUGS #519): the responsibility taken in the `@` menu: the char index of its `@`, the responsibility.
     role: Option<(usize, usize)>,
+    /// Own (BUGS #611): the notebook of the `@` menus whose cells are shown under it.
+    pub(super) unfolded: Option<String>,
 }
 
 /// Own (BUGS #160): the picture a Ctrl+click at char `at` of a terminal's `line` names: `[Image #n]` (the n-th of
@@ -293,6 +304,8 @@ pub(super) enum Act {
     Role(usize),
     /// Own (BUGS #519): agent preset `n` of `Roles` for the responsibility taken: its terminal beside this one, linked.
     RoleWith(usize),
+    /// Own (BUGS #611): the arrow of notebook target `n`: its cells shown under it, or put away.
+    Unfold(usize),
 }
 
 /// Own (owner request 2026-12-08, BUGS #519): the responsibilities of a workspace for the `@` menu, the agent presets one
@@ -302,6 +315,8 @@ pub(super) struct Roles {
     list: Vec<Value>,
     presets: Vec<Value>,
     picked: Option<usize>,
+    /// Own (BUGS #611): the notebook whose cells are shown (`composer::State::unfolded`).
+    unfolded: Option<String>,
 }
 
 impl Roles {
@@ -311,7 +326,7 @@ impl Roles {
         let list = all("rolePresets").into_iter().filter(|r| r["workspaceId"].is_null() || r["workspaceId"] == workspace).collect();
         let presets = all("agentPresets").into_iter()
             .filter(|p| p["isActive"] != false && super::dialog::agent_of(p["command"].as_str().unwrap_or_default()) != "genericShell").collect();
-        Roles { list, presets, picked }
+        Roles { list, presets, picked, unfolded: app.terminals.composer.unfolded.clone() }
     }
 }
 
@@ -335,6 +350,9 @@ pub(super) struct Row {
     glyph: &'static str,
     color: Option<Color32>,
     pub(super) act: Option<Act>,
+    /// Own (BUGS #611): a notebook's arrow (open or not), and a row inside one (drawn further in).
+    fold: Option<bool>,
+    inner: bool,
 }
 
 // The `@` menu as the owner's reference picture draws it (150 %, divided by 1.5
@@ -366,16 +384,24 @@ pub(super) fn rows(x: crate::texts::Texts, portals: bool, targets: &[Target], wo
 /// The rows, with "Criar …" for each kind of `creatable` (the modules on) and "Usar …" for each of `apps` (name, glyph).
 /// Own (BUGS #519): with a responsibility taken, only its heading and the agents to start it with.
 pub(super) fn rows_with(x: crate::texts::Texts, portals: bool, targets: &[Target], word: &str, creatable: &[&'static str], apps: &[(String, &'static str)], roles: &Roles) -> Vec<Row> {
-    let row = |label: &str, glyph, color, act| Row { label: label.to_owned(), glyph, color, act: Some(act) };
+    let row = |label: &str, glyph, color, act| Row { label: label.to_owned(), glyph, color, act: Some(act), fold: None, inner: false };
     if let Some(role) = roles.picked.and_then(|i| roles.list.get(i)) {
-        let head = Row { label: role["name"].as_str().unwrap_or_default().to_owned(), glyph: "", color: None, act: None };
+        let head = Row { label: role["name"].as_str().unwrap_or_default().to_owned(), glyph: "", color: None, act: None, fold: None, inner: false };
         let none = Value::Null;
         let agents = roles.presets.iter().enumerate().map(|(i, p)| row(p["name"].as_str().unwrap_or_default(), super::glyph_of(p, &none), super::tint(p), Act::RoleWith(i)));
         return std::iter::once(head).chain(agents).collect();
     }
     // TERMINAIS: each linked terminal by its own name, its glyph in its colour (as its card's header draws them); CONEXÕES:
     // everything else linked to it, each with its kind's glyph (owner report 58, 2026-11-19).
-    let linked = |agents: bool| targets.iter().enumerate().filter(|(_, t)| (t.kind == "agent") == agents).map(|(i, t)| row(&t.name, t.glyph, t.color, Act::Mention(i))).collect();
+    // BUGS #611: a notebook's cells only under its opened arrow, or when a word finds them.
+    let linked = |agents: bool| targets.iter().enumerate().filter(|(_, t)| (t.kind == "agent") == agents)
+        .filter(|(_, t)| t.inside.as_ref().is_none_or(|n| !word.is_empty() || roles.unfolded.as_ref() == Some(n)))
+        .map(|(i, t)| {
+            let mut r = row(&t.name, t.glyph, t.color, Act::Mention(i));
+            r.inner = t.inside.is_some();
+            r.fold = targets.iter().any(|c| c.inside.as_ref() == Some(&t.name)).then(|| roles.unfolded.as_ref() == Some(&t.name));
+            r
+        }).collect();
     let sections: Vec<(&str, Vec<Row>)> = vec![
         ("mention.terminals", linked(true)),
         ("mention.connections", linked(false)),
@@ -408,7 +434,7 @@ pub(super) fn rows_with(x: crate::texts::Texts, portals: bool, targets: &[Target
         // modules: no Novo Portal while the portals are off.
         let kept: Vec<Row> = items.into_iter().filter(|r| r.label.to_lowercase().contains(&word) && (portals || !matches!(r.act, Some(Act::Portal)))).collect();
         if !kept.is_empty() {
-            out.push(Row { label: x.get(heading).to_owned(), glyph: "", color: None, act: None });
+            out.push(Row { label: x.get(heading).to_owned(), glyph: "", color: None, act: None, fold: None, inner: false });
             out.extend(kept);
         }
     }
@@ -479,6 +505,12 @@ pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targ
         return None;
     }
     let act = chosen.filter(|a| *a != Act::Unavailable)?;
+    if let Act::Unfold(i) = act {
+        let name = targets.get(i).map(|t| t.name.clone());
+        let c = &mut app.terminals.composer;
+        c.unfolded = if c.unfolded == name { None } else { name };
+        return None;
+    }
     // BUGS #519: a responsibility taken shows the agents to start it with, in the same menu.
     if let Act::Role(i) = act {
         (app.terminals.composer.role, app.terminals.composer.mention) = (Some((at, i)), Some((at, 0)));
@@ -486,6 +518,7 @@ pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targ
     }
     app.terminals.composer.mention = None;
     app.terminals.composer.role = None;
+    app.terminals.composer.unfolded = None;
     if let Act::Mention(i) = act {
         mentioned(app, ui.ctx(), workspace, node_id, &targets[i]);
     }
@@ -561,7 +594,7 @@ fn handoffs(app: &mut App, ui: &mut egui::Ui, text: &str, (command, word): (&'st
     }
     let list: Vec<Row> = names.iter().enumerate().map(|(i, (name, title))| {
         let label = if title.is_empty() { format!("@{name}") } else { format!("@{name}  ·  {title}") };
-        Row { label, glyph: if command == "pickup" { "clock" } else { "save" }, color: None, act: Some(Act::Skill(i)) }
+        Row { label, glyph: if command == "pickup" { "clock" } else { "save" }, color: None, act: Some(Act::Skill(i)), fold: None, inner: false }
     }).collect();
     let acting: Vec<usize> = (0..list.len()).collect();
     let lit = match c.mention { Some((a, l)) if a == at => l.min(acting.len() - 1), _ => 0 };
@@ -610,7 +643,7 @@ fn slash(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, (at, word):
     }
     let list: Vec<Row> = hits.iter().map(|(i, s)| {
         let label = if s.about.is_empty() { s.name.clone() } else { format!("{}  ·  {}", s.name, s.about) };
-        Row { label, glyph: "zap", color: None, act: Some(Act::Skill(*i)) }
+        Row { label, glyph: "zap", color: None, act: Some(Act::Skill(*i)), fold: None, inner: false }
     }).collect();
     let acting: Vec<usize> = (0..list.len()).collect();
     let lit = match c.mention { Some((a, l)) if a == at => l.min(acting.len() - 1), _ => 0 };
@@ -702,6 +735,18 @@ pub(super) fn menu(app: &mut App, ui: &egui::Ui, id: Id, rect: Rect, list: &[Row
                 if response.clicked() {
                     chosen = Some(act);
                 }
+                // BUGS #611: a notebook's arrow, at the right end, opens its cells under it.
+                if let (Some(open), Act::Mention(n)) = (r.fold, act) {
+                    let arrow = Rect::from_min_size(Pos2::new(row.right() - INSET - 26.0, y + 2.0), Vec2::new(24.0, ROW_H - 4.0));
+                    let hit = ui.interact(arrow, id.with(("fold", i)), Sense::click());
+                    if hit.hovered() {
+                        ui.painter().rect_filled(arrow, draw::radius_of(5.0), t.bg_hover);
+                    }
+                    crate::ui::glyph(app, ui, if open { "chevron-down" } else { "chevron-right" }, arrow.center() - Vec2::splat(6.5), 13.0, if hit.hovered() { t.fg } else { t.fg_muted });
+                    if hit.clicked() {
+                        chosen = Some(Act::Unfold(n));
+                    }
+                }
                 if n == lit {
                     // The lit row: #2e3b54 over #2c2c2e, measured; the accent's soft tint in the light theme.
                     let fill = if t.dark { Color32::from_rgb(0x2e, 0x3b, 0x54) } else { t.accent_soft };
@@ -711,8 +756,9 @@ pub(super) fn menu(app: &mut App, ui: &egui::Ui, id: Id, rect: Rect, list: &[Row
                     }
                 }
                 let fade = if off { crate::ui::opacity::DISABLED } else { 1.0 };
-                crate::ui::glyph(app, ui, r.glyph, Pos2::new(rect.left() + 12.1, y + (ROW_H - 13.0) / 2.0), 13.0, r.color.unwrap_or(t.fg_muted).gamma_multiply(fade));
-                draw::text(ui, rect.left() + 29.0, y + 4.57, 18.2, &r.label, sans(13.0, 400.0), t.fg.gamma_multiply(fade), Align2::LEFT_TOP, Some(rect.width() - 29.0 - INSET));
+                let indent = if r.inner { 16.0 } else { 0.0 };
+                crate::ui::glyph(app, ui, r.glyph, Pos2::new(rect.left() + 12.1 + indent, y + (ROW_H - 13.0) / 2.0), 13.0, r.color.unwrap_or(t.fg_muted).gamma_multiply(fade));
+                draw::text(ui, rect.left() + 29.0 + indent, y + 4.57, 18.2, &r.label, sans(13.0, 400.0), t.fg.gamma_multiply(fade), Align2::LEFT_TOP, Some(rect.width() - 29.0 - INSET - indent - if r.fold.is_some() { 28.0 } else { 0.0 }));
                 y += ROW_H;
             }
         });
@@ -1036,8 +1082,17 @@ mod tests {
     #[test]
     fn a_responsibility_of_the_at_menu_lists_the_agents_to_start_it_with() {
         let x = crate::texts::Texts::default();
+        // BUGS #611: a notebook's cells only under its opened arrow, or found by a word.
+        let nb = |name: &str, inside: Option<&str>| Target { name: name.into(), kind: "item", glyph: "", color: None, id: String::new(), inside: inside.map(str::to_owned) };
+        let targets = [nb("Notebook", None), nb("load", Some("Notebook"))];
+        let shown = |roles: &Roles, word: &str| rows_with(x, true, &targets, word, &[], &[], roles).into_iter().filter(|r| matches!(r.act, Some(Act::Mention(_)))).map(|r| (r.label, r.fold, r.inner)).collect::<Vec<_>>();
+        let mut folded = Roles::default();
+        assert_eq!(shown(&folded, ""), [("Notebook".to_owned(), Some(false), false)]);
+        assert_eq!(shown(&folded, "lo"), [("load".to_owned(), None, true)]);
+        folded.unfolded = Some("Notebook".into());
+        assert_eq!(shown(&folded, ""), [("Notebook".to_owned(), Some(true), false), ("load".to_owned(), None, true)]);
         let mut roles = Roles { list: vec![json!({ "id": "r1", "name": "DevOps Review", "icon": "sparkle", "color": "#FF2D55" })],
-            presets: vec![json!({ "name": "Claude Code", "command": "claude" }), json!({ "name": "Codex", "command": "codex --yolo" })], picked: None };
+            presets: vec![json!({ "name": "Claude Code", "command": "claude" }), json!({ "name": "Codex", "command": "codex --yolo" })], picked: None, unfolded: None };
         let of = |list: Vec<Row>| list.into_iter().map(|r| (r.label, r.act)).collect::<Vec<_>>();
         let menu = of(rows_with(x, true, &[], "", &[], &[], &roles));
         let at = menu.iter().position(|r| r.0 == x.get("mention.roles")).expect("the section");

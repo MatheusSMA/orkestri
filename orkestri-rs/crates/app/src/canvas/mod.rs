@@ -1420,7 +1420,7 @@ impl Canvas {
         let Some(Gesture::Drag { node, resize, starts, start, zoom, grab, moved }) = &mut self.gesture else { return };
         let (dx, dy) = ((p.x - start.x) as f64 / *zoom, (p.y - start.y) as f64 / *zoom);
         // Own (BUGS #582): a notebook's right edge pulled: every column widens, so each takes its share of the pull.
-        let (dx, dy) = match grip {
+        let (dx, dy) = match grip.clone() {
             Some((head, columns, rows)) if head == *node && resize.is_some() => (dx / columns.max(1) as f64, dy / rows.max(1) as f64),
             _ => (dx, dy),
         };
@@ -1452,6 +1452,16 @@ impl Canvas {
             let (cx, cy) = (mine.x + mine.width / 2.0, mine.y + mine.height / 2.0);
             scene.cards.iter().rev().filter(|(n, _)| n["id"] != node.as_str()).find(|(_, f)| f.contains(cx, cy))
         });
+        // Own (BUGS #608): a custom notebook resized as a whole: its cells keep their places relative to each other, the
+        // gaps growing with them.
+        let free = grip.as_ref().filter(|g| g.0 == *node && resize.is_some()).is_some_and(|_| {
+            let chain = ork_core::cells::chain_of(&scene.ws, node);
+            !crate::cards::notebook_cell::layout_of(&scene.ws, &chain).0
+        });
+        let frames: Vec<(String, Frame)> = if !free { frames } else {
+            let (ax, ay) = starts.iter().fold((f64::MAX, f64::MAX), |m, (_, f)| (m.0.min(f.x), m.1.min(f.y)));
+            frames.into_iter().zip(starts.iter()).map(|((id, f), (_, s))| (id, Frame { x: ax + (s.x - ax) * f.width / s.width.max(1.0), y: ay + (s.y - ay) * f.height / s.height.max(1.0), ..f })).collect()
+        };
         let over = under.filter(|u| Some(kind_of(&u.0)) == takes).map(|u| DropOn { id: node.clone(), target: id_of(&u.0), at: *grab });
         // BUGS #437: over a loose note, a hold of HOLD_MS (see `input`) offers to put them in a Fichário.
         let note = under.filter(|u| takes == Some("noteStack") && kind_of(&u.0) == "stickyNote").map(|u| id_of(&u.0));
@@ -1479,7 +1489,7 @@ impl Canvas {
         let fallback = preferences["notebookColumns"].as_u64().unwrap_or(1) as usize;
         let grows = |n: &Value| preferences["growsByKind"]["notebookCell"].as_bool().or_else(|| n["content"]["notebookCell"]["grow"].as_bool()).unwrap_or(false);
         let touched: Vec<Vec<String>> = ork_core::cells::chains(&scene.ws).into_iter().filter(|c| nb::is_notebook(&scene.ws, c) && c.iter().any(|id| self.live.contains_key(id))).collect();
-        for chain in touched {
+        for chain in touched.into_iter().filter(|c| nb::layout_of(&scene.ws, c).0) {
             let mut frames: Vec<Frame> = chain.iter().filter_map(|id| scene.node(id).map(|n| (id, n))).map(|(id, n)| {
                 let mut f = self.live.get(id).copied().unwrap_or_else(|| self.frame_of(scene.nodes(), &scene.members, n));
                 if whole && grows(n) {

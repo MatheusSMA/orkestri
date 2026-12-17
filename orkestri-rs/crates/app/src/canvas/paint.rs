@@ -640,6 +640,8 @@ impl Canvas {
             // BUGS #590: the perfect grid, every cell the first one's size (a cell resized by itself, the grid unlocked, shows
             // as custom: it turns custom when the button is up).
             let (uniform, locked) = cards::notebook_cell::layout_of(&scene.ws, &chain);
+            // Own (BUGS #608): a custom notebook's cells stay where they are put; only the perfect grid lays them out.
+            let gridded = uniform;
             let single = matches!(&self.gesture, Some(Gesture::Drag { resize: Some(_), starts, .. }) if starts.len() == 1);
             let uniform = uniform && (locked || !single);
             let lay = |frames: &[Frame]| -> Vec<Frame> {
@@ -662,7 +664,7 @@ impl Canvas {
             // BUGS #584: the whole notebook moved by one of its cells: that cell takes its place in the grid too (each card
             // snaps to the canvas grid on its own, so the held one was a few px off the others, and its arrows bent).
             let moving = matches!(&self.gesture, Some(Gesture::Drag { resize: None, starts, .. }) if starts.len() > 1);
-            if let Some(k) = held {
+            if let Some(k) = held.filter(|_| gridded) {
                 // Own (owner report 2026-12-17, BUGS #594): "mexer na escala diagonal ou lateral do grupo todo às vezes ainda dá
                 // aquela piscada": a dynamic cell was stretched with the pull and, let go, took its content's height back. While
                 // the whole notebook is resized a dynamic cell keeps its height (its content's, as it is fitted meanwhile).
@@ -704,7 +706,7 @@ impl Canvas {
             let anim = flight::setting(&app.store.state.preferences, &app.themes.backdrop[2]);
             // Own (owner report 2026-12-16, BUGS #583): "na hora do drag as setas bugam": a cell dragged away by itself
             // has no arrow until it is back in its place.
-            let floating = match &self.gesture { Some(Gesture::Drag { node, resize: None, starts, moved: true, .. }) if starts.len() == 1 => chain.iter().position(|c| c == node), _ => None };
+            let floating = match &self.gesture { Some(Gesture::Drag { node, resize: None, starts, moved: true, .. }) if starts.len() == 1 && gridded => chain.iter().position(|c| c == node), _ => None };
             for (k, pair) in frames.windows(2).enumerate() {
                 if floating.is_some_and(|f| f == k || f == k + 1) {
                     continue;
@@ -715,7 +717,30 @@ impl Canvas {
                 let into = crate::notebook::live(&chain[k + 1]).filter(|l| l.running).and_then(|l| l.since).map(|s| s.elapsed().as_secs_f32() / trip).filter(|d| *d < 1.0);
                 let flowing = into.is_some();
                 // BUGS #592: along a row, at the middle of the shorter cell; to the next row, through the middle of the gap.
-                let path: Vec<(f64, f64)> = if (a.y - n.y).abs() < 1.0 {
+                // BUGS #608: between cells put anywhere, straight from the edge of one to the edge of the next.
+                let edge = |f: Frame, to: (f64, f64)| {
+                    let c = (f.x + f.width / 2.0, f.y + f.height / 2.0);
+                    let d = (to.0 - c.0, to.1 - c.1);
+                    let t = (f.width / 2.0 + 4.0) / d.0.abs().max(1e-6);
+                    let t = t.min((f.height / 2.0 + 4.0) / d.1.abs().max(1e-6));
+                    (c.0 + d.0 * t, c.1 + d.1 * t)
+                };
+                let (ca, cn) = ((a.x + a.width / 2.0, a.y + a.height / 2.0), (n.x + n.width / 2.0, n.y + n.height / 2.0));
+                let (ab, nb) = (a.y + a.height, n.y + n.height);
+                let path: Vec<(f64, f64)> = if !gridded && n.x >= a.x + a.width + 8.0 {
+                    // To its right: straight across where they overlap, else across in two turns through the middle.
+                    let (top, low) = (a.y.max(n.y), ab.min(nb));
+                    let (ya, yn) = if top < low { ((top + low) / 2.0, (top + low) / 2.0) } else { (a.y + a.height / 2.0, n.y + n.height / 2.0) };
+                    let (from, to) = (a.x + a.width + 4.0, n.x - 4.0);
+                    if (ya - yn).abs() < 1.0 { vec![(from, ya), (to, yn)] } else { vec![(from, ya), ((from + to) / 2.0, ya), ((from + to) / 2.0, yn), (to, yn)] }
+                } else if !gridded && n.y >= ab + 8.0 {
+                    // Under it: down, across through the middle of the gap, down.
+                    let gap = (ab + n.y) / 2.0;
+                    let (ax, nx) = (a.x + a.width / 2.0, n.x + n.width / 2.0);
+                    if (ax - nx).abs() < 1.0 { vec![(ax, ab + 3.0), (nx, n.y - 3.0)] } else { vec![(ax, ab + 3.0), (ax, gap), (nx, gap), (nx, n.y - 3.0)] }
+                } else if !gridded {
+                    vec![edge(a, cn), edge(n, ca)]
+                } else if (a.y - n.y).abs() < 1.0 {
                     let mid = a.y + a.height.min(n.height) / 2.0;
                     vec![(a.x + a.width + 4.0, mid), (n.x - 4.0, mid)]
                 } else {

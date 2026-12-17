@@ -105,6 +105,57 @@ thread_local! {
     /// BUGS #587: a card of the canvas is being moved or resized: its notebooks are laid out live there (paint.rs
     /// `notebooks`), and nothing is written here meanwhile (two writers made cells cross each other).
     static HELD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// Own (owner request 2026-12-17, BUGS #609): "clicar nas fotos pra mostrar ela maior ou dar foco em células": the cell
+    /// open over the canvas, the picture of a cell's outputs shown big (its texture's key), and whether the cell being
+    /// painted is the one over the canvas.
+    static BIG: std::cell::RefCell<(Option<String>, Option<String>)> = const { std::cell::RefCell::new((None, None)) };
+    static IN_BIG: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// BUGS #609: cell `id` of a card over the canvas, larger: a dimmed backdrop, the cell painted at 80 % of the window; Esc,
+/// its minimise button or a press on the backdrop puts it back.
+fn big(app: &mut App, ui: &mut Ui, card: &Card, id: &str) {
+    let screen = ui.ctx().content_rect();
+    let area = Id::NULL.with(("cell-big", id));
+    let t = app.theme;
+    egui::Area::new(area).order(egui::Order::Foreground).fixed_pos(screen.min).constrain(false).show(ui.ctx(), |ui| {
+        ui.set_min_size(screen.size());
+        let back = ui.interact(screen, area.with("back"), Sense::click());
+        ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(150));
+        let rect = Rect::from_center_size(screen.center(), screen.size() * Vec2::new(0.8, 0.86));
+        crate::ui::shadow(ui, rect, 12.0, &crate::ui::elevation::FLOATING);
+        draw::rounded(ui, rect, 10.0, t.bg, egui::Stroke::new(1.0, t.border));
+        let _ = ui.interact(rect, area.with("paper"), Sense::click());
+        let mut inside = ui.new_child(egui::UiBuilder::new().max_rect(rect));
+        inside.set_clip_rect(rect);
+        IN_BIG.set(true);
+        paint(app, &mut inside, &Card { workspace_id: card.workspace_id, node: card.node, rect, zoom: 1.35, selected: true });
+        IN_BIG.set(false);
+        if back.clicked() || ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            BIG.with_borrow_mut(|b| b.0 = None);
+        }
+    });
+}
+
+/// BUGS #609: the picture `key` of a cell's outputs over everything, as large as the window allows; a press or Esc closes it.
+fn big_picture(app: &App, ui: &Ui, key: &str) {
+    let Some(Some(texture)) = app.editors.images.get(key) else { return BIG.with_borrow_mut(|b| b.1 = None) };
+    let screen = ui.ctx().content_rect();
+    let area = Id::NULL.with(("cell-picture", key));
+    egui::Area::new(area).order(egui::Order::Foreground).fixed_pos(screen.min).constrain(false).show(ui.ctx(), |ui| {
+        ui.set_min_size(screen.size());
+        let back = ui.interact(screen, area.with("back"), Sense::click());
+        ui.painter().rect_filled(screen, 0.0, Color32::from_black_alpha(190));
+        let size = texture.size_vec2();
+        let room = screen.size() * 0.92;
+        let fit = size * (room.x / size.x).min(room.y / size.y).min(3.0);
+        let at = Rect::from_center_size(screen.center(), fit);
+        ui.painter().rect_filled(at.expand(4.0), draw::radius_of(8.0), Color32::WHITE);
+        ui.painter().image(texture.id(), at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+        if back.clicked() || ui.input_mut(|i| i.consume_key(Modifiers::NONE, Key::Escape)) {
+            BIG.with_borrow_mut(|b| b.1 = None);
+        }
+    });
 }
 
 /// Answers what it was: the frame that lets go has to be followed by one more, where the cells take their places.
@@ -124,18 +175,16 @@ fn stack(app: &mut App, card: &Card, ws: &Value, chain: &[String]) {
     }
     let id = card.node["id"].as_str().unwrap_or_default();
     let Some(i) = chain.iter().position(|c| c == id) else { return };
-    if !is_notebook(ws, chain) || !super::on_canvas(card) {
+    // Own (owner request 2026-12-17, BUGS #608): "no modo custom eu também posso livremente mexer": only the perfect grid
+    // keeps its cells in their places; custom ones stay where they are put (the columns lay them out once, `set_columns`).
+    if !is_notebook(ws, chain) || !super::on_canvas(card) || !layout_of(ws, chain).0 {
         return;
     }
     let node = |c: &str| ws["nodes"].as_array().into_iter().flatten().find(|n| n["id"] == c);
     if i == 0 {
         return;
     }
-    let frame = |c: &str| node(c).map(|n| {
-        let f = &n["frame"];
-        let v = |v: &Value| v.as_f64().unwrap_or(0.0);
-        if f.is_array() { (v(&f[0][0]), v(&f[0][1]), v(&f[1][0]), v(&f[1][1])) } else { (v(&f["x"]), v(&f["y"]), v(&f["width"]), v(&f["height"])) }
-    });
+    let frame = |c: &str| node(c).map(frame_of);
     let frames: Vec<(f64, f64, f64, f64)> = chain.iter().filter_map(|c| frame(c)).collect();
     if frames.len() != chain.len() {
         return;
@@ -186,6 +235,74 @@ pub fn is_notebook(ws: &Value, chain: &[String]) -> bool {
 pub fn set_columns(app: &mut App, workspace_id: &str, head: &str, n: usize) {
     let _ = app.store.change("node.patch", workspace_id, vec![json!(head), json!({ "content": { "kind": KIND, "patch": { "columns": n } } })]);
     let _ = app.store.set_preferences(json!({ "notebookColumns": n }));
+    // BUGS #608: a custom notebook (its cells where they were put) is laid out in the columns once.
+    let ws = workspace(app, workspace_id);
+    let chain = cells::chain_of(&ws, head);
+    if layout_of(&ws, &chain).0 {
+        return;
+    }
+    let frames: Vec<(f64, f64, f64, f64)> = chain.iter().filter_map(|c| ws["nodes"].as_array().into_iter().flatten().find(|n| n["id"] == c.as_str())).map(frame_of).collect();
+    if frames.len() != chain.len() || frames.is_empty() {
+        return;
+    }
+    let sizes: Vec<(f64, f64)> = frames.iter().map(|f| (f.2, f.3)).collect();
+    for ((c, (x, y)), (w, h)) in chain.iter().zip(grid((frames[0].0, frames[0].1), &sizes, n)).zip(&sizes) {
+        let _ = app.store.change("node.setFrame", workspace_id, vec![json!(c), json!({ "x": x, "y": y, "width": w, "height": h })]);
+    }
+}
+
+/// BUGS #610: the first `<table>` of `html` as rows of cells (text, whether a heading), at most 500 rows.
+fn html_table(html: &str) -> Option<Vec<Vec<(String, bool)>>> {
+    let start = html.find("<table")?;
+    let body = &html[start..html[start..].find("</table>").map_or(html.len(), |e| start + e)];
+    let text = |s: &str| {
+        let (mut out, mut tag) = (String::new(), false);
+        for c in s.chars() {
+            match c { '<' => tag = true, '>' => tag = false, _ if !tag => out.push(c), _ => {} }
+        }
+        out.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'").replace("&amp;", "&").trim().to_owned()
+    };
+    let rows: Vec<Vec<(String, bool)>> = body.split("<tr").skip(1).take(500).map(|row| {
+        let mut cells = vec![];
+        let mut rest = row;
+        while let Some(at) = [rest.find("<th"), rest.find("<td")].into_iter().flatten().min() {
+            let head = rest[at..].starts_with("<th");
+            let Some(open) = rest[at..].find('>').map(|o| at + o + 1) else { break };
+            let close = rest[open..].find(if head { "</th>" } else { "</td>" }).map_or(rest.len(), |c| open + c);
+            cells.push((text(&rest[open..close]), head));
+            rest = &rest[close..];
+        }
+        cells
+    }).filter(|r: &Vec<(String, bool)>| !r.is_empty()).collect();
+    (!rows.is_empty()).then_some(rows)
+}
+
+/// BUGS #610: `rows` as a table: headings bold on a band, lines between rows; wider than the cell, it scrolls sideways.
+fn table(ui: &mut Ui, rows: &[Vec<(String, bool)>], key: (&str, usize), size: f32, z: f32, t: crate::theme::Theme) {
+    egui::ScrollArea::horizontal().id_salt(("cell-table", key.0, key.1)).auto_shrink([false, true]).show(ui, |ui| {
+        ui.horizontal(|ui| {
+            ui.add_space(PAD * z);
+            egui::Frame::new().stroke(egui::Stroke::new(z, t.border)).corner_radius(draw::radius_of(4.0 * z)).show(ui, |ui| {
+                ui.style_mut().visuals.faint_bg_color = t.fg.gamma_multiply(0.04);
+                egui::Grid::new(("cell-grid", key.0, key.1)).striped(true).spacing(Vec2::new(14.0 * z, 5.0 * z)).show(ui, |ui| {
+                    for row in rows {
+                        for (text, head) in row {
+                            let rich = egui::RichText::new(text).font(egui::FontId::monospace(size)).color(if *head { t.fg } else { t.fg_muted });
+                            ui.label(if *head { rich.strong() } else { rich });
+                        }
+                        ui.end_row();
+                    }
+                });
+            });
+        });
+    });
+}
+
+/// A node's stored frame: x, y, width, height.
+fn frame_of(n: &Value) -> (f64, f64, f64, f64) {
+    let f = &n["frame"];
+    let v = |v: &Value| v.as_f64().unwrap_or(0.0);
+    if f.is_array() { (v(&f[0][0]), v(&f[0][1]), v(&f[1][0]), v(&f[1][1])) } else { (v(&f["x"]), v(&f["y"]), v(&f["width"]), v(&f["height"])) }
 }
 
 /// Where each cell of a notebook goes (BUGS #571): the first at `head` (x, y), the others row by row in `columns`
@@ -215,7 +332,17 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     let f = card.node["content"][KIND].clone();
     let ws = workspace(app, card.workspace_id);
     let chain = cells::chain_of(&ws, &id);
-    stack(app, card, &ws, &chain);
+    let in_big = IN_BIG.get();
+    if let Some(key) = BIG.with_borrow(|b| b.1.clone()).filter(|k| k.starts_with(&format!("cell:{id}:")) && !in_big) {
+        big_picture(app, ui, &key);
+    }
+    if !in_big && BIG.with_borrow(|b| b.0.as_deref() == Some(id.as_str())) {
+        // The cell is over the canvas: its card here is left empty.
+        return big(app, ui, card, &id);
+    }
+    if !in_big {
+        stack(app, card, &ws, &chain);
+    }
     let live = notebook::live(&id);
     let ran = live.as_ref().filter(|l| l.running || l.count.is_some() || !l.outputs.is_empty());
     let running = live.as_ref().is_some_and(|l| l.running);
@@ -237,7 +364,11 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     left += draw::text(ui, left, mid - 7.7 * z, 15.4 * z, &format!("[{count}]"), draw::mono(11.0 * z), if running { t.accent_text() } else { t.fg_muted }, Align2::LEFT_TOP, None) + 6.0 * z;
     // Own (owner request 2026-11-24, BUGS #214): the X at the right end, Run left of it.
     let x_room = if super::shows_x(app) { 22.0 * z } else { 0.0 };
-    super::close_x(app, ui, Rect::from_min_size(Pos2::new(r.right() - 24.0 * z, r.top() + 4.0 * z), Vec2::splat(20.0 * z)), z, card.node["id"].as_str().unwrap_or_default());
+    // BUGS #609: over the canvas the X puts it back (it never deletes the cell there).
+    let x_room = if in_big { 22.0 * z } else { x_room };
+    if !in_big {
+        super::close_x(app, ui, Rect::from_min_size(Pos2::new(r.right() - 24.0 * z, r.top() + 4.0 * z), Vec2::splat(20.0 * z)), z, card.node["id"].as_str().unwrap_or_default());
+    }
     let button = Rect::from_min_size(Pos2::new(r.right() - 24.0 * z - x_room, r.top() + 4.0 * z), Vec2::splat(20.0 * z));
     // Own (owner request 2026-12-17, BUGS #586): "em cada um pode ter um olhinho se quiser mostrar individualmente": the
     // eye shows or hides this cell's code, over what its notebook says.
@@ -252,7 +383,19 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     if look_at.clicked() {
         let _ = app.store.change("node.patch", card.workspace_id, vec![json!(id), json!({ "content": { "kind": KIND, "patch": { "codeHidden": !hidden } } })]);
     }
-    let mut right = eye.left() - 6.0 * z;
+    // BUGS #609: open over the canvas, larger (in it: put back).
+    let wide = if in_big { button.translate(Vec2::new(x_room, 0.0)) } else { eye.translate(Vec2::new(-22.0 * z, 0.0)) };
+    let widen = ui.interact(wide, Id::NULL.with(("cell-big-button", id.as_str(), in_big)), Sense::click())
+        .on_hover_text(if in_big { crate::cards::tools::pick(app, "Voltar ao canvas (Esc)", "Back to the canvas (Esc)") } else { crate::cards::tools::pick(app, "Abrir grande", "Open large") });
+    if widen.hovered() {
+        draw::fill(ui, wide, 6.0 * z, t.bg_hover);
+    }
+    crate::ui::glyph(app, ui, if in_big { "minimize-2" } else { "maximize-2" }, wide.center() - Vec2::splat(6.0 * z), 12.0 * z, if widen.hovered() { t.fg } else { t.fg_muted });
+    if widen.clicked() {
+        BIG.with_borrow_mut(|b| b.0 = (!in_big).then(|| id.clone()));
+        ui.ctx().request_repaint();
+    }
+    let mut right = if in_big { eye.left() } else { wide.left() } - 6.0 * z;
     if chain.len() > 1 {
         let at = chain.iter().position(|c| *c == id).map_or(0, |i| i + 1);
         right -= draw::text(ui, right, mid - 7.7 * z, 15.4 * z, &x.call("notebook.place", &[&at.to_string(), &chain.len().to_string()]), sans(11.0 * z, 400.0), t.fg_muted, Align2::RIGHT_TOP, None) + 6.0 * z;
@@ -295,7 +438,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     // Own (owner request 2026-12-02, BUGS #494): a dynamic cell shows all its code and all its outputs, the card taking
     // the height they need; a fixed one gives its code up to 60 % and scrolls.
     // BUGS #590: in a perfect grid the cells keep the grid's size (a dynamic one would break it).
-    let grow = super::grows(app, card, false) && !(is_notebook(&ws, &chain) && layout_of(&ws, &chain).0);
+    let grow = !in_big && super::grows(app, card, false) && !(is_notebook(&ws, &chain) && layout_of(&ws, &chain).0);
     let code_h = if hidden { 0.0 } else { code_height(lines, size, if grow { f32::INFINITY } else { body.height() / z }) * z };
     let code = Rect::from_min_size(body.min, Vec2::new(body.width(), code_h.min(body.height())));
     if !hidden {
@@ -386,6 +529,8 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
                     block(ui, &text, t.destructive, None);
                 }
                 _ if data["image/png"].is_string() => picture(app, ui, &id, n, data["image/png"].as_str().unwrap_or_default(), z, width),
+                // Own (owner request 2026-12-17, BUGS #610): "mostrar tabelas": an HTML table (a pandas DataFrame) as one.
+                _ if let Some(rows) = html_table(&cells::joined(&data["text/html"])) => table(ui, &rows, (id.as_str(), n), size * z, z, t),
                 _ => block(ui, &cells::joined(&data["text/plain"]), t.fg, None),
             }
         }
@@ -575,7 +720,7 @@ const FOCUS: &str = "ork-cell-focus";
 /// Own (owner request 2026-11-19, BUGS #90): the "+" on the bottom edge of cell `id` while the pointer is over it.
 fn add_button(app: &mut App, ui: &mut Ui, card: &Card, id: &str) {
     let (t, z, r) = (app.theme, card.zoom, card.rect);
-    if card.node["isLocked"] == true || !ui.rect_contains_pointer(r) {
+    if card.node["isLocked"] == true || IN_BIG.get() || !ui.rect_contains_pointer(r) {
         return;
     }
     let plus = Rect::from_center_size(Pos2::new(r.center().x, r.bottom() - 15.0 * z), Vec2::splat(22.0 * z));
@@ -711,6 +856,15 @@ fn picture(app: &mut App, ui: &mut Ui, id: &str, n: usize, png: &str, z: f32, wi
     let (rect, _) = ui.allocate_exact_size(Vec2::new(width + 2.0 * PAD * z, size.y.ceil()), Sense::hover());
     let at = Rect::from_min_size(rect.min + Vec2::new(PAD * z, 0.0), size);
     ui.painter().image(texture.id(), at, Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
+    // BUGS #609: a press on it shows it big.
+    let open = ui.interact(at, Id::NULL.with(("cell-picture-open", id, n)), Sense::click());
+    if open.hovered() {
+        ui.ctx().set_cursor_icon(egui::CursorIcon::ZoomIn);
+    }
+    if open.clicked() {
+        BIG.with_borrow_mut(|b| b.1 = Some(format!("cell:{id}:{n}:{}", png.len())));
+        ui.ctx().request_repaint();
+    }
 }
 
 pub fn toolbar(app: &mut App, ui: &mut Ui, card: &Card, slot: &mut super::Toolbar) {
@@ -897,6 +1051,14 @@ pub fn import(app: &mut App, ui: &Ui, workspace: &str, at: (f64, f64)) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_dataframe_is_read_as_its_rows() {
+        let html = "<div><table class=\"dataframe\"><thead><tr><th></th><th>a &amp; b</th></tr></thead><tbody><tr><th>0</th><td>1.5</td></tr><tr><th>1</th><td>&lt;x&gt;</td></tr></tbody></table></div>";
+        let rows = html_table(html).unwrap();
+        assert_eq!(rows, vec![vec![("".into(), true), ("a & b".into(), true)], vec![("0".into(), true), ("1.5".into(), false)], vec![("1".into(), true), ("<x>".into(), false)]]);
+        assert!(html_table("<p>none</p>").is_none());
+    }
 
     #[test]
     fn a_notebook_lays_its_cells_out_row_by_row() {

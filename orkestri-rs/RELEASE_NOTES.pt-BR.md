@@ -11,6 +11,10 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### New
 
 - Notebook: a célula rodando mostra isso: uma energia na cor do tema gira pela borda até terminar; a seta para a próxima célula acende uma vez, na passagem.
+- Notebook: no modo personalizado as células ficam onde você soltar (as setas acompanham, dobrando em ângulo reto); o botão de colunas organiza de novo.
+- Notebook: o botão de expandir da célula abre ela grande por cima do canvas (Esc volta); clicar numa imagem do resultado mostra ela grande.
+- Notebook: uma tabela no resultado (um DataFrame do pandas mostrado com `display(df)` ou como última linha da célula) aparece como tabela.
+- Menu `@`: o item Notebook tem uma setinha que mostra as células embaixo, para citar uma só; o Notebook sozinho continua citando todas.
 
 ## 0.1.173 (2026-12-17)
 
