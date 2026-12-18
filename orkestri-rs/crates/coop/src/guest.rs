@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 pub trait Seat: Send + Sync + 'static {
     /// A remote workspace changed (its id here and its new generation), or the list of them did (`None`).
     fn changed(&self, workspace: Option<(&str, &str)>);
+    /// The words of the note in `file` of a workspace changed.
+    fn note(&self, _workspace: &str, _file: &str) {}
     /// A pointer moved or a picture came: only drawn again.
     fn moved(&self) {}
     /// Something the person should know: "refused", "dropped".
@@ -85,6 +87,8 @@ struct State {
     feeds: HashMap<String, Feed>,
     pointers: HashMap<String, Pointer>,
     pictures: HashMap<(String, String), Option<Vec<u8>>>,
+    /// The files of the notes whose words changed since the window was last told.
+    words: Vec<(String, String)>,
 }
 
 pub struct Guest {
@@ -160,6 +164,13 @@ pub(crate) fn ahead(doc: &mut Value, method: &str, args: &[Value]) -> bool {
         _ => return false,
     }
     true
+}
+
+/// The files of the notes of `now` whose words are not those of `was`.
+fn changed_words(was: &Value, now: &Value) -> Vec<String> {
+    let of = |v: &Value, id: &Value| v["noteTexts"].as_array().into_iter().flatten().find(|t| t["id"] == *id).map(|t| t["text"].clone());
+    now["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] == "stickyNote" && of(was, &n["id"]).is_some_and(|w| Some(w) != of(now, &n["id"])))
+        .filter_map(|n| n["content"]["stickyNote"]["fileName"].as_str().map(str::to_owned)).collect()
 }
 
 /// What a terminal of the host is typed through.
@@ -347,14 +358,18 @@ impl Guest {
             if let Some((origin, zoom)) = camera { (view["canvasOrigin"], view["canvasZoom"]) = (origin, zoom); }
             let generation = format!("coop@{}", self.next.fetch_add(1, SeqCst));
             view["generation"] = json!(generation);
-            c.view = view;
-            generation
+            let was = std::mem::replace(&mut c.view, view);
+            let words = changed_words(&was, &c.view);
+            (generation, words)
         });
         s.native = native;
+        let generation = generation.map(|(g, words)| { s.words.extend(words.into_iter().map(|f| (id.to_owned(), f))); g });
         generation
     }
     fn say_changed(&self, id: &str, generation: Option<String>) {
         if let Some(g) = generation { self.seat.changed(Some((&format!("{}{id}", self.prefix), &g))); }
+        let words = std::mem::take(&mut self.state.lock().unwrap().words);
+        for (w, file) in words { self.seat.note(&format!("{}{w}", self.prefix), &file); }
     }
 
     /// The terminals of the workspace shown are watched; those gone from it are not.

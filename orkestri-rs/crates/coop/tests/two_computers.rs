@@ -45,6 +45,7 @@ impl Desk for Pc {
             }
             "node.create" => doc["nodes"].as_array_mut().unwrap().push(args[1].clone()),
             "node.deleteMany" => doc["nodes"].as_array_mut().unwrap().retain(|n| !args[1].as_array().unwrap().contains(&n["id"])),
+            "note.write" => doc["texts"] = json!(args[2].as_str().unwrap().len()),
             "floor.create" => return Err("disk full".into()),
             _ => {}
         }
@@ -94,7 +95,7 @@ fn pc() -> (Arc<Pc>, Arc<Host>, Road) {
     let card = |id: &str, kind: &str, f: Value| json!({ "id": id, "frame": { "x": 0, "y": 0, "width": 100, "height": 100 }, "zIndex": 1, "content": { "kind": kind, kind: f } });
     let docs = vec![
         json!({ "id": W, "name": "Formify", "icon": "x", "color": "red", "generation": "g@0", "canvasOrigin": { "x": 5, "y": 5 }, "canvasZoom": 1.0, "wslConfig": "SEGREDO", "nodes": [
-            card(NOTE, "stickyNote", json!({ "id": NOTE, "color": "yellow" })), card(TERM, "terminal", json!({ "id": TERM, "name": "Dev", "command": "claude --key SEGREDO", "environment": { "K": "SEGREDO" } }))] }),
+            card(NOTE, "stickyNote", json!({ "id": NOTE, "color": "yellow", "fileName": "n.md" })), card(TERM, "terminal", json!({ "id": TERM, "name": "Dev", "command": "claude --key SEGREDO", "environment": { "K": "SEGREDO" } }))] }),
         json!({ "id": OTHER, "name": "Pessoal", "generation": "g@0", "nodes": [card("55555555-aaaa-4aaa-8aaa-555555555555", "stickyNote", json!({ "id": "55555555-aaaa-4aaa-8aaa-555555555555" }))] })];
     let pc = Arc::new(Pc { docs: Mutex::new(docs), n: Mutex::new(0), calls: Mutex::default(), terminals, program, host: Mutex::new(Weak::new()), kept: Mutex::default(), slow: Mutex::default() });
     let host = Host::new(pc.clone(), Book::default());
@@ -124,16 +125,17 @@ fn pc() -> (Arc<Pc>, Arc<Host>, Road) {
 
 // ---- the other computer ----
 
-struct Laptop { terminals: Manager, notices: Mutex<Vec<String>>, changes: Mutex<usize>, kept: Mutex<Option<Known>> }
+struct Laptop { terminals: Manager, notices: Mutex<Vec<String>>, notes: Mutex<Vec<String>>, changes: Mutex<usize>, kept: Mutex<Option<Known>> }
 impl Seat for Laptop {
     fn changed(&self, _: Option<(&str, &str)>) { *self.changes.lock().unwrap() += 1; }
     fn notice(&self, code: &str, detail: &str) { self.notices.lock().unwrap().push(format!("{code} {detail}")); }
+    fn note(&self, _: &str, file: &str) { self.notes.lock().unwrap().push(file.into()); }
     fn terminals(&self) -> Option<Manager> { Some(self.terminals.clone()) }
     fn keep(&self, host: &Known) { *self.kept.lock().unwrap() = Some(host.clone()); }
     fn name(&self) -> String { "Notebook".into() }
     fn version(&self) -> String { "0.0.0".into() }
 }
-fn laptop() -> Arc<Laptop> { Arc::new(Laptop { terminals: Manager::new(ManagerOptions::default()), notices: Mutex::default(), changes: Mutex::default(), kept: Mutex::default() }) }
+fn laptop() -> Arc<Laptop> { Arc::new(Laptop { terminals: Manager::new(ManagerOptions::default()), notices: Mutex::default(), notes: Mutex::default(), changes: Mutex::default(), kept: Mutex::default() }) }
 fn door(host: &Host, road: &Road, scope: Scope) -> Door {
     let (id, secret) = host.invite(scope);
     Door { id, secret, host: "PC da sala".into(), addresses: vec![format!("127.0.0.1:{}", road.port)], beacon: String::new() }
@@ -184,6 +186,11 @@ fn the_owners_other_computer_sees_changes_and_types() {
     assert_eq!(moved["nodes"][2]["frame"]["x"], 2);
     until("the guest's change", || pc.workspaces()[0]["nodes"].as_array().unwrap().iter().any(|n| n["id"] == mine && n["frame"]["x"] == 2));
     until("settled", || seen(&g, &w["id"])["nodes"].as_array().unwrap().iter().any(|n| n["id"] == mine && n["frame"]["x"] == 2));
+
+    // A note's words, written there: here they are new, and the window is told which note.
+    pc.does("note.write", json!([W, NOTE, "doze letras."]));
+    until("the note", || *seat.notes.lock().unwrap() == ["n.md"]);
+    assert_eq!(g.call("note.read", vec![w["id"].clone(), card(&w, "stickyNote")["id"].clone()], false).unwrap(), "texto de 12");
 
     // Its terminal: the screen as it was, what is typed, what it answers.
     let t = card(&w, "terminal")["content"]["terminal"]["id"].as_str().unwrap().to_owned();

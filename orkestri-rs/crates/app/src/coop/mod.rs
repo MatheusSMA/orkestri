@@ -76,7 +76,17 @@ impl Side {
 
 impl Desk for Side {
     fn workspaces(&self) -> Vec<Value> { self.w.call("workspace.list", vec![], None).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default() }
-    fn call(&self, method: &str, args: Vec<Value>, generation: Option<String>) -> Result<Value, String> { self.w.call(method, args, generation) }
+    fn call(&self, method: &str, args: Vec<Value>, generation: Option<String>) -> Result<Value, String> {
+        let written = (method == "note.write").then(|| (args[0].clone(), args[1].clone()));
+        let result = self.w.call(method, args, generation);
+        // The window reads a note's words again only when told, as when an agent writes it.
+        if let Some((w, note)) = written.filter(|_| result.is_ok()) {
+            let file = self.workspace(w.as_str().unwrap_or("")).and_then(|d| d["nodes"].as_array()?.iter().find(|n| n["id"] == note).map(|n| n["content"]["stickyNote"]["fileName"].clone()));
+            self.w.send_event("note.onChanged", json!({ "workspaceId": w, "fileName": file }));
+            self.wake();
+        }
+        result
+    }
     fn terminals(&self) -> Option<Manager> { self.w.service().map(|s| s.manager().clone()) }
     fn name(&self) -> String { self.computer() }
     fn version(&self) -> String { Side::version(self) }
@@ -100,6 +110,7 @@ impl Seat for Side {
         self.w.send_event("workspace.onChanged", json!({ "workspaceId": id, "generation": generation }));
         self.wake();
     }
+    fn note(&self, workspace: &str, file: &str) { self.w.send_event("note.onChanged", json!({ "workspaceId": workspace, "fileName": file })); self.wake(); }
     fn moved(&self) { self.wake(); }
     fn notice(&self, code: &str, detail: &str) { self.notices.lock().unwrap().push((code.into(), detail.into())); self.wake(); }
     fn terminals(&self) -> Option<Manager> { Desk::terminals(self) }
@@ -154,7 +165,7 @@ pub fn serve(mut stream: std::net::TcpStream, key: &str, from: &str) {
 pub fn heard(name: &str, payload: &Value) {
     let Some(c) = get() else { return };
     match name {
-        "workspace.onChanged" => if let Some(id) = payload["workspaceId"].as_str() { c.host.told(id); },
+        "workspace.onChanged" | "note.onChanged" => if let Some(id) = payload["workspaceId"].as_str() { c.host.told(id); },
         "terminal.onSessionState" if payload["running"] == true => if let Some(id) = payload["terminalId"].as_str() { c.host.started(id); },
         _ => {}
     }
