@@ -11,6 +11,8 @@ base64 = "0.22"
 sha2 = "0.10"
 getrandom = "0.3"
 snow = "0.10"
+tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
+ork-pty = { path = "../pty" }
 
 [dev-dependencies]
 ork-desktop = { path = "../desktop" }

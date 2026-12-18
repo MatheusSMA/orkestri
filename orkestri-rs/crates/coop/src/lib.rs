@@ -3,6 +3,9 @@
 //! what each may do and see, and how a document's changes travel.
 pub mod channel;
 pub mod diff;
+pub mod guest;
+pub mod host;
+pub mod link;
 pub mod members;
 pub mod policy;
 pub mod protocol;
@@ -11,4 +14,8 @@ pub fn random<const N: usize>() -> [u8; N] {
     let mut out = [0; N];
     getrandom::fill(&mut out).expect("the system gives random bytes");
     out
+}
+
+pub fn now_ms() -> u64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }

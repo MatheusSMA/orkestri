@@ -41,7 +41,6 @@ pub enum ToGuest {
     Answer { id: u64, ok: Option<Value>, error: Option<String> },
     Screen { terminal: String, cols: u16, rows: u16, data: String },
     Output { terminal: String, data: String },
-    Resized { terminal: String, cols: u16, rows: u16 },
     Ended { terminal: String, code: Option<i64> },
     Picture { workspace: String, name: String, data: Option<String> },
     Pointer { workspace: String, member: String, name: String, at: Option<(f32, f32)> },

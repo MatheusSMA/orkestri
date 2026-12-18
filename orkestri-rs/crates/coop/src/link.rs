@@ -1,0 +1,156 @@
+//! One connection: a WebSocket with the encrypted channel in it. A single thread reads and writes (a TLS stream cannot be
+//! split): it waits a few milliseconds for something to read, then sends what is in the outbox.
+use crate::channel::{Broken, Handshake, Sealed, Secret};
+use std::collections::VecDeque;
+use std::io::{ErrorKind, Read, Write};
+use std::net::TcpStream;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+use tungstenite::protocol::{Role, WebSocketConfig};
+use tungstenite::stream::MaybeTlsStream;
+use tungstenite::{Message, WebSocket};
+
+const WAIT: Duration = Duration::from_millis(10);
+const ANSWER: Duration = Duration::from_secs(10);
+/// Nothing heard for this long: the other side is gone (it pings every `PING`).
+const SILENCE: Duration = Duration::from_secs(45);
+pub const PING: Duration = Duration::from_secs(15);
+
+#[derive(Debug, PartialEq)]
+pub enum Ending {
+    /// This side closed it.
+    Closed,
+    /// The other side closed it, or the network did.
+    Gone,
+    /// The secret is not good (any more), or the channel was tampered with.
+    Refused,
+}
+impl From<Broken> for Ending { fn from(_: Broken) -> Ending { Ending::Refused } }
+
+/// What waits to be sent. Anyone may put a message in; `close` sends what is waiting and ends the connection.
+#[derive(Clone, Default)]
+pub struct Outbox(Arc<Waiting>);
+#[derive(Default)]
+struct Waiting { queue: Mutex<VecDeque<Vec<u8>>>, bytes: AtomicUsize, closed: AtomicBool }
+impl Outbox {
+    pub fn send<T: serde::Serialize>(&self, message: &T) {
+        let packed = crate::protocol::pack(message);
+        self.0.bytes.fetch_add(packed.len(), SeqCst);
+        self.0.queue.lock().unwrap().push_back(packed);
+    }
+    /// Bytes not sent yet.
+    pub fn waiting(&self) -> usize { self.0.bytes.load(SeqCst) }
+    pub fn close(&self) { self.0.closed.store(true, SeqCst); }
+    pub fn is_closed(&self) -> bool { self.0.closed.load(SeqCst) }
+}
+
+/// What carries the WebSocket and can be told how long to wait.
+pub trait Carrier: Read + Write { fn patience(&self, wait: Duration); }
+impl Carrier for TcpStream {
+    fn patience(&self, wait: Duration) {
+        let _ = (self.set_read_timeout(Some(wait)), self.set_write_timeout(Some(Duration::from_secs(20))), self.set_nodelay(true));
+    }
+}
+impl Carrier for MaybeTlsStream<TcpStream> {
+    fn patience(&self, wait: Duration) {
+        match self { MaybeTlsStream::Plain(s) => s.patience(wait), MaybeTlsStream::Rustls(s) => s.sock.patience(wait), _ => {} }
+    }
+}
+
+fn config() -> WebSocketConfig { WebSocketConfig::default().max_message_size(Some(1 << 17)).max_frame_size(Some(1 << 17)) }
+
+/// The next binary message; None when nothing came within the carrier's patience.
+fn next<S: Carrier>(ws: &mut WebSocket<S>) -> Result<Option<Vec<u8>>, Ending> {
+    match ws.read() {
+        Ok(Message::Binary(b)) => Ok(Some(b.to_vec())),
+        Ok(Message::Close(_)) => Err(Ending::Gone),
+        Ok(_) => Ok(None),
+        Err(tungstenite::Error::Io(e)) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted) => Ok(None),
+        Err(_) => Err(Ending::Gone),
+    }
+}
+fn wait<S: Carrier>(ws: &mut WebSocket<S>, most: Duration) -> Result<Vec<u8>, Ending> {
+    let until = Instant::now() + most;
+    while Instant::now() < until {
+        if let Some(m) = next(ws)? { return Ok(m); }
+    }
+    Err(Ending::Gone)
+}
+
+/// The host's side of a connection whose `Upgrade` was already answered; `early` is what came after its headers.
+/// `secret_of` finds the secret of who knocks. Answers who it is.
+pub fn welcome(stream: TcpStream, early: Vec<u8>, secret_of: impl FnOnce(&str) -> Option<Secret>) -> Result<(WebSocket<TcpStream>, Sealed, String), Ending> {
+    stream.patience(WAIT);
+    let mut ws = WebSocket::from_partially_read(stream, early, Role::Server, Some(config()));
+    let knock = wait(&mut ws, ANSWER)?;
+    let (n, rest) = knock.split_first().ok_or(Ending::Refused)?;
+    let (id, first) = rest.split_at_checked(*n as usize).ok_or(Ending::Refused)?;
+    let id = std::str::from_utf8(id).map_err(|_| Ending::Refused)?.to_owned();
+    let opened = secret_of(&id).ok_or(Broken::Refused).and_then(|secret| Handshake::host(&id, &secret, first));
+    let (sealed, answer) = match opened {
+        Ok(it) => it,
+        Err(e) => {
+            // An empty answer says the secret is not good, so the guest does not try for ever.
+            let _ = (ws.send(Message::Binary(vec![].into())), ws.close(None));
+            return Err(e.into());
+        }
+    };
+    ws.send(Message::Binary(answer.into())).map_err(|_| Ending::Gone)?;
+    Ok((ws, sealed, id))
+}
+
+/// The answer to the HTTP request that asks for a WebSocket.
+pub fn upgrade(key: &str) -> String {
+    format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", tungstenite::handshake::derive_accept_key(key.as_bytes()))
+}
+
+/// The guest's side: `address` is `host:port` on a network of its own, or the `https://` address of the tunnel.
+pub fn enter(address: &str, id: &str, secret: &Secret) -> Result<(WebSocket<MaybeTlsStream<TcpStream>>, Sealed), Ending> {
+    let url = match address.strip_prefix("https://") {
+        Some(name) => format!("wss://{}/coop", name.trim_end_matches('/')),
+        None => format!("ws://{address}/coop"),
+    };
+    let gone = |_| Ending::Gone;
+    let (secure, place) = (url.starts_with("wss"), url.split('/').nth(2).unwrap_or_default().to_owned());
+    let place = if secure && !place.contains(':') { format!("{place}:443") } else { place };
+    let at = std::net::ToSocketAddrs::to_socket_addrs(&place).map_err(|_| Ending::Gone)?;
+    let stream = at.into_iter().find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(if secure { 8 } else { 3 })).ok()).ok_or(Ending::Gone)?;
+    stream.patience(ANSWER);
+    let (mut ws, _) = tungstenite::client_tls_with_config(url, stream, Some(config()), None).map_err(|_| Ending::Gone)?;
+    let (handshake, first) = Handshake::guest(id, secret)?;
+    ws.send(Message::Binary([&[id.len() as u8][..], id.as_bytes(), &first].concat().into())).map_err(gone)?;
+    ws.get_ref().patience(WAIT);
+    let answer = wait(&mut ws, ANSWER)?;
+    if answer.is_empty() { return Err(Ending::Refused); }
+    Ok((ws, handshake.finish(&answer)?))
+}
+
+/// Runs the connection until it ends: `heard` is given each message, `tick` is called between reads (it may put more in
+/// the outbox). Both run on this thread.
+pub fn run<S: Carrier>(mut ws: WebSocket<S>, mut sealed: Sealed, outbox: &Outbox, mut heard: impl FnMut(Vec<u8>), mut tick: impl FnMut()) -> Ending {
+    let mut last = Instant::now();
+    loop {
+        match next(&mut ws) {
+            Ok(Some(frame)) => {
+                last = Instant::now();
+                match sealed.open(&frame) { Ok(Some(m)) => heard(m), Ok(None) => continue, Err(e) => return e.into() }
+            }
+            Ok(None) if last.elapsed() > SILENCE => return Ending::Gone,
+            Ok(None) => {}
+            Err(e) => return e,
+        }
+        tick();
+        loop {
+            let Some(message) = outbox.0.queue.lock().unwrap().pop_front() else { break };
+            outbox.0.bytes.fetch_sub(message.len(), SeqCst);
+            let Ok(frames) = sealed.seal(&message) else { return Ending::Refused };
+            for f in frames { if ws.write(Message::Binary(f.into())).is_err() { return Ending::Gone; } }
+        }
+        if ws.flush().is_err() { return Ending::Gone; }
+        if outbox.is_closed() {
+            let _ = (ws.close(None), ws.flush());
+            return Ending::Closed;
+        }
+    }
+}

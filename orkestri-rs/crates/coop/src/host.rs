@@ -1,0 +1,408 @@
+//! The computer where the workspace lives. Each guest has a thread for its connection and one that runs what it asks, in
+//! order; one more thread tells everyone what changed in a document. Nothing here draws or stores: the app is a `Desk`.
+use crate::channel::Secret;
+use crate::link::{Ending, Outbox, run, welcome};
+use crate::members::{Book, Scope};
+use crate::policy::{self, Caps};
+use crate::protocol::{PROTOCOL, ToGuest, ToHost, unpack};
+use crate::{diff, now_ms};
+use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use ork_pty::Manager;
+use ork_pty::watch::Seen;
+use serde_json::{Value, json};
+use std::collections::{HashMap, HashSet};
+use std::net::TcpStream;
+use std::sync::mpsc::{Sender, channel};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+/// The app, as the host needs it. Every method may be called from any thread.
+pub trait Desk: Send + Sync + 'static {
+    /// The workspaces in the window's shape, each with its `generation`.
+    fn workspaces(&self) -> Vec<Value>;
+    fn workspace(&self, id: &str) -> Option<Value> { self.workspaces().into_iter().find(|w| w["id"] == id) }
+    /// A method of the contract, as the window calls it.
+    fn call(&self, method: &str, args: Vec<Value>, generation: Option<String>) -> Result<Value, String>;
+    fn terminals(&self) -> Option<Manager>;
+    /// This computer's name, the app's version and the addresses it can be reached at now.
+    fn name(&self) -> String;
+    fn version(&self) -> String;
+    fn addresses(&self) -> Vec<String>;
+    /// The book changed: it is kept.
+    fn keep(&self, book: &Book);
+    /// One line of the log: who, and what.
+    fn log(&self, _member: &str, _what: &str) {}
+    /// Who is connected, or where a pointer is, changed: the window draws again.
+    fn changed(&self) {}
+}
+
+/// A terminal's output waits this long, so a fast program sends a few large messages and not thousands.
+const GROUPED: Duration = Duration::from_millis(30);
+/// A guest this far behind gets the screen as it is later, not everything that went by.
+const BEHIND: usize = 1 << 20;
+
+#[derive(Default)]
+struct Terminal { key: Option<u64>, screen: Option<Seen>, text: String, ended: Option<Option<i64>>, lost: bool }
+
+struct Guest {
+    member: String,
+    out: Outbox,
+    /// The workspaces it has open, as it was last sent each.
+    open: Mutex<HashMap<String, Value>>,
+    /// The terminals it wants to see, running or not.
+    watched: Mutex<HashMap<String, Arc<Mutex<Terminal>>>>,
+    /// Where its pointer is: the workspace and the place.
+    pointer: Mutex<Option<(String, (f32, f32))>>,
+}
+
+/// One connected guest, for the window.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Present { pub member: String, pub name: String, pub workspaces: Vec<String>, pub pointer: Option<(String, (f32, f32))> }
+
+pub struct Host {
+    me: Weak<Host>,
+    desk: Arc<dyn Desk>,
+    book: Mutex<Book>,
+    keeping: Mutex<()>,
+    guests: Mutex<Vec<Arc<Guest>>>,
+    /// The workspaces as they were when last looked at: what a key typed is checked against.
+    seen: Mutex<HashMap<String, Arc<Value>>>,
+    changed: Mutex<Sender<String>>,
+    failed: Mutex<Vec<(String, Instant)>>,
+}
+
+impl Host {
+    pub fn new(desk: Arc<dyn Desk>, book: Book) -> Arc<Host> {
+        let (changed, changes) = channel::<String>();
+        let host = Arc::new_cyclic(|me| Host { me: me.clone(), desk, book: Mutex::new(book), keeping: Mutex::default(), guests: Mutex::default(), seen: Mutex::default(), changed: Mutex::new(changed), failed: Mutex::default() });
+        let me = host.me.clone();
+        std::thread::Builder::new().name("coop-changes".into()).spawn(move || {
+            while let Ok(first) = changes.recv() {
+                // A drag or an agent at work changes it many times: they go together.
+                std::thread::sleep(Duration::from_millis(20));
+                let ids: HashSet<String> = std::iter::once(first).chain(changes.try_iter()).collect();
+                let Some(host) = me.upgrade() else { return };
+                for id in ids { host.refresh(&id, None); }
+            }
+        }).expect("a thread");
+        host
+    }
+
+    // ---- what the window asks ----
+
+    pub fn book(&self) -> Book { self.book.lock().unwrap().clone() }
+    /// Someone may come in, so the port is open.
+    pub fn is_open(&self) -> bool { !self.book.lock().unwrap().is_empty(now_ms()) }
+
+    pub fn invite(&self, scope: Scope) -> (String, Secret) {
+        self.edit(|b| b.invite(now_ms(), scope))
+    }
+    fn edit<T>(&self, change: impl FnOnce(&mut Book) -> T) -> T {
+        let _one = self.keeping.lock().unwrap(); // kept in the order they were made
+        let (out, book) = { let mut b = self.book.lock().unwrap(); let out = change(&mut b); (out, b.clone()) };
+        self.desk.keep(&book);
+        self.desk.changed();
+        out
+    }
+
+    /// Takes a member out: its connection ends now and its secret opens nothing.
+    pub fn remove(&self, member: &str) {
+        self.edit(|b| b.remove(member));
+        for g in self.guests.lock().unwrap().iter().filter(|g| g.member == member) {
+            g.out.send(&ToGuest::Removed);
+            g.out.close();
+        }
+    }
+
+    /// What `member` may do in `workspace` from now on; None: it no longer sees it. Not for the owner's own computers.
+    pub fn permit(&self, member: &str, workspace: &str, caps: Option<Caps>) {
+        self.edit(|b| if let Some(Scope::Workspaces(list)) = b.members.get_mut(member).map(|m| &mut m.scope) {
+            match caps { Some(c) => drop(list.insert(workspace.into(), c)), None => drop(list.remove(workspace)) }
+        });
+        for g in self.of(Some(member)) { self.list_to(&g); }
+        self.told(workspace);
+    }
+
+    pub fn present(&self) -> Vec<Present> {
+        let book = self.book();
+        self.of(None).iter().map(|g| Present { member: g.member.clone(), name: book.members.get(&g.member).map(|m| m.name.clone()).unwrap_or_default(),
+            workspaces: g.open.lock().unwrap().keys().cloned().collect(), pointer: g.pointer.lock().unwrap().clone() }).collect()
+    }
+
+    /// Every connection ends (Orkestri closes).
+    pub fn stop(&self) { for g in self.guests.lock().unwrap().iter() { g.out.close(); } }
+
+    /// Where the host's own pointer is, for who has that workspace open.
+    pub fn point(&self, workspace: &str, at: Option<(f32, f32)>) { self.point_from("host", &self.desk.name(), workspace, at); }
+    fn point_from(&self, member: &str, name: &str, workspace: &str, at: Option<(f32, f32)>) {
+        for g in self.of(None).iter().filter(|g| g.member != member && g.out.waiting() < BEHIND && g.open.lock().unwrap().contains_key(workspace)) {
+            g.out.send(&ToGuest::Pointer { workspace: workspace.into(), member: member.into(), name: name.into(), at });
+        }
+    }
+
+    // ---- what the desktop tells ----
+
+    /// Workspace `id` changed.
+    pub fn told(&self, id: &str) {
+        if !self.guests.lock().unwrap().is_empty() { let _ = self.changed.lock().unwrap().send(id.into()); }
+    }
+    /// Terminal `id` started: who waits for it sees it.
+    pub fn started(&self, id: &str) {
+        for g in self.of(None) {
+            let t = g.watched.lock().unwrap().get(id).cloned();
+            if let Some(t) = t { self.look(&g, id, &t); }
+        }
+    }
+
+    // ---- guests ----
+
+    fn of(&self, member: Option<&str>) -> Vec<Arc<Guest>> { self.guests.lock().unwrap().iter().filter(|g| member.is_none_or(|m| g.member == m)).cloned().collect() }
+    fn caps(&self, member: &str, workspace: &str) -> Option<Caps> { self.book.lock().unwrap().members.get(member)?.caps(workspace) }
+    /// The workspace of terminal `terminal` among those last looked at.
+    fn place(&self, terminal: &str) -> Option<Arc<Value>> {
+        self.seen.lock().unwrap().values().find(|w| w["nodes"].as_array().into_iter().flatten().any(|n| n["content"]["kind"] == "terminal" && n["content"]["terminal"]["id"] == terminal)).cloned()
+    }
+
+    fn list_to(&self, g: &Guest) {
+        let list = self.desk.workspaces().iter().filter(|w| w["archiveOf"].is_null() && w["readOnly"] != true).filter_map(|w| {
+            let caps = self.caps(&g.member, w["id"].as_str()?)?;
+            Some(json!({ "id": w["id"], "name": w["name"], "icon": w["icon"], "color": w["color"], "caps": caps }))
+        }).collect();
+        g.out.send(&ToGuest::Workspaces { list });
+    }
+
+    /// The words of each note: its file is on this computer, so they travel with the document.
+    fn texts(&self, w: &Value) -> Vec<Value> {
+        w["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] == "stickyNote" && n["isRedacted"] != true)
+            .filter_map(|n| Some(json!({ "id": n["id"], "text": self.desk.call("note.read", vec![w["id"].clone(), n["id"].clone()], None).ok()? }))).collect()
+    }
+
+    /// Workspace `id` as it is now, to who has it open (`only` one guest, or all).
+    fn refresh(&self, id: &str, only: Option<&Arc<Guest>>) {
+        let now = self.desk.workspace(id).map(Arc::new);
+        match &now { Some(w) => drop(self.seen.lock().unwrap().insert(id.into(), w.clone())), None => drop(self.seen.lock().unwrap().remove(id)) }
+        let texts = now.as_ref().map(|w| self.texts(w)).unwrap_or_default();
+        for g in self.of(None).iter().filter(|g| only.is_none_or(|o| Arc::ptr_eq(o, g))) {
+            let mut open = g.open.lock().unwrap();
+            let Some(before) = open.get_mut(id) else { continue };
+            let Some((w, caps)) = now.as_ref().zip(self.caps(&g.member, id)) else {
+                open.remove(id);
+                drop(open);
+                self.list_to(g);
+                continue;
+            };
+            let shown = with_texts(policy::shown(w, caps), &texts);
+            let change = diff::between(before, &shown);
+            if change.as_object().is_some_and(|c| c.is_empty()) { continue; }
+            let of = |v: &Value| v["generation"].as_str().unwrap_or_default().to_owned();
+            g.out.send(&ToGuest::Changed { workspace: id.into(), from: of(before), generation: of(&shown), change });
+            *before = shown;
+        }
+    }
+
+    /// Terminal `id` shown to `g` from now on, its screen first; nothing while it does not run.
+    fn look(&self, g: &Arc<Guest>, id: &str, t: &Arc<Mutex<Terminal>>) {
+        let Some(m) = self.desk.terminals() else { return };
+        let old = { let mut t = t.lock().unwrap(); (t.lost, t.ended) = (false, None); t.text.clear(); t.key.take() };
+        if let Some(key) = old { m.unwatch(id, key); }
+        let (kept, out) = (t.clone(), g.out.clone());
+        // Called under the terminal's lock: it only puts by what is to be sent.
+        let key = m.watch(id, Box::new(move |seen| {
+            let mut t = kept.lock().unwrap();
+            match seen {
+                Seen::Output(text) => {
+                    if t.lost { return; }
+                    t.text.push_str(&text);
+                    if t.text.len() + out.waiting() > BEHIND { t.lost = true; t.text.clear(); t.screen = None; }
+                }
+                Seen::Ended(code) => t.ended = Some(code),
+                screen => { t.text.clear(); t.screen = Some(screen); }
+            }
+        }));
+        t.lock().unwrap().key = key;
+    }
+
+    /// What the terminals of `g` have to say since the last time.
+    fn flush(&self, g: &Arc<Guest>) {
+        let watched: Vec<(String, Arc<Mutex<Terminal>>)> = g.watched.lock().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        for (id, t) in watched {
+            let (screen, text, ended, again) = {
+                let mut t = t.lock().unwrap();
+                let ended = t.ended.take();
+                if ended.is_some() { t.key = None; }
+                (t.screen.take(), std::mem::take(&mut t.text), ended, t.lost && g.out.waiting() < BEHIND / 4)
+            };
+            if let Some(Seen::Screen { cols, rows, data }) = screen { g.out.send(&ToGuest::Screen { terminal: id.clone(), cols, rows, data }); }
+            if !text.is_empty() { g.out.send(&ToGuest::Output { terminal: id.clone(), data: text }); }
+            if let Some(code) = ended { g.out.send(&ToGuest::Ended { terminal: id.clone(), code }); }
+            if again && ended.is_none() { self.look(g, &id, &t); }
+        }
+    }
+
+    /// Ten refusals in ten minutes from one place: it is not listened to until some are old enough.
+    fn guessing(&self, from: &str) -> bool {
+        let mut f = self.failed.lock().unwrap();
+        f.retain(|(_, at)| at.elapsed() < Duration::from_secs(600));
+        f.iter().filter(|(who, _)| who == from).count() >= 10
+    }
+
+    /// A connection whose request for `/coop` was read and answered (`link::upgrade`), on a thread of its own until it
+    /// ends. `from`: where it comes from, as the refusals count it.
+    pub fn serve(self: &Arc<Self>, stream: TcpStream, early: Vec<u8>, from: &str) -> Ending {
+        if self.guessing(from) { return Ending::Refused; }
+        let entered = welcome(stream, early, |id| self.book.lock().unwrap().secret_of(id, now_ms()));
+        let (ws, sealed, id) = match entered {
+            Ok(it) => it,
+            Err(e) => {
+                if e == Ending::Refused { self.failed.lock().unwrap().push((from.into(), Instant::now())); }
+                return e;
+            }
+        };
+        let out = Outbox::default();
+        let guest: Mutex<Option<(Arc<Guest>, Sender<ToHost>)>> = Mutex::new(None);
+        let mut flushed = Instant::now();
+        let ending = run(ws, sealed, &out, |bytes| {
+            let Some(message) = unpack::<ToHost>(&bytes) else { return };
+            let mut guest = guest.lock().unwrap();
+            match (&*guest, message) {
+                (None, ToHost::Hello { protocol, name, .. }) => *guest = self.enter(&id, protocol, &name, &out),
+                (None, _) => out.close(), // nothing before its name
+                (Some((g, _)), ToHost::Type { terminal, data }) => self.typed(g, &terminal, data),
+                (Some(_), ToHost::Ping) => out.send(&ToGuest::Pong),
+                (Some((g, _)), ToHost::Pointer { workspace, at }) => self.pointed(g, workspace, at),
+                (Some((_, asks)), ask) => drop(asks.send(ask)),
+            }
+        }, || if flushed.elapsed() >= GROUPED {
+            flushed = Instant::now();
+            if let Some((g, _)) = &*guest.lock().unwrap() { self.flush(g); }
+        });
+        if let Some((g, _)) = guest.into_inner().unwrap() { self.leave(&g); }
+        ending
+    }
+
+    fn enter(self: &Arc<Self>, id: &str, protocol: u32, name: &str, out: &Outbox) -> Option<(Arc<Guest>, Sender<ToHost>)> {
+        if protocol != PROTOCOL {
+            out.send(&ToGuest::Outdated { older: if protocol < PROTOCOL { "guest" } else { "host" }.into() });
+            out.close();
+            return None;
+        }
+        let Some((member, secret)) = self.edit(|b| b.enter(id, name, now_ms())) else {
+            out.send(&ToGuest::Removed);
+            out.close();
+            return None;
+        };
+        let g = Arc::new(Guest { member: member.clone(), out: out.clone(), open: Mutex::default(), watched: Mutex::default(), pointer: Mutex::default() });
+        out.send(&ToGuest::Welcome { protocol: PROTOCOL, app: self.desk.version(), host: self.desk.name(), name: name.into(), member, secret: secret.map(|s| B64.encode(s)), addresses: self.desk.addresses() });
+        self.list_to(&g);
+        self.guests.lock().unwrap().push(g.clone());
+        self.desk.log(name, "entrou");
+        let (asks, asked) = channel();
+        let (host, guest) = (self.me.clone(), g.clone());
+        std::thread::Builder::new().name("coop-guest".into()).spawn(move || for ask in asked {
+            let Some(host) = host.upgrade() else { return };
+            host.asked(&guest, ask);
+        }).ok()?;
+        self.desk.changed();
+        Some((g, asks))
+    }
+
+    fn leave(&self, g: &Arc<Guest>) {
+        self.guests.lock().unwrap().retain(|x| !Arc::ptr_eq(x, g));
+        if let Some(m) = self.desk.terminals() {
+            // No lock of a terminal is held while the manager's is asked for: its output comes the other way round.
+            let watched: Vec<_> = g.watched.lock().unwrap().drain().collect();
+            for (id, t) in watched {
+                let key = t.lock().unwrap().key.take();
+                if let Some(key) = key { m.unwatch(&id, key); }
+            }
+        }
+        let pointed = g.pointer.lock().unwrap().take();
+        if let Some((workspace, _)) = pointed { self.point_from(&g.member, "", &workspace, None); }
+        self.desk.changed();
+    }
+
+    /// Whether `g` may run `method` on `document`.
+    fn may(&self, g: &Guest, method: &str, args: &[Value], document: &Value) -> Result<(), String> {
+        let caps = self.caps(&g.member, document["id"].as_str().unwrap_or("")).ok_or("not-allowed")?;
+        policy::check(method, args, document, caps).map_err(str::to_owned)
+    }
+
+    fn typed(&self, g: &Guest, terminal: &str, data: String) {
+        let allowed = self.place(terminal).is_some_and(|w| self.may(g, "terminal.write", &[json!(terminal), json!(data)], &w).is_ok());
+        if let Some(m) = self.desk.terminals().filter(|_| allowed) { let _ = m.write(terminal, &data); }
+    }
+
+    fn pointed(&self, g: &Guest, workspace: String, at: Option<(f32, f32)>) {
+        let at = at.filter(|(x, y)| x.is_finite() && y.is_finite());
+        if !g.open.lock().unwrap().contains_key(&workspace) { return; }
+        let name = self.book.lock().unwrap().members.get(&g.member).map(|m| m.name.clone()).unwrap_or_default();
+        *g.pointer.lock().unwrap() = at.map(|p| (workspace.clone(), p));
+        self.point_from(&g.member, &name, &workspace, at);
+        self.desk.changed();
+    }
+
+    fn asked(&self, g: &Arc<Guest>, ask: ToHost) {
+        match ask {
+            ToHost::Open { workspace } => {
+                let Some((w, caps)) = self.desk.workspace(&workspace).zip(self.caps(&g.member, &workspace)) else { return self.list_to(g) };
+                let shown = with_texts(policy::shown(&w, caps), &self.texts(&w));
+                self.seen.lock().unwrap().insert(workspace.clone(), Arc::new(w));
+                let mut open = g.open.lock().unwrap();
+                g.out.send(&ToGuest::Document { workspace: workspace.clone(), generation: shown["generation"].as_str().unwrap_or_default().into(), document: shown.clone() });
+                open.insert(workspace, shown);
+                drop(open);
+                self.desk.changed();
+            }
+            ToHost::Close { workspace } => { g.open.lock().unwrap().remove(&workspace); self.desk.changed(); }
+            ToHost::Call { id, method, args, .. } => {
+                let answer = self.called(g, &method, args);
+                let (ok, error) = match answer { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
+                g.out.send(&ToGuest::Answer { id, ok, error });
+            }
+            ToHost::Watch { terminal } => {
+                if !self.place(&terminal).is_some_and(|w| self.caps(&g.member, w["id"].as_str().unwrap_or("")).is_some()) { return; }
+                let t: Arc<Mutex<Terminal>> = g.watched.lock().unwrap().entry(terminal.clone()).or_default().clone();
+                self.look(g, &terminal, &t);
+            }
+            ToHost::Unwatch { terminal } => {
+                let t = g.watched.lock().unwrap().remove(&terminal);
+                if let Some((key, m)) = t.and_then(|t| t.lock().unwrap().key.take()).zip(self.desk.terminals()) { m.unwatch(&terminal, key); }
+            }
+            _ => {}
+        }
+    }
+
+    /// A method asked by a guest: checked against the workspace as it is now and run as the window runs it. What a guest
+    /// changes is made over the latest document: the last one to change a card wins.
+    fn called(&self, g: &Arc<Guest>, method: &str, args: Vec<Value>) -> Result<Value, String> {
+        let first = args.first().and_then(Value::as_str).unwrap_or_default().to_owned();
+        let id = match policy::place(method) {
+            Some(policy::Place::Workspace) => first,
+            Some(policy::Place::Terminal) => self.place(&first).and_then(|w| w["id"].as_str().map(str::to_owned)).ok_or("not-allowed")?,
+            None => return Err("not-allowed".into()),
+        };
+        let mut result = Err("stale".to_owned());
+        // The host's own window may change it in between: asked again over what it left, so nobody's card is lost.
+        let until = Instant::now() + Duration::from_secs(3);
+        while Instant::now() < until {
+            let w = self.desk.workspace(&id).ok_or("not-allowed")?;
+            self.may(g, method, &args, &w)?;
+            result = self.desk.call(method, args.clone(), w["generation"].as_str().map(str::to_owned));
+            if !result.as_ref().is_err_and(|e| e.contains("stale")) { break; }
+        }
+        let name = self.book.lock().unwrap().members.get(&g.member).map(|m| m.name.clone()).unwrap_or_default();
+        if !matches!(method, "note.read" | "file.list" | "file.read" | "file.search" | "chat.read" | "terminal.sessionState" | "terminal.processList") {
+            self.desk.log(&name, &format!("{method} {}{}", args.get(1).and_then(Value::as_str).unwrap_or(""), if result.is_err() { " (recusado)" } else { "" }));
+        }
+        // It hears of its own change before the answer, so nothing flickers back in between.
+        self.refresh(&id, Some(g));
+        self.told(&id);
+        // The whole workspace a change answers with stays here: what it may see of it was just sent.
+        result.map(|v| if v.get("nodes").is_some() { json!({ "generation": v["generation"] }) } else { v })
+    }
+}
+
+fn with_texts(mut shown: Value, texts: &[Value]) -> Value {
+    shown["noteTexts"] = texts.into();
+    shown
+}

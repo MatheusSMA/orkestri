@@ -120,7 +120,7 @@ pub fn ansi(screen: &Term<Listener>) -> String {
         }
     }
     if link.is_some() { out.push_str("\x1b]8;;\x07"); }
-    let go = |out: &mut String, line: i32, column: usize| drop(write!(out, "\x1b[{};{}H", line + 1, column + 1));
+    let go = |out: &mut String, line: i32, column: usize| { let _ = write!(out, "\x1b[{};{}H", line + 1, column + 1); };
     let saved = &grid.saved_cursor;
     go(&mut out, saved.point.line.0, saved.point.column.0);
     pen(&mut out, &saved.template);

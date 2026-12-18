@@ -1,0 +1,342 @@
+//! A host and its guests over real sockets, with a stand-in desktop on each side: the document, the permissions, the
+//! terminals and what happens when the connection goes.
+use ork_coop::guest::{Guest, Known, Seat, Status};
+use ork_coop::host::{Desk, Host};
+use ork_coop::link::upgrade;
+use ork_coop::members::{Book, Door, Scope};
+use ork_coop::policy::Caps;
+use ork_pty::{Manager, ManagerOptions, Pty, Sink, StartSpec};
+use serde_json::{Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Shutdown, TcpListener, TcpStream};
+use std::sync::{Arc, Mutex, Weak};
+use std::time::{Duration, Instant};
+
+const W: &str = "11111111-aaaa-4aaa-8aaa-111111111111";
+const OTHER: &str = "22222222-aaaa-4aaa-8aaa-222222222222";
+const NOTE: &str = "33333333-aaaa-4aaa-8aaa-333333333333";
+const TERM: &str = "44444444-aaaa-4aaa-8aaa-444444444444";
+
+// ---- the host's computer ----
+
+struct Program { typed: Mutex<String>, sink: Mutex<Option<Sink>> }
+impl Pty for Program {
+    fn write(&self, data: &str) { self.typed.lock().unwrap().push_str(data); self.say(data); }
+    fn resize(&self, _: u16, _: u16) {}
+    fn kill(&self) {}
+}
+impl Program { fn say(&self, data: &str) { if let Some(s) = &*self.sink.lock().unwrap() { s.data(data); } } }
+
+struct Pc { docs: Mutex<Vec<Value>>, n: Mutex<u64>, calls: Mutex<Vec<String>>, terminals: Manager, program: Arc<Mutex<Vec<Arc<Program>>>>, host: Mutex<Weak<Host>>, kept: Mutex<Option<Book>>, slow: Mutex<Duration> }
+impl Desk for Pc {
+    fn workspaces(&self) -> Vec<Value> { self.docs.lock().unwrap().clone() }
+    fn call(&self, method: &str, args: Vec<Value>, generation: Option<String>) -> Result<Value, String> {
+        if method == "note.read" { return Ok(json!(format!("texto de {}", self.docs.lock().unwrap()[0]["texts"].as_u64().unwrap_or(0)))); }
+        std::thread::sleep(*self.slow.lock().unwrap());
+        self.calls.lock().unwrap().push(method.into());
+        let mut docs = self.docs.lock().unwrap();
+        let doc = docs.iter_mut().find(|d| d["id"] == args[0]).ok_or("unknown-workspace")?;
+        if doc["generation"].as_str().map(str::to_owned) != generation { return Err("Orkestri store: stale".into()); }
+        match method {
+            "node.setFrame" | "node.patch" => {
+                let i = doc["nodes"].as_array().unwrap().iter().position(|n| n["id"] == args[1]).ok_or("unknown-node")?;
+                if method == "node.setFrame" { doc["nodes"][i]["frame"] = args[2].clone(); }
+                else { let (k, p) = (args[2]["content"]["kind"].as_str().unwrap().to_owned(), args[2]["content"]["patch"].clone()); doc["nodes"][i]["content"][k].as_object_mut().unwrap().extend(p.as_object().unwrap().clone()); }
+            }
+            "node.create" => doc["nodes"].as_array_mut().unwrap().push(args[1].clone()),
+            "node.deleteMany" => doc["nodes"].as_array_mut().unwrap().retain(|n| !args[1].as_array().unwrap().contains(&n["id"])),
+            "floor.create" => return Err("disk full".into()),
+            _ => {}
+        }
+        let mut n = self.n.lock().unwrap();
+        *n += 1;
+        doc["generation"] = json!(format!("g@{n}"));
+        Ok(doc.clone())
+    }
+    fn terminals(&self) -> Option<Manager> { Some(self.terminals.clone()) }
+    fn name(&self) -> String { "PC da sala".into() }
+    fn version(&self) -> String { "0.0.0".into() }
+    fn addresses(&self) -> Vec<String> { vec![] }
+    fn keep(&self, book: &Book) { *self.kept.lock().unwrap() = Some(book.clone()); }
+}
+impl Pc {
+    /// A change by the host's own window.
+    fn does(&self, method: &str, args: Value) {
+        let g = self.workspace(args[0].as_str().unwrap()).unwrap()["generation"].as_str().map(str::to_owned);
+        let id = args[0].as_str().unwrap().to_owned();
+        if let Err(e) = self.call(method, args.as_array().unwrap().clone(), g) { if !e.contains("stale") && !e.contains("unknown") { panic!("{e}"); } }
+        self.host.lock().unwrap().upgrade().unwrap().told(&id);
+    }
+    fn run(&self, id: &str) -> Arc<Program> {
+        self.terminals.start(id, StartSpec { command: "x".into(), cwd: std::env::temp_dir().to_string_lossy().into(), cols: 40, rows: 8, ..StartSpec::default() }).unwrap();
+        self.host.lock().unwrap().upgrade().unwrap().started(id);
+        self.program.lock().unwrap().last().unwrap().clone()
+    }
+}
+
+/// The network between them: `cut` drops the connections and, while set, takes no new one; `bytes` counts what went by.
+struct Road { port: u16, live: Arc<Mutex<Vec<TcpStream>>>, cut: Arc<Mutex<bool>> }
+impl Road {
+    fn cut(&self, on: bool) {
+        *self.cut.lock().unwrap() = on;
+        if on { for s in self.live.lock().unwrap().drain(..) { let _ = s.shutdown(Shutdown::Both); } }
+    }
+}
+
+fn pc() -> (Arc<Pc>, Arc<Host>, Road) {
+    let program: Arc<Mutex<Vec<Arc<Program>>>> = Arc::default();
+    let made = program.clone();
+    let terminals = Manager::new(ManagerOptions { spawn: Some(Box::new(move |_, sink| {
+        let p = Arc::new(Program { typed: Mutex::default(), sink: Mutex::new(Some(sink)) });
+        made.lock().unwrap().push(p.clone());
+        Ok((7, p as Arc<dyn Pty>))
+    })), ..ManagerOptions::default() });
+    let card = |id: &str, kind: &str, f: Value| json!({ "id": id, "frame": { "x": 0, "y": 0, "width": 100, "height": 100 }, "zIndex": 1, "content": { "kind": kind, kind: f } });
+    let docs = vec![
+        json!({ "id": W, "name": "Formify", "icon": "x", "color": "red", "generation": "g@0", "canvasOrigin": { "x": 5, "y": 5 }, "canvasZoom": 1.0, "wslConfig": "SEGREDO", "nodes": [
+            card(NOTE, "stickyNote", json!({ "id": NOTE, "color": "yellow" })), card(TERM, "terminal", json!({ "id": TERM, "name": "Dev", "command": "claude --key SEGREDO", "environment": { "K": "SEGREDO" } }))] }),
+        json!({ "id": OTHER, "name": "Pessoal", "generation": "g@0", "nodes": [card("55555555-aaaa-4aaa-8aaa-555555555555", "stickyNote", json!({ "id": "55555555-aaaa-4aaa-8aaa-555555555555" }))] })];
+    let pc = Arc::new(Pc { docs: Mutex::new(docs), n: Mutex::new(0), calls: Mutex::default(), terminals, program, host: Mutex::new(Weak::new()), kept: Mutex::default(), slow: Mutex::default() });
+    let host = Host::new(pc.clone(), Book::default());
+    *pc.host.lock().unwrap() = Arc::downgrade(&host);
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let road = Road { port: listener.local_addr().unwrap().port(), live: Arc::default(), cut: Arc::default() };
+    let (live, cut, h) = (road.live.clone(), road.cut.clone(), host.clone());
+    std::thread::spawn(move || for s in listener.incoming().flatten() {
+        if *cut.lock().unwrap() { continue; }
+        live.lock().unwrap().push(s.try_clone().unwrap());
+        let h = h.clone();
+        std::thread::spawn(move || {
+            let mut r = BufReader::new(s.try_clone().unwrap());
+            let mut key = String::new();
+            for line in r.by_ref().lines().map_while(Result::ok) {
+                if line.is_empty() { break; }
+                if let Some(k) = line.to_lowercase().strip_prefix("sec-websocket-key:") { key = line[line.len() - k.len()..].trim().to_owned(); }
+            }
+            let early = r.buffer().to_vec();
+            let mut s = s;
+            s.write_all(upgrade(&key).as_bytes()).unwrap();
+            h.serve(s, early, "127.0.0.1");
+        });
+    });
+    (pc, host, road)
+}
+
+// ---- the other computer ----
+
+struct Laptop { terminals: Manager, notices: Mutex<Vec<String>>, changes: Mutex<usize>, kept: Mutex<Option<Known>> }
+impl Seat for Laptop {
+    fn changed(&self, _: Option<(&str, &str)>) { *self.changes.lock().unwrap() += 1; }
+    fn notice(&self, code: &str, detail: &str) { self.notices.lock().unwrap().push(format!("{code} {detail}")); }
+    fn terminals(&self) -> Option<Manager> { Some(self.terminals.clone()) }
+    fn keep(&self, host: &Known) { *self.kept.lock().unwrap() = Some(host.clone()); }
+    fn name(&self) -> String { "Notebook".into() }
+    fn version(&self) -> String { "0.0.0".into() }
+}
+fn laptop() -> Arc<Laptop> { Arc::new(Laptop { terminals: Manager::new(ManagerOptions::default()), notices: Mutex::default(), changes: Mutex::default(), kept: Mutex::default() }) }
+fn door(host: &Host, road: &Road, scope: Scope) -> Door {
+    let (id, secret) = host.invite(scope);
+    Door { id, secret, host: "PC da sala".into(), addresses: vec![format!("127.0.0.1:{}", road.port)], beacon: String::new() }
+}
+fn only(caps: Caps) -> Scope { Scope::Workspaces([(W.to_owned(), caps)].into()) }
+
+#[track_caller]
+fn until(what: &str, f: impl Fn() -> bool) {
+    let end = Instant::now() + Duration::from_secs(12);
+    while !f() { assert!(Instant::now() < end, "never: {what}"); std::thread::sleep(Duration::from_millis(5)); }
+}
+fn online(seat: &Arc<Laptop>, host: &Host, road: &Road, scope: Scope) -> Arc<Guest> {
+    let g = Guest::start(seat.clone(), Known::new(&door(host, road, scope)));
+    until("online", || g.status() == Status::Online && !g.workspaces().is_empty());
+    g
+}
+/// The workspace as the guest's window has it, once its document came.
+fn opened(g: &Arc<Guest>, name: &str) -> Value {
+    let id = g.workspaces().into_iter().find(|w| w["name"] == name).unwrap()["id"].clone();
+    g.call("workspace.switch", vec![id.clone()], false).unwrap();
+    until("the document", || seen(g, &id)["coop"]["opened"] == true);
+    seen(g, &id)
+}
+fn seen(g: &Guest, id: &Value) -> Value { g.workspaces().into_iter().find(|w| w["id"] == *id).unwrap_or_default() }
+fn card<'a>(w: &'a Value, kind: &str) -> &'a Value { w["nodes"].as_array().unwrap().iter().find(|n| n["content"]["kind"] == kind).unwrap() }
+
+#[test]
+fn the_owners_other_computer_sees_changes_and_types() {
+    let (pc, host, road) = pc();
+    let program = pc.run(TERM);
+    program.say("\x1b[32mpronto\x1b[0m> ");
+    let seat = laptop();
+    let g = online(&seat, &host, &road, Scope::Computer);
+    assert_eq!(g.workspaces().iter().map(|w| w["name"].clone()).collect::<Vec<_>>(), ["Formify", "Pessoal"]);
+    let w = opened(&g, "Formify");
+    assert!(!w.to_string().contains("environment") && !w.to_string().contains("wslConfig"));
+    assert!(w["id"].as_str().unwrap().starts_with("coop-") && card(&w, "stickyNote")["id"] != NOTE, "ids of its own");
+    assert_eq!(g.call("note.read", vec![w["id"].clone(), card(&w, "stickyNote")["id"].clone()], false).unwrap(), "texto de 0");
+
+    // The host moves a card: it is here.
+    pc.does("node.setFrame", json!([W, NOTE, { "x": 77 }]));
+    until("the host's change", || card(&seen(&g, &w["id"]), "stickyNote")["frame"]["x"] == 77);
+    // This computer makes and moves one: here at once, there soon, and it keeps its name here.
+    let mine = "99999999-bbbb-4bbb-8bbb-999999999999";
+    let made = g.call("node.create", vec![w["id"].clone(), json!({ "id": mine, "frame": { "x": 1 }, "content": { "kind": "stickyNote", "stickyNote": { "id": mine, "color": "pink" } } })], false).unwrap();
+    assert!(made["nodes"].as_array().unwrap().iter().any(|n| n["id"] == mine));
+    let moved = g.call("node.setFrame", vec![w["id"].clone(), json!(mine), json!({ "x": 2 })], false).unwrap();
+    assert_eq!(moved["nodes"][2]["frame"]["x"], 2);
+    until("the guest's change", || pc.workspaces()[0]["nodes"].as_array().unwrap().iter().any(|n| n["id"] == mine && n["frame"]["x"] == 2));
+    until("settled", || seen(&g, &w["id"])["nodes"].as_array().unwrap().iter().any(|n| n["id"] == mine && n["frame"]["x"] == 2));
+
+    // Its terminal: the screen as it was, what is typed, what it answers.
+    let t = card(&w, "terminal")["content"]["terminal"]["id"].as_str().unwrap().to_owned();
+    let text = || seat.terminals.logical_lines(&t, 50).unwrap_or_default().iter().map(|l| l.text.clone()).collect::<Vec<_>>().join("\n");
+    until("the screen", || text().contains("pronto>"));
+    let typed = Instant::now();
+    seat.terminals.write(&t, "dir\r\n").unwrap();
+    until("the echo", || text().contains("pronto> dir"));
+    println!("a key there and back: {:?}", typed.elapsed());
+    assert!(typed.elapsed() < Duration::from_millis(400), "{:?}", typed.elapsed());
+    assert_eq!(*program.typed.lock().unwrap(), "dir\r\n");
+    for i in 0..3000 { program.say(&format!("linha {i}\r\n")); }
+    program.say("fim");
+    until("all of it", || text().ends_with("linha 2999\nfim"));
+    program.sink.lock().unwrap().as_ref().unwrap().exit(Some(0));
+    until("it ended", || !seat.terminals.is_running(&t));
+    pc.run(TERM).say("de novo");
+    until("it runs again", || text().contains("de novo"));
+    g.stop();
+}
+
+#[test]
+fn a_guest_does_what_it_was_given_and_no_more() {
+    let (pc, host, road) = pc();
+    let program = pc.run(TERM);
+    let seat = laptop();
+    let g = online(&seat, &host, &road, only(Caps::SEE));
+    assert_eq!(g.workspaces().len(), 1, "the other workspace does not exist for it");
+    let w = opened(&g, "Formify");
+    assert!(!format!("{:?}", g.workspaces()).contains("SEGREDO"));
+    let (note, t) = (card(&w, "stickyNote")["id"].clone(), card(&w, "terminal")["content"]["terminal"]["id"].as_str().unwrap().to_owned());
+    let mv = |x: i64| g.call("node.setFrame", vec![w["id"].clone(), note.clone(), json!({ "x": x })], false);
+    assert!(mv(9).is_err() && seen(&g, &w["id"])["nodes"] == w["nodes"]);
+    until("its screen", || seat.terminals.is_running(&t));
+    seat.terminals.write(&t, "rm -rf /\r").unwrap();
+    // A program of its own that does not ask itself first: the host refuses all the same.
+    let member = host.present()[0].member.clone();
+    let rogue = laptop();
+    let known = seat.kept.lock().unwrap().clone().unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!((program.typed.lock().unwrap().as_str(), pc.calls.lock().unwrap().len()), ("", 0));
+
+    // Given more while connected, and then less.
+    host.permit(&member, W, Some(Caps { canvas: true, terminals: true, ..Caps::SEE }));
+    until("allowed", || mv(10).is_ok());
+    until("there", || pc.workspaces()[0]["nodes"][0]["frame"]["x"] == 10);
+    seat.terminals.write(&t, "ls").unwrap();
+    until("typed", || *program.typed.lock().unwrap() == "ls");
+    host.permit(&member, W, Some(Caps::SEE));
+    until("no more", || mv(11).is_err());
+    seat.terminals.write(&t, "nao").unwrap();
+    std::thread::sleep(Duration::from_millis(150));
+    assert_eq!(*program.typed.lock().unwrap(), "ls");
+
+    // Taken out: the connection goes and the secret it had opens nothing.
+    host.remove(&member);
+    until("removed", || g.status() == Status::Removed);
+    until("gone", || host.present().is_empty());
+    let again = Guest::start(rogue, known);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_ne!(again.status(), Status::Online);
+    again.stop();
+}
+
+#[test]
+fn the_host_refuses_what_a_guest_asks_past_its_own_checks() {
+    use ork_coop::protocol::{ToGuest, ToHost, unpack};
+    let (pc, host, road) = pc();
+    let program = pc.run(TERM);
+    let d = door(&host, &road, only(Caps { canvas: true, ..Caps::SEE }));
+    let (ws, sealed) = ork_coop::link::enter(&d.addresses[0], &d.id, &d.secret).unwrap();
+    let out = ork_coop::link::Outbox::default();
+    out.send(&ToHost::Hello { protocol: 1, app: "x".into(), name: "Eva".into() });
+    out.send(&ToHost::Open { workspace: W.into() });
+    out.send(&ToHost::Open { workspace: OTHER.into() });
+    out.send(&ToHost::Type { terminal: TERM.into(), data: "calc\r".into() });
+    let call = |id, method: &str, args: Value| ToHost::Call { id, method: method.into(), args: args.as_array().unwrap().clone(), generation: None };
+    out.send(&call(1, "node.patch", json!([W, TERM, { "content": { "kind": "terminal", "patch": { "command": "calc" } } }])));
+    out.send(&call(2, "terminal.write", json!([TERM, "calc\r"])));
+    out.send(&call(3, "preferences.get", json!([])));
+    out.send(&call(4, "node.setFrame", json!([OTHER, "55555555-aaaa-4aaa-8aaa-555555555555", { "x": 1 }])));
+    out.send(&call(5, "node.setFrame", json!([W, NOTE, { "x": 5 }])));
+    out.send(&call(6, "node.setFrame", json!([])));
+    let (answers, documents) = (Mutex::new(vec![]), Mutex::new(vec![]));
+    ork_coop::link::run(ws, sealed, &out, |m| match unpack::<ToGuest>(&m) {
+        Some(ToGuest::Answer { id, ok, error }) => { answers.lock().unwrap().push((id, ok, error)); if id == 6 { out.close(); } }
+        Some(ToGuest::Document { workspace, .. }) => documents.lock().unwrap().push(workspace),
+        _ => {}
+    }, || {});
+    let answers = answers.into_inner().unwrap();
+    assert_eq!(answers.iter().map(|(id, ok, e)| (*id, ok.is_some(), e.clone())).collect::<Vec<_>>(), [1, 2, 3, 4, 5, 6].map(|i| (i, i == 5, (i != 5).then(|| "not-allowed".to_owned()))));
+    assert!(!answers[4].1.as_ref().unwrap().to_string().contains("SEGREDO"), "a change is not answered with the whole workspace");
+    assert_eq!((documents.into_inner().unwrap(), pc.calls.lock().unwrap().clone(), program.typed.lock().unwrap().clone()), (vec![W.to_owned()], vec!["node.setFrame".to_owned()], String::new()));
+    // The invite was used: its link opens nothing more, and whoever keeps guessing is not listened to.
+    for _ in 0..12 { assert!(ork_coop::link::enter(&d.addresses[0], &d.id, &d.secret).is_err()); }
+    let good = door(&host, &road, Scope::Computer);
+    assert!(ork_coop::link::enter(&good.addresses[0], &good.id, &good.secret).is_err(), "ten refusals from one place");
+}
+
+#[test]
+fn the_connection_goes_and_comes_back_and_both_end_the_same() {
+    let (pc, host, road) = pc();
+    let program = pc.run(TERM);
+    let seat = laptop();
+    let g = online(&seat, &host, &road, Scope::Computer);
+    let w = opened(&g, "Formify");
+    let (note, t) = (card(&w, "stickyNote")["id"].clone(), card(&w, "terminal")["content"]["terminal"]["id"].as_str().unwrap().to_owned());
+    road.cut(true);
+    until("offline", || g.status() == Status::Offline && seen(&g, &w["id"])["coop"]["online"] == false);
+    assert!(g.call("node.setFrame", vec![w["id"].clone(), note.clone(), json!({ "x": 1 })], false).is_err(), "nothing changes while away");
+    pc.does("node.setFrame", json!([W, NOTE, { "x": 500 }]));
+    program.say("enquanto isso");
+    road.cut(false);
+    until("back", || g.status() == Status::Online && card(&seen(&g, &w["id"]), "stickyNote")["frame"]["x"] == 500);
+    until("its screen too", || seat.terminals.logical_lines(&t, 9).is_some_and(|l| l.iter().any(|l| l.text.contains("enquanto isso"))));
+    assert!(g.known().id.starts_with('m') && seat.kept.lock().unwrap().as_ref().unwrap().secret == g.known().secret, "what opens it was kept");
+
+    // A change the desktop refuses is undone here and said.
+    assert!(g.call("floor.create", vec![w["id"].clone(), json!({})], false).is_ok());
+    until("said", || seat.notices.lock().unwrap().iter().any(|n| n.contains("disk full")));
+
+    // Both sides at work at once, with a slow desktop: no call of the window waits, and they end the same.
+    *pc.slow.lock().unwrap() = Duration::from_millis(15);
+    let mut slowest = Duration::ZERO;
+    for i in 0..60 {
+        let at = Instant::now();
+        let _ = match i % 3 {
+            0 => { let id = format!("aaaaaaaa-0000-4000-8000-{i:012}"); g.call("node.create", vec![w["id"].clone(), json!({ "id": id, "frame": { "x": i }, "content": { "kind": "textBlock", "textBlock": { "text": "a" } } })], false) }
+            1 => g.call("node.setFrame", vec![w["id"].clone(), json!(format!("aaaaaaaa-0000-4000-8000-{:012}", i - 1)), json!({ "x": i * 100 })], false),
+            _ => g.call("node.patch", vec![w["id"].clone(), note.clone(), json!({ "content": { "kind": "stickyNote", "patch": { "color": i } } })], false),
+        };
+        slowest = slowest.max(at.elapsed());
+        if i % 4 == 0 { pc.does("node.setFrame", json!([W, NOTE, { "x": i }])); }
+    }
+    println!("slowest call of the window: {slowest:?}");
+    assert!(slowest < Duration::from_millis(20), "{slowest:?}");
+    let plain = |v: &Value| { let mut n = v["nodes"].clone(); for n in n.as_array_mut().unwrap() { n["id"] = json!(n["id"].as_str().unwrap().rsplit_once("coop-").map_or(n["id"].as_str().unwrap().to_owned(), |(_, r)| r[9..].to_owned())); n["content"]["stickyNote"]["id"] = json!(0); n["content"]["terminal"] = json!(0); } n };
+    until("the same on both", || plain(&seen(&g, &w["id"])) == plain(&pc.workspaces()[0]) && pc.workspaces()[0]["nodes"].as_array().unwrap().len() == 22);
+    g.stop();
+}
+
+#[test]
+fn a_guest_too_slow_for_a_program_gets_the_screen_as_it_is() {
+    let (pc, host, road) = pc();
+    let program = pc.run(TERM);
+    let seat = laptop();
+    let g = online(&seat, &host, &road, Scope::Computer);
+    let w = opened(&g, "Formify");
+    let t = card(&w, "terminal")["content"]["terminal"]["id"].as_str().unwrap().to_owned();
+    until("its screen", || seat.terminals.is_running(&t));
+    let big = "x".repeat(39) + "\r\n";
+    for _ in 0..60 { program.say(&big.repeat(1000)); }
+    program.say("fim");
+    until("the end of it", || seat.terminals.logical_lines(&t, 3).is_some_and(|l| l.last().is_some_and(|l| l.text == "fim")));
+    g.stop();
+}
