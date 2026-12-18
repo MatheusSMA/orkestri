@@ -6,6 +6,16 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.179 (2026-12-18)
+
+### New
+- Coop: abra em outro computador um workspace que roda neste, ao lado dos workspaces de lá. Terminais, agentes, notebooks, arquivos e páginas continuam rodando aqui; lá você vê tudo ao vivo, digita e trabalha. Configurações › Wire › Coop pareia outro computador seu; botão direito em um workspace › Compartilhar convida alguém.
+- Você escolhe o que cada pessoa pode fazer, por workspace: só ver, escolher (canvas, terminais, notebooks, arquivos) ou controle total. Dá para mudar ou desconectar a qualquer momento.
+- O ponteiro de cada pessoa aparece no canvas com o nome dela.
+
+### Fixes
+- Um programa anexado a um checklist abre a pasta dele; o clique não o executa mais.
+
 ## 0.1.178 (2026-12-18)
 
 ### Fixes
