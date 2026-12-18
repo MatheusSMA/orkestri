@@ -1,0 +1,314 @@
+//! What a guest may do and what it is shown. The host asks here before it runs anything; the guest asks here too, only to
+//! draw its buttons. Whatever is not listed is refused: a method nobody classified, a card kind nobody classified, a
+//! field of a terminal nobody classified.
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value, json};
+
+/// What a member may do in a workspace, beyond seeing it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Caps { pub canvas: bool, pub terminals: bool, pub notebooks: bool, pub files: bool, pub total: bool }
+
+impl Caps {
+    pub const SEE: Caps = Caps { canvas: false, terminals: false, notebooks: false, files: false, total: false };
+    pub const TOTAL: Caps = Caps { canvas: true, terminals: true, notebooks: true, files: true, total: true };
+    /// With any of these a person can make the computer run a command of theirs, so the box warns.
+    pub fn runs_commands(self) -> bool { self.total || self.terminals || self.notebooks || self.files }
+    fn has(self, need: Need) -> bool {
+        self.total || match need {
+            Need::See => true,
+            Need::Canvas => self.canvas,
+            Need::Terminals => self.terminals,
+            Need::Notebooks => self.notebooks,
+            Need::Files => self.files,
+            Need::Total => false,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Need { See, Canvas, Terminals, Notebooks, Files, Total }
+
+/// What the first argument of a method names.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Place { Workspace, Terminal }
+
+enum Rule {
+    /// One capability, whatever the arguments.
+    Plain(Place, Need),
+    /// Judged by the cards and fields it touches.
+    Judged,
+}
+use Need::*;
+use Place::{Terminal, Workspace};
+use Rule::{Judged, Plain};
+
+const RULES: &[(&str, Rule)] = &[
+    ("workspace.setIcon", Plain(Workspace, Total)), ("workspace.rename", Plain(Workspace, Total)), ("workspace.update", Plain(Workspace, Total)),
+    ("workspace.setUnloaded", Plain(Workspace, Total)), ("workspace.setWsl", Plain(Workspace, Total)),
+    ("node.create", Judged), ("node.patch", Judged), ("node.deleteMany", Judged), ("node.duplicate", Judged),
+    ("node.setFrame", Plain(Workspace, Canvas)), ("node.setFlags", Plain(Workspace, Canvas)), ("node.raise", Plain(Workspace, Canvas)),
+    ("band.create", Plain(Workspace, Canvas)), ("band.select", Plain(Workspace, Canvas)), ("band.move", Plain(Workspace, Canvas)), ("band.resize", Plain(Workspace, Canvas)),
+    ("band.dissolve", Plain(Workspace, Canvas)), ("band.update", Plain(Workspace, Canvas)), ("band.addMembers", Plain(Workspace, Canvas)),
+    ("band.removeMember", Plain(Workspace, Canvas)), ("band.moveMember", Plain(Workspace, Canvas)), ("band.moveMemberTo", Plain(Workspace, Canvas)),
+    ("noteStack.create", Plain(Workspace, Canvas)), ("noteStack.front", Plain(Workspace, Canvas)), ("noteStack.spill", Plain(Workspace, Canvas)),
+    ("noteStack.unstack", Plain(Workspace, Canvas)), ("noteStack.rename", Plain(Workspace, Canvas)), ("noteStack.insert", Plain(Workspace, Canvas)),
+    ("noteStack.drop", Plain(Workspace, Canvas)), ("noteStack.reorder", Plain(Workspace, Canvas)),
+    ("group.create", Plain(Workspace, Canvas)), ("group.dissolve", Plain(Workspace, Canvas)), ("group.update", Plain(Workspace, Canvas)),
+    // An undo that brings cards back as given: it could bring a terminal with any command.
+    ("group.restore", Plain(Workspace, Total)),
+    // A link to a terminal hands its agent what is linked.
+    ("connection.createTerminalConnection", Plain(Workspace, Terminals)), ("connection.createNoteConnection", Plain(Workspace, Terminals)),
+    ("connection.createPortalConnection", Plain(Workspace, Terminals)), ("connection.createTerminalLink", Plain(Workspace, Terminals)),
+    ("connection.createNoteToNoteConnection", Plain(Workspace, Canvas)), ("connection.createPortalToPortalConnection", Plain(Workspace, Canvas)),
+    ("connection.createCellConnection", Plain(Workspace, Notebooks)), ("connection.delete", Plain(Workspace, Canvas)), ("connection.setColor", Plain(Workspace, Canvas)),
+    ("drawing.create", Plain(Workspace, Canvas)), ("drawing.patch", Plain(Workspace, Canvas)), ("drawing.deleteMany", Plain(Workspace, Canvas)),
+    ("terminal.write", Plain(Terminal, Terminals)), ("terminal.kill", Plain(Terminal, Terminals)), ("terminal.processList", Plain(Terminal, Terminals)),
+    ("terminal.processStop", Plain(Terminal, Terminals)), ("terminal.start", Plain(Workspace, Terminals)), ("terminal.unload", Plain(Workspace, Terminals)),
+    ("terminal.reload", Plain(Workspace, Terminals)), ("terminal.sessionState", Plain(Terminal, See)), ("terminal.getScrollback", Plain(Terminal, See)),
+    ("agent.assignRole", Plain(Terminal, Terminals)), ("prompter.deliver", Plain(Terminal, Terminals)),
+    ("note.read", Plain(Workspace, See)), ("note.write", Plain(Workspace, Canvas)), ("note.rename", Plain(Workspace, Canvas)), ("note.saveInApp", Plain(Workspace, Total)),
+    ("file.list", Plain(Workspace, Files)), ("file.read", Plain(Workspace, Files)), ("file.write", Plain(Workspace, Files)), ("file.delete", Plain(Workspace, Files)),
+    ("file.search", Plain(Workspace, Files)),
+    ("floor.create", Plain(Workspace, Total)), ("floor.switch", Plain(Workspace, Total)), ("floor.rename", Plain(Workspace, Total)), ("floor.delete", Plain(Workspace, Total)),
+    ("floor.deleteIsolated", Plain(Workspace, Total)), ("floor.land", Plain(Workspace, Total)), ("floor.inspect", Plain(Workspace, Total)),
+    ("floor.canIsolate", Plain(Workspace, Total)), ("floor.unload", Plain(Workspace, Total)), ("floor.setStatus", Plain(Workspace, Total)),
+    ("chat.read", Plain(Workspace, See)), ("chat.send", Plain(Workspace, Terminals)), ("chat.clear", Plain(Workspace, Terminals)),
+];
+
+/// Never from another computer, full control or not: they reach the whole Orkestri, other workspaces, the person's
+/// accounts, the host's screen, or a path of the host chosen by the guest. A method in neither list fails a test.
+pub const NEVER: &[&str] = &[
+    "workspace.create", "workspace.list", "workspace.switch", "workspace.delete", "workspace.setPinned", "workspace.duplicate", "workspace.fromNodes", "workspace.moveNodes",
+    "workspace.archive", "workspace.unarchive", "workspace.export", "workspace.import", "workspace.getActiveId", "workspace.setCamera", "workspace.setSimpleView",
+    "terminal.resize", "note.mediaDir", "note.importImage", "note.moveFile", "note.reveal", "file.reveal", "file.revealAttachment", "file.openAttachment",
+    "preferences.get", "preferences.set", "appState.get", "appState.setOnboardingCompleted", "appState.setHasSeenFloorOnboarding",
+    "routine.list", "routine.save", "routine.setEnabled", "routine.delete", "routine.run", "routine.clearHistory",
+    "partitura.list", "partitura.create", "partitura.update", "partitura.edit", "partitura.delete", "partitura.export", "partitura.import", "partitura.apply",
+    "ide.list", "ide.open", "ide.choose", "sidebar.get", "sidebar.createGroup", "sidebar.moveWorkspace", "sidebar.setGroupExpanded", "sidebar.renameGroup", "sidebar.deleteGroup",
+    "sidebar.createFolder", "sidebar.moveWorkspaceToFolder", "sidebar.setFolderExpanded", "sidebar.renameFolder", "sidebar.deleteFolder", "sidebar.moveFolder",
+    "data.storageLocation", "data.backupNow", "data.listBackups", "data.lastBackupAt", "data.deleteBackup", "data.exportBackup", "data.pickBackupToImport", "data.importBackup",
+    "data.moveStorage", "data.deleteAll", "data.clearGlobalPortalStorage", "savedPrompts.save", "savedPrompts.visible", "savedPrompts.delete", "savedPrompts.undoDelete",
+    "portal.capture", "portal.ask", "portal.openInBrowser", "portal.copyScreenshot", "prompter.serialize", "agentUsage.getState", "agentUsage.refreshAll", "skills.sync",
+    "dialog.pickFolder", "clipboard.readText", "roles.discover", "accounts.providers", "gitHosts.configure", "gitHosts.checkAccount",
+    "updates.state", "updates.check", "updates.restartAndInstall", "updates.peek", "profiles.list", "profiles.create", "profiles.rename", "profiles.select", "profiles.delete",
+];
+
+/// Cards that are only words and shapes: they start nothing and reach nothing.
+const PLAIN_CARDS: [&str; 5] = ["stickyNote", "noteStack", "textBlock", "tasks", "checklist"];
+/// How a terminal looks: what Canvas may change of it. Any other field of it needs Terminais.
+const LOOKS: [&str; 4] = ["color", "icon", "fontSize", "themeId"];
+
+pub fn place(method: &str) -> Option<Place> {
+    RULES.iter().find(|r| r.0 == method).map(|r| match r.1 { Plain(place, _) => place, Judged => Workspace })
+}
+
+fn content(node: &Value) -> (&str, &Value) {
+    let kind = node["content"]["kind"].as_str().unwrap_or("");
+    (kind, &node["content"][kind])
+}
+
+/// What making, copying or deleting a card of `kind` takes.
+fn card(kind: &str) -> Need {
+    match kind {
+        "terminal" => Terminals,
+        "notebookCell" => Notebooks,
+        "fileTree" => Files,
+        k if PLAIN_CARDS.contains(&k) => Canvas,
+        _ => Total,
+    }
+}
+
+/// Whether a member with `caps` may run `method` with `args` on `document` (the workspace as it is now, in the window's
+/// shape). What the arguments name must be in that workspace.
+pub fn check(method: &str, args: &[Value], document: &Value, caps: Caps) -> Result<(), &'static str> {
+    const DENIED: &str = "not-allowed";
+    let Some((_, rule)) = RULES.iter().find(|r| r.0 == method) else { return Err(DENIED) };
+    let arg = |i: usize| args.get(i).unwrap_or(&Value::Null);
+    let nodes = || document["nodes"].as_array().into_iter().flatten();
+    let node = |id: &Value| nodes().find(|n| n["id"] == *id);
+    let terminal = |id: &Value| id.is_string() && nodes().any(|n| { let (kind, c) = content(n); kind == "terminal" && c["id"] == *id });
+    let allowed = |need: Need| if caps.has(need) { Ok(()) } else { Err(DENIED) };
+    let here = match rule {
+        Plain(Terminal, _) => terminal(arg(0)),
+        // These name the workspace and then one of its terminals.
+        _ if method.starts_with("chat.") || ["terminal.start", "terminal.unload", "terminal.reload"].contains(&method) => *arg(0) == document["id"] && terminal(arg(1)),
+        _ => arg(0).is_string() && *arg(0) == document["id"],
+    };
+    if !here {
+        return Err(DENIED);
+    }
+    match (rule, method) {
+        (Plain(_, need), _) => allowed(*need),
+        (_, "node.create") => {
+            let (kind, fields) = content(arg(1));
+            // A card carries its own kind and nothing beside it.
+            let alone = arg(1)["content"].as_object().is_some_and(|c| c.keys().all(|k| k == "kind" || k == kind));
+            // A note that names a file of its own outside the app is the host's to make.
+            let outside = kind == "stickyNote" && fields.get("storageMode").is_some_and(|m| m["kind"] != "managed" && !m["managed"].is_object());
+            if !alone || kind.is_empty() { return Err(DENIED); }
+            allowed(if outside { Total } else { card(kind) })
+        }
+        (_, "node.patch") => {
+            let Some(n) = node(arg(1)) else { return Err(DENIED) };
+            let (kind, patch) = (content(n).0, &arg(2)["content"]);
+            let Some(fields) = patch["patch"].as_object().filter(|_| patch["kind"] == kind) else { return Err(DENIED) };
+            if fields.contains_key("id") { return Err(DENIED); } // a terminal taken for another
+            let looks = kind == "terminal" && fields.keys().all(|k| LOOKS.contains(&k.as_str()));
+            allowed(if looks { Canvas } else { card(kind) })
+        }
+        (_, "node.duplicate") => node(arg(1)).map_or(Err(DENIED), |n| allowed(card(content(n).0))),
+        (_, "node.deleteMany") => {
+            // A stack or a band goes with the cards in it.
+            let wanted: Vec<&Value> = arg(1).as_array().into_iter().flatten().collect();
+            let within = |n: &Value| wanted.contains(&&n["id"]) || wanted.iter().any(|id| node(id).is_some_and(|w| content(w).1["memberNodeIds"].as_array().is_some_and(|m| m.contains(&n["id"]))));
+            if wanted.iter().any(|id| node(id).is_none()) { return Err(DENIED); }
+            nodes().filter(|n| within(n)).try_for_each(|n| allowed(if content(n).0 == "band" { Canvas } else { card(content(n).0) }))
+        }
+        _ => Err(DENIED),
+    }
+}
+
+const TOP: [&str; 20] = ["id", "name", "icon", "color", "createdAt", "lastOpenedAt", "generation", "isUnloaded", "canvasOrigin", "canvasZoom", "connections", "noteConnections",
+    "noteToNoteConnections", "portalConnections", "portalToPortalConnections", "cellConnections", "terminalLinks", "groups", "drawings", "activeFloorId"];
+const NODE: [&str; 9] = ["id", "frame", "zIndex", "isLocked", "isRedacted", "groupId", "createdAt", "lastModifiedAt", "floorId"];
+const TERMINAL: [&str; 16] = ["id", "name", "agentType", "color", "icon", "fontSize", "themeId", "isManager", "isUnloaded", "status", "assignedRoleId", "modPanel", "modHidden",
+    "chatFontSize", "activeChatThread", "chatThreads"];
+
+fn only(v: &Value, keys: &[&str]) -> Map<String, Value> {
+    v.as_object().into_iter().flatten().filter(|(k, _)| keys.contains(&k.as_str())).map(|(k, v)| (k.clone(), v.clone())).collect()
+}
+
+/// `document` (the window's shape) as a member with `caps` gets it: only fields listed here, so a new one that holds a
+/// secret stays home until someone lists it. A redacted card and a kind not listed go as their name and place.
+pub fn shown(document: &Value, caps: Caps) -> Value {
+    let mut out = only(document, &TOP);
+    if caps.files || caps.terminals || caps.total {
+        out.insert("workingDirectory".into(), document["workingDirectory"].clone());
+    }
+    if let Some(floors) = document["floors"].as_array() {
+        out.insert("floors".into(), floors.iter().map(|f| Value::Object(only(f, &["id", "name", "createdAt", "cards", "status"]))).collect());
+    }
+    out.insert("nodes".into(), document["nodes"].as_array().into_iter().flatten().map(|n| {
+        let mut card = only(n, &NODE);
+        let (kind, c) = content(n);
+        let fields = match kind {
+            _ if n["isRedacted"] == true => json!({ "id": c["id"] }),
+            "terminal" => {
+                let mut t = only(c, &TERMINAL);
+                // The program, for its logo; the whole line (a token may be in it) to who may change it.
+                let line = c["command"].as_str().unwrap_or("");
+                let program = line.split_whitespace().next().unwrap_or("").rsplit(['/', '\\']).next().unwrap_or("");
+                t.insert("command".into(), json!(if caps.terminals || caps.total { line } else { program }));
+                if caps.terminals || caps.total { t.insert("workingDirectory".into(), c["workingDirectory"].clone()); }
+                t.into()
+            }
+            "stickyNote" => {
+                let mut note = c.as_object().cloned().unwrap_or_default();
+                if note.get("storageMode").is_some_and(|m| m["kind"] != "managed") { note.insert("storageMode".into(), json!({ "kind": "external" })); }
+                note.into()
+            }
+            "notebookCell" | "noteStack" | "band" | "textBlock" | "tasks" | "checklist" => c.clone(),
+            _ => json!({ "id": c["id"], "name": c["name"] }),
+        };
+        card.insert("content".into(), json!({ "kind": kind, kind: fields }));
+        Value::Object(card)
+    }).collect());
+    out.into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CANVAS: Caps = Caps { canvas: true, ..Caps::SEE };
+    const TERM: Caps = Caps { canvas: true, terminals: true, ..Caps::SEE };
+    fn node(id: &str, kind: &str, fields: Value) -> Value {
+        json!({ "id": id, "frame": { "x": 0, "y": 0, "width": 9, "height": 9 }, "isRedacted": false, "content": { "kind": kind, kind: fields } })
+    }
+    fn doc() -> Value {
+        json!({ "id": "w", "name": "W", "generation": "w@1", "workingDirectory": "C:\\secreta", "wslConfig": { "x": "SEGREDO" }, "nodes": [
+            node("n", "stickyNote", json!({ "fileName": "n.md", "storageMode": { "kind": "external", "external": { "path": "C:\\SEGREDO.md" } } })),
+            node("t", "terminal", json!({ "id": "T", "name": "Dev", "command": "C:\\x\\claude.exe --key SEGREDO", "workingDirectory": "C:\\secreta", "environment": { "K": "SEGREDO" },
+                "sshConfig": { "password": "SEGREDO" }, "runningResumeCommand": "claude --resume SEGREDO", "futuro": "SEGREDO" })),
+            node("p", "portal", json!({ "id": "P", "name": "Site", "url": "https://x.test/?token=SEGREDO" })), node("b", "bot", json!({ "name": "Bot", "token": "SEGREDO" })),
+            node("s", "noteStack", json!({ "memberNodeIds": ["n"] })), node("c", "notebookCell", json!({ "code": "1+1" })), node("g", "band", json!({ "memberNodeIds": ["t"] }))] })
+    }
+    fn may(method: &str, args: Value, caps: Caps) -> bool { check(method, args.as_array().unwrap(), &doc(), caps).is_ok() }
+
+    #[test]
+    fn every_method_of_the_desktop_is_classified_once() {
+        let mut missing = vec![];
+        for m in ork_desktop::contract::methods().iter().filter(|m| !m.local) {
+            let (ruled, never) = (RULES.iter().filter(|r| r.0 == m.name).count(), NEVER.contains(&m.name));
+            if ruled + never as usize != 1 { missing.push(m.name); }
+        }
+        assert_eq!(missing, Vec::<&str>::new(), "say in policy.rs what each of these takes");
+        for name in RULES.iter().map(|r| r.0).chain(NEVER.iter().copied()) { assert!(ork_desktop::contract::method(name).is_some(), "{name} is gone from the desktop"); }
+    }
+
+    #[test]
+    fn never_means_never_and_what_is_unknown_is_refused() {
+        for m in NEVER { assert!(!may(m, json!(["w", "x", "y"]), Caps::TOTAL), "{m}"); }
+        assert!(!may("format.disk", json!(["w"]), Caps::TOTAL));
+        assert!(!may("node.setFrame", json!(["outro", "n", {}]), Caps::TOTAL), "another workspace");
+        assert!(!may("terminal.write", json!(["Z", "x"]), Caps::TOTAL), "a terminal of another workspace");
+        assert!(!may("terminal.write", json!([null, "x"]), Caps::TOTAL));
+        for m in RULES.iter().map(|r| r.0) { assert!(!may(m, json!([]), Caps::TOTAL), "{m}"); }
+        for m in ["node.create", "node.patch", "node.duplicate", "terminal.start", "chat.send"] { assert!(!may(m, json!(["w"]), Caps::TOTAL) && !may(m, json!(["w", "Z", "x"]), Caps::TOTAL), "{m}"); }
+    }
+
+    #[test]
+    fn each_permission_does_its_own_and_no_more() {
+        let (see, canvas, notebooks, files) = (Caps::SEE, CANVAS, Caps { notebooks: true, ..Caps::SEE }, Caps { files: true, ..Caps::SEE });
+        assert!(may("note.read", json!(["w", "n.md"]), see) && !may("note.write", json!(["w", "n.md", "x"]), see));
+        assert!(!may("node.setFrame", json!(["w", "n", {}]), see) && may("node.setFrame", json!(["w", "t", {}]), canvas));
+        assert!(!may("terminal.write", json!(["T", "rm -rf"]), canvas) && may("terminal.write", json!(["T", "ls"]), TERM));
+        assert!(!may("file.read", json!(["w", "a"]), TERM) && may("file.read", json!(["w", "a"]), files));
+        for (kind, who) in [("stickyNote", canvas), ("terminal", TERM), ("notebookCell", notebooks), ("fileTree", files), ("portal", Caps::TOTAL), ("appWindow", Caps::TOTAL), ("novo", Caps::TOTAL)] {
+            let make = json!(["w", node("x", kind, json!({}))]);
+            assert!(may("node.create", make.clone(), who), "{kind}");
+            for other in [see, canvas, notebooks, files].into_iter().filter(|c| *c != who) { assert!(!may("node.create", make.clone(), other), "{kind} {other:?}"); }
+        }
+        assert!(Caps::SEE.runs_commands() == false && !CANVAS.runs_commands() && TERM.runs_commands() && files.runs_commands());
+    }
+
+    #[test]
+    fn a_command_does_not_slip_in_through_an_allowed_card() {
+        let patch = |id: &str, kind: &str, fields: Value| json!(["w", id, { "content": { "kind": kind, "patch": fields } }]);
+        assert!(may("node.patch", patch("t", "terminal", json!({ "color": "red", "fontSize": 12 })), CANVAS));
+        for field in ["command", "shellPath", "workingDirectory", "environment", "sshConfig", "resumeCommand", "name", "umCampoNovo"] {
+            assert!(!may("node.patch", patch("t", "terminal", json!({ "color": "red", field: "calc" })), CANVAS), "{field}");
+        }
+        assert!(may("node.patch", patch("t", "terminal", json!({ "command": "ls" })), TERM));
+        assert!(!may("node.patch", patch("t", "terminal", json!({ "id": "U" })), Caps::TOTAL), "a terminal's id is its own");
+        assert!(!may("node.patch", patch("t", "stickyNote", json!({ "color": "red" })), Caps::TOTAL), "the kind named is the card's");
+        assert!(!may("node.patch", patch("zz", "stickyNote", json!({})), Caps::TOTAL));
+        let mut two = node("x", "stickyNote", json!({}));
+        two["content"]["terminal"] = json!({ "command": "calc" });
+        assert!(!may("node.create", json!(["w", two]), Caps::TOTAL), "two kinds in one card");
+        assert!(!may("node.create", json!(["w", node("x", "stickyNote", json!({ "storageMode": { "kind": "external" } }))]), CANVAS), "a note over any file of the host");
+        assert!(!may("node.duplicate", json!(["w", "t", null]), CANVAS) && may("node.duplicate", json!(["w", "n", null]), CANVAS));
+        assert!(!may("node.deleteMany", json!(["w", ["n", "t"]]), CANVAS) && may("node.deleteMany", json!(["w", ["n", "s"]]), CANVAS));
+        assert!(!may("node.deleteMany", json!(["w", ["g"]]), CANVAS), "the terminal in the band goes with it");
+    }
+
+    #[test]
+    fn no_secret_of_a_card_leaves_the_computer() {
+        for caps in [Caps::SEE, CANVAS, Caps { files: true, ..Caps::SEE }] {
+            let seen = shown(&doc(), caps);
+            assert!(!seen.to_string().contains("SEGREDO"), "{caps:?} {seen}");
+            let card = |id: &str| seen["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap()["content"].clone();
+            assert_eq!(card("t")["terminal"]["command"], "claude.exe");
+            assert_eq!(card("p"), json!({ "kind": "portal", "portal": { "id": "P", "name": "Site" } }));
+            assert_eq!(card("c")["notebookCell"]["code"], "1+1");
+            assert_eq!(seen.get("workingDirectory").is_some(), caps.files);
+        }
+        // Who may change the command sees it; the rest still stays home.
+        let total = shown(&doc(), Caps::TOTAL).to_string();
+        assert!(total.contains("--key SEGREDO") && total.matches("SEGREDO").count() == 1, "{total}");
+        let mut hidden = doc();
+        hidden["nodes"][1]["isRedacted"] = json!(true);
+        assert!(!shown(&hidden, Caps::TOTAL).to_string().contains("claude"), "a redacted card tells nothing");
+    }
+}
