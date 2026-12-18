@@ -213,8 +213,8 @@ impl Wiring {
         }
     }
 
-    /// One step of an agent on a portal page, on the window's thread (woken for it); STALL at most.
-    fn page_step(&self, node: &str, step: crate::portal_ops::Step) -> Result<Value, String> {
+    /// One step of an agent (or, through coop, of someone on another computer) on a portal page, on the window's thread (woken for it); STALL at most.
+    pub(crate) fn page_step(&self, node: &str, step: crate::portal_ops::Step) -> Result<Value, String> {
         let (answer, done) = channel();
         self.steps.0.send((node.to_owned(), step, answer)).map_err(|e| e.to_string())?;
         step_answer(self.ctx.get(), &done, crate::webview::STALL)
@@ -1025,7 +1025,15 @@ pub fn wire(layout: Layout, sup: Supervisor, spawn: Option<SpawnFn>, provider: b
         desktop: Mutex::new(None), sup, service: OnceLock::new(), facade: OnceLock::new(), syncs: OnceLock::new(), activity: Mutex::default(), events: events.clone(),
         closed: Mutex::new(Some(closed_rx)), captures: { let (tx, rx) = channel(); (tx, Mutex::new(rx)) }, steps: { let (tx, rx) = channel(); (tx, Mutex::new(rx)) }, home_lock: Mutex::new(None), layout, ctx: OnceLock::new(), quit: Quit::default(),
     });
-    let desktop = Desktop::open(&w.layout.data, options(&w, closed_tx), events).map_err(|e| format!("Orkestri cannot open its data: {e}"))?;
+    // Own (BUGS #627): what the desktop says goes by coop on its way to the window, which may be hidden and not listening.
+    let (said, says) = channel::<(String, Value)>();
+    std::thread::Builder::new().name("orkestri-events".into()).spawn(move || for (name, payload) in says {
+        crate::coop::heard(&name, &payload);
+        if events.send((name, payload)).is_err() {
+            return;
+        }
+    }).map_err(|e| e.to_string())?;
+    let desktop = Desktop::open(&w.layout.data, options(&w, closed_tx), said).map_err(|e| format!("Orkestri cannot open its data: {e}"))?;
     *w.desktop.lock().unwrap() = Some(desktop);
     if let Err(e) = w.sync_skills() {
         eprintln!("skills not synced: {e}");

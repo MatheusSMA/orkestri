@@ -30,7 +30,7 @@ pub struct Coop {
 }
 
 /// This Orkestri, as the host and the guest need it.
-struct Side { w: Arc<Wiring>, kept: Mutex<Kept>, log: Mutex<()>, notices: Mutex<Vec<(String, String)>> }
+struct Side { w: Arc<Wiring>, pages: Mutex<std::collections::HashMap<String, (f64, f64)>>, kept: Mutex<Kept>, log: Mutex<()>, notices: Mutex<Vec<(String, String)>> }
 
 static COOP: OnceLock<Coop> = OnceLock::new();
 pub fn get() -> Option<&'static Coop> { COOP.get() }
@@ -57,7 +57,27 @@ fn write_sealed(file: &PathBuf, text: &str) -> Option<()> {
 #[cfg(unix)]
 fn read_sealed(file: &PathBuf) -> Option<String> { std::fs::read_to_string(file).ok() }
 
+/// A picture at most 1600 px on a side, as JPEG (PNG when it can be seen through).
+fn small(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut image = image::load_from_memory(bytes).ok()?;
+    if image.width().max(image.height()) > 1600 { image = image.thumbnail(1600, 1600); }
+    let mut out = std::io::Cursor::new(vec![]);
+    if image.color().has_alpha() { image.write_to(&mut out, image::ImageFormat::Png).ok()?; } else {
+        image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 80).encode_image(&image.to_rgb8()).ok()?;
+    }
+    Some(out.into_inner())
+}
+
 impl Side {
+    /// The page of portal `card` as it is now, when it is open here; its size is what a press on it is measured by.
+    fn page(&self, card: &str) -> Option<Vec<u8>> {
+        use base64::Engine;
+        let step = |s| self.w.page_step(card, s).ok();
+        let size = step(crate::portal_ops::Step::Eval("[innerWidth, innerHeight]".into()))?;
+        self.pages.lock().unwrap().insert(card.into(), (size[0].as_f64()?, size[1].as_f64()?));
+        let shot = step(crate::portal_ops::Step::Cdp("Page.captureScreenshot", json!({ "format": "jpeg", "quality": 60 })))?;
+        base64::engine::general_purpose::STANDARD.decode(shot["data"].as_str()?).ok()
+    }
     fn edit(&self, change: impl FnOnce(&mut Kept)) {
         let mut kept = self.kept.lock().unwrap();
         change(&mut kept);
@@ -92,6 +112,53 @@ impl Desk for Side {
     fn version(&self) -> String { Side::version(self) }
     fn addresses(&self) -> Vec<String> { addresses() }
     fn keep(&self, book: &Book) { self.edit(|k| k.book = book.clone()); }
+    fn picture(&self, document: &Value, card: &str, index: usize) -> Option<Vec<u8>> {
+        let node = document["nodes"].as_array()?.iter().find(|n| n["id"] == card)?;
+        if node["content"]["kind"] == "portal" { return self.page(card); }
+        let file = match node["content"]["kind"].as_str()? {
+            "album" => {
+                let named = PathBuf::from(node["content"]["album"]["images"][index].as_str()?);
+                if named.is_absolute() { named } else { PathBuf::from(self.w.call("note.mediaDir", vec![document["id"].clone()], None).ok()?.as_str()?).join(named) }
+            }
+            _ => PathBuf::from(ork_core::host::Desktop::attached_path(&*self.w, document["id"].as_str()?, card)?),
+        };
+        small(&std::fs::read(file).ok().filter(|b| b.len() < 60 << 20)?)
+    }
+    fn act(&self, document: &Value, card: &str, what: &Value) {
+        use crate::portal_ops::Step::Cdp;
+        let chain = || ork_core::cells::chain_of(document, card);
+        if let Some(ids) = what["run"].as_array() {
+            let chain = chain();
+            // Only cells of that notebook, in the order asked.
+            let ids: Vec<String> = ids.iter().filter_map(|i| i.as_str().map(str::to_owned)).filter(|i| chain.contains(i)).collect();
+            drop(crate::notebook::run(crate::notebook::run_of(document, chain, &ids, |_, f| f["code"].as_str().unwrap_or_default().to_owned())));
+        } else if what.get("interrupt").is_some() { crate::notebook::interrupt(&chain()); }
+        else if what.get("restart").is_some() { crate::notebook::restart(&chain()); }
+        else if let Some(text) = what["text"].as_str() { let _ = self.w.page_step(card, Cdp("Input.insertText", json!({ "text": text }))); }
+        else if let Some(key) = what["key"].as_str() {
+            // The same keys an agent may press on a page.
+            let _ = crate::portal_ops::run("key", &[json!(key)], &|step| self.w.page_step(card, step));
+        } else if let Some([kind, x, y, dx, dy]) = what["mouse"].as_array().and_then(|m| <&[Value; 5]>::try_from(m.as_slice()).ok()) {
+            let Some((w, h)) = self.pages.lock().unwrap().get(card).copied() else { return };
+            let n = |v: &Value| v.as_f64().filter(|v| v.is_finite()).unwrap_or(0.0);
+            let (x, y) = (n(x).clamp(0.0, 1.0) * w, n(y).clamp(0.0, 1.0) * h);
+            let send = |params: Value| drop(self.w.page_step(card, Cdp("Input.dispatchMouseEvent", params)));
+            match kind.as_str() {
+                Some("move") => send(json!({ "type": "mouseMoved", "x": x, "y": y })),
+                Some("down") => send(json!({ "type": "mousePressed", "x": x, "y": y, "button": "left", "buttons": 1, "clickCount": 1 })),
+                Some("up") => send(json!({ "type": "mouseReleased", "x": x, "y": y, "button": "left", "clickCount": 1 })),
+                Some("wheel") => send(json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": n(dx), "deltaY": n(dy) })),
+                _ => {}
+            }
+        }
+    }
+    fn cells(&self, document: &Value) -> Value {
+        document["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] == "notebookCell").filter_map(|n| {
+            let id = n["id"].as_str()?;
+            let l = crate::notebook::live(id).filter(|l| l.running || l.queued)?;
+            Some((id.to_owned(), json!({ "outputs": l.outputs, "count": l.count, "running": l.running, "queued": l.queued })))
+        }).collect::<serde_json::Map<_, _>>().into()
+    }
     /// Who did what, a file a month at most 2 MB.
     fn log(&self, member: &str, what: &str) {
         let _one = self.log.lock().unwrap();
@@ -135,7 +202,7 @@ fn addresses() -> Vec<String> {
 pub fn open(w: &Arc<Wiring>) {
     let kept: Kept = read_sealed(&folder(w).join("coop.sealed")).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let (book, hosts) = (kept.book.clone(), kept.hosts.clone());
-    let side = Arc::new(Side { w: w.clone(), kept: Mutex::new(kept), log: Mutex::default(), notices: Mutex::default() });
+    let side = Arc::new(Side { w: w.clone(), pages: Mutex::default(), kept: Mutex::new(kept), log: Mutex::default(), notices: Mutex::default() });
     let host = Host::new(side.clone(), book);
     let guests = hosts.into_iter().map(|h| Guest::start(side.clone(), h)).collect();
     let _ = COOP.set(Coop { side, host, guests: Mutex::new(guests), active: Mutex::default(), window: std::thread::current().id() });
@@ -235,6 +302,19 @@ pub fn route(method: &str, args: &[Value], local: &dyn Fn(Vec<Value>) -> Result<
         _ if first.is_empty() => None,
         _ => c.of(first).map(|g| g.call(method, args.to_vec(), std::thread::current().id() != c.window)),
     }
+}
+
+/// The host of workspace or card `id`, when it is of another computer.
+pub fn of(id: &str) -> Option<Arc<Guest>> { if id.is_empty() { None } else { get()?.of(id) } }
+
+/// The remote workspace shown and `card`, for what names only a card.
+pub fn place(card: &str) -> Option<(String, String)> { Some((get()?.active.lock().unwrap().clone()?, card.to_owned())) }
+
+/// A remote cell while it runs, as `notebook::live` says it of one that runs here.
+pub fn cell(id: &str) -> Option<crate::notebook::Live> {
+    let c = of(id)?.cell(id)?;
+    Some(crate::notebook::Live { outputs: c["outputs"].as_array().cloned().unwrap_or_default(), count: c["count"].as_i64(), running: c["running"] == true, queued: c["queued"] == true,
+        since: (c["running"] == true).then(std::time::Instant::now) })
 }
 
 /// Whether workspace `w` (as the window has it) runs on another computer, and that computer's name.

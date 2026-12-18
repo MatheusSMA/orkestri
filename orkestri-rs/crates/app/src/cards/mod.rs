@@ -181,8 +181,9 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
     if crate::coop::ui::card(app, ui, card) {
         return true;
     }
-    // modules: a card of an off module is not loaded; it says so and offers to switch the module on.
-    if !app.modules.kind_on(kind) {
+    // modules: a card of an off module is not loaded; it says so and offers to switch the module on. Own (BUGS #627): what
+    // runs on another computer needs nothing of this one.
+    if !app.modules.kind_on(kind) && !card.workspace_id.starts_with("coop-") {
         crate::modules::placeholder(app, ui, card, kind);
         return true;
     }

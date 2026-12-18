@@ -299,6 +299,10 @@ fn repaint(a: &All) {
 }
 
 pub fn live(id: &str) -> Option<Live> {
+    // Own (BUGS #627): a cell of another computer runs there.
+    if let Some(l) = crate::coop::cell(id) {
+        return Some(l);
+    }
     all().live.get(id).cloned()
 }
 
@@ -347,6 +351,11 @@ pub struct Run {
 /// Runs the cells on their pipeline's kernel (started if needed), on a thread; the answer is their outputs as text
 /// (`cell run`), or why nothing ran.
 pub fn run(r: Run) -> mpsc::Receiver<Result<String, String>> {
+    // Own (BUGS #627): never here what another computer's notebook holds: it is asked to run it (its code was kept first).
+    if let Some((host, first)) = crate::coop::of(&r.workspace).zip(r.cells.first()) {
+        host.act(&r.workspace, &first.0, json!({ "run": r.cells.iter().map(|c| c.0.as_str()).collect::<Vec<_>>() }));
+        return mpsc::channel().1;
+    }
     {
         let mut a = all();
         for (id, _, _) in &r.cells {
@@ -525,6 +534,9 @@ pub type Completion = Result<(Vec<String>, usize, usize), String>;
 /// complete `code` at char `cursor` (IPython's completer, with the variables the cells made), asked on a thread; the
 /// kernel is started when the pipeline has none. An extension without the `complete` op answers an error.
 pub fn complete(w: &Value, chain: Vec<String>, code: String, cursor: usize) -> mpsc::Receiver<Completion> {
+    if crate::coop::remote(w).is_some() {
+        return mpsc::channel().1; // its kernel is on the other computer
+    }
     let r = run_of(w, chain, &[], |_, _| String::new());
     let (tx, rx) = mpsc::channel();
     std::thread::spawn(move || {
@@ -675,8 +687,18 @@ fn execute(kernel: &Kernel, id: &str, code: &str) -> (Vec<Value>, Option<i64>, b
     (outputs, count, ok)
 }
 
+/// Own (BUGS #627): `what` asked of the computer the notebook `chain` is on, when it is not this one.
+fn act_there(chain: &[String], what: &str) -> bool {
+    let Some((host, (id, card))) = chain.first().and_then(|c| Some((crate::coop::of(c)?, crate::coop::place(c)?))) else { return false };
+    host.act(&id, &card, json!({ what: true }));
+    true
+}
+
 /// Interrupts what the pipeline's kernel runs (KeyboardInterrupt in the cell).
 pub fn interrupt(chain: &[String]) {
+    if act_there(chain, "interrupt") {
+        return;
+    }
     let k = all().sessions.iter().find(|s| s.cells.iter().any(|c| chain.contains(c))).and_then(|s| s.kernel.clone());
     if let Some(k) = k {
         k.interrupt();
@@ -685,6 +707,9 @@ pub fn interrupt(chain: &[String]) {
 
 /// Stops the pipeline's kernel: the next run starts a new one (its variables are gone, the kept ones too).
 pub fn restart(chain: &[String]) {
+    if act_there(chain, "restart") {
+        return;
+    }
     let mut a = all();
     if let Some(s) = a.sessions.iter_mut().find(|s| s.cells.iter().any(|c| chain.contains(c))) {
         s.status = Status::Off;

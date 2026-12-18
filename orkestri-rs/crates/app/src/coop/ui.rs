@@ -20,6 +20,8 @@ pub struct State {
     share: Option<Share>,
     /// Parear meu outro PC: the link made, shown until another tab.
     pair: Option<String>,
+    /// The pictures of remote cards: which bytes each was made of.
+    textures: std::collections::HashMap<String, (std::sync::Arc<Vec<u8>>, egui::TextureHandle)>,
     said: Option<(Option<(String, (f32, f32))>, Instant)>,
 }
 struct Share { workspace: String, name: String, caps: Caps, link: Option<String> }
@@ -276,7 +278,7 @@ pub fn row_mark(app: &mut App, ui: &egui::Ui, w: &Value, right: f32, mid: f32) -
 }
 
 /// Kinds drawn from what travels; any other shows its name and where it is open.
-const DRAWN: [&str; 8] = ["stickyNote", "noteStack", "textBlock", "tasks", "checklist", "band", "terminal", "notebookCell"];
+const DRAWN: [&str; 9] = ["fileTree", "stickyNote", "noteStack", "textBlock", "tasks", "checklist", "band", "terminal", "notebookCell"];
 
 /// A card of a remote workspace that only its own computer can show. True: it was drawn here.
 pub fn card(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
@@ -285,6 +287,7 @@ pub fn card(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
     let host = app.store.state.workspaces.iter().find(|w| w["id"] == card.workspace_id).and_then(|w| remote(w)).unwrap_or_default().to_owned();
     let (t, z, r) = (app.theme, card.zoom, card.rect);
     draw::rounded(ui, r, 8.125 * z, t.bg, Stroke::new(z, t.border));
+    if pictured(app, ui, card, kind) { return true; }
     let name = card.node["content"][kind]["name"].as_str().filter(|n| !n.is_empty()).map_or_else(|| crate::cards::kind_word(kind).to_owned(), str::to_owned);
     let (c, top) = (r.center().x, r.center().y - 30.0 * z);
     crate::ui::glyph(app, ui, "monitor", Pos2::new(c - 9.0 * z, top), 18.0 * z, t.fg_muted);
@@ -292,6 +295,93 @@ pub fn card(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
     draw::text(ui, c, top + 26.0 * z, 18.2 * z, &name, sans(13.0 * z, 500.0), t.fg, Align2::CENTER_TOP, wide);
     draw::text(ui, c, top + 46.0 * z, 15.4 * z, &format!("{} {host}", pick(app, "Aberto no computador", "Open on the computer")), sans(11.0 * z, 400.0), t.fg_muted, Align2::CENTER_TOP, wide);
     true
+}
+
+/// The texture of picture `name` of a remote workspace, made again when another came.
+fn texture(app: &mut App, ctx: &egui::Context, workspace: &str, name: &str, every: Option<Duration>) -> Option<egui::TextureHandle> {
+    let bytes = super::of(workspace)?.picture(workspace, name, every)?;
+    if app.coop.textures.get(name).is_none_or(|(was, _)| !std::sync::Arc::ptr_eq(was, &bytes)) {
+        let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
+        let pixels = egui::ColorImage::from_rgba_unmultiplied([image.width() as usize, image.height() as usize], image.as_raw());
+        app.coop.textures.insert(name.to_owned(), (bytes, ctx.load_texture(format!("coop:{name}"), pixels, egui::TextureOptions::LINEAR)));
+    }
+    app.coop.textures.get(name).map(|(_, t)| t.clone())
+}
+
+/// A file's picture, an album's, or a page as it is now on its computer, which takes presses, the wheel and keys (only
+/// with full control: without it no picture comes). True when there was one to draw.
+fn pictured(app: &mut App, ui: &mut egui::Ui, card: &Card, kind: &str) -> bool {
+    let (ws, id) = (card.workspace_id.to_owned(), card.node["id"].as_str().unwrap_or_default().to_owned());
+    let inner = card.rect.shrink(card.zoom);
+    let whole = Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0));
+    let fit = |size: Vec2, within: Rect| { let s = (within.width() / size.x).min(within.height() / size.y); Rect::from_center_size(within.center(), size * s) };
+    match kind {
+        "file" => {
+            let Some(t) = texture(app, ui.ctx(), &ws, &id, None) else { return false };
+            ui.painter().image(t.id(), fit(t.size_vec2(), inner), whole, Color32::WHITE);
+            true
+        }
+        "album" => {
+            let count = card.node["content"]["album"]["count"].as_u64().unwrap_or(0).min(9) as usize;
+            let columns = (count as f32).sqrt().ceil().max(1.0) as usize;
+            let cell = Vec2::new(inner.width() / columns as f32, inner.height() / count.div_ceil(columns).max(1) as f32);
+            let mut any = false;
+            for i in 0..count {
+                let Some(t) = texture(app, ui.ctx(), &ws, &format!("{id}/{i}"), None) else { continue };
+                let place = Rect::from_min_size(inner.min + Vec2::new((i % columns) as f32 * cell.x, (i / columns) as f32 * cell.y), cell).shrink(3.0 * card.zoom);
+                ui.painter().image(t.id(), fit(t.size_vec2(), place), whole, Color32::WHITE);
+                any = true;
+            }
+            any
+        }
+        "portal" => {
+            let total = app.store.state.workspaces.iter().find(|w| w["id"] == ws.as_str()).is_some_and(|w| w["coop"]["caps"]["total"] == true);
+            if !total { return false; }
+            let every = Duration::from_millis(350);
+            ui.ctx().request_repaint_after(every);
+            let Some(t) = texture(app, ui.ctx(), &ws, &id, Some(every)) else { return false };
+            let page = fit(t.size_vec2(), inner);
+            ui.painter().image(t.id(), page, whole, Color32::WHITE);
+            page_input(ui, card, &ws, &id, page);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// What is done on the picture of a page, sent to the page: where the pointer is counts from 0 to 1 each way.
+fn page_input(ui: &mut egui::Ui, card: &Card, ws: &str, id: &str, page: Rect) {
+    let Some(host) = super::of(ws) else { return };
+    let focus = Id::new(("coop-page", id));
+    // Its edge still drags the card: only the page itself takes the pointer, of the selected card.
+    if !card.selected { return; }
+    let hit = ui.interact(page, focus, Sense::click_and_drag());
+    let at = |p: Pos2| (((p.x - page.left()) / page.width()).clamp(0.0, 1.0), ((p.y - page.top()) / page.height()).clamp(0.0, 1.0));
+    let mouse = |kind: &str, p: Pos2, d: Vec2| { let (x, y) = at(p); host.act(ws, id, serde_json::json!({ "mouse": [kind, x, y, d.x, d.y] })); };
+    let pointer = ui.input(|i| i.pointer.interact_pos());
+    if let Some(p) = pointer.filter(|p| page.contains(*p) && hit.contains_pointer()) {
+        let (pressed, released, wheel) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_released(), i.smooth_scroll_delta));
+        if pressed { ui.memory_mut(|m| m.request_focus(focus)); mouse("down", p, Vec2::ZERO); }
+        if released { mouse("up", p, Vec2::ZERO); }
+        if wheel != Vec2::ZERO { mouse("wheel", p, -wheel); }
+        let last = Id::new("coop-page-moved");
+        let now = ui.input(|i| i.time);
+        if ui.input(|i| i.pointer.is_moving()) && now - ui.data(|d| d.get_temp::<f64>(last)).unwrap_or(0.0) > 0.08 {
+            ui.data_mut(|d| d.insert_temp(last, now));
+            mouse("move", p, Vec2::ZERO);
+        }
+    }
+    if ui.memory(|m| m.has_focus(focus)) {
+        ui.memory_mut(|m| m.set_focus_lock_filter(focus, egui::EventFilter { tab: true, horizontal_arrows: true, vertical_arrows: true, escape: false }));
+        for e in ui.input(|i| i.events.clone()) {
+            match e {
+                egui::Event::Text(text) | egui::Event::Paste(text) => host.act(ws, id, serde_json::json!({ "text": text })),
+                egui::Event::Key { key, pressed: true, .. } if matches!(key, egui::Key::Enter | egui::Key::Tab | egui::Key::Backspace | egui::Key::Delete | egui::Key::ArrowUp | egui::Key::ArrowDown | egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::Home | egui::Key::End | egui::Key::PageUp | egui::Key::PageDown) =>
+                    host.act(ws, id, serde_json::json!({ "key": format!("{key:?}") })),
+                _ => {}
+            }
+        }
+    }
 }
 
 /// A person's colour, the same each time.
