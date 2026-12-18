@@ -127,9 +127,12 @@ fn rows(x: crate::texts::Texts, portals: bool, targets: &[Target], word: &str) -
     composer::rows(x, portals, targets, word)
 }
 
-fn count(app: &App, workspace: &str, targets: &[Target], word: &str, role: Option<usize>) -> usize {
+/// The rows that can be taken.
+fn acting(app: &App, workspace: &str, targets: &[Target], word: &str, role: Option<usize>) -> Vec<composer::Row> {
     let roles = composer::Roles::of(app, workspace, role);
-    composer::rows_with(app.texts, app.modules.on("portal"), targets, word, &creatable(app), &composer::app_rows(app), &roles).iter().filter(|r| r.act.is_some()).count()
+    let mut list = composer::rows_with(app.texts, app.modules.on("portal"), targets, word, &creatable(app), &composer::app_rows(app), &roles);
+    list.retain(|r| r.act.is_some());
+    list
 }
 
 /// Terminal `id` of `workspace`, before its screen reads the keys: while the screen has the keyboard, `@@` and the
@@ -171,18 +174,27 @@ fn key(app: &mut App, workspace: &str, targets: &[Target], e: &Event) {
         // A letter that would leave nothing to choose is not taken.
         Event::Text(t) => {
             let next = format!("{}{t}", o.word);
-            if count(app, workspace, targets, &next, o.role) > 0 {
+            if !acting(app, workspace, targets, &next, o.role).is_empty() {
                 (o.word, o.lit) = (next, 0);
             }
         }
         Event::Copy => return, // Ctrl+C
         Event::Key { key, pressed: true, .. } => {
-            let n = count(app, workspace, targets, &o.word, o.role).max(1);
+            let list = acting(app, workspace, targets, &o.word, o.role);
+            let n = list.len().max(1);
             match key {
                 Key::Backspace if o.word.pop().is_none() => return,
                 Key::Backspace => o.lit = 0,
                 Key::ArrowDown => o.lit = (o.lit + 1) % n,
                 Key::ArrowUp => o.lit = (o.lit + n - 1) % n,
+                // BUGS #625: → and ← open and fold the notebook lit.
+                Key::ArrowRight | Key::ArrowLeft => {
+                    let rows: Vec<usize> = (0..list.len()).collect();
+                    if let Some((notebook, lit)) = composer::fold_key(&list, &rows, o.lit, *key == Key::ArrowRight) {
+                        composer::unfold(app, targets, notebook);
+                        o.lit = lit;
+                    }
+                }
                 Key::Enter | Key::Tab => o.chosen = Some(o.lit),
                 Key::Escape => return,
                 _ => {}
@@ -255,9 +267,7 @@ fn shown(app: &mut App, ui: &egui::Ui, workspace: &str, id: &str, place: impl Fn
     };
     // BUGS #611: a notebook's arrow shows its cells under it; the picker stays open.
     if let Act::Unfold(i) = act {
-        let name = targets.get(i).map(|t| t.name.clone());
-        let c = &mut app.terminals.composer;
-        c.unfolded = if c.unfolded == name { None } else { name };
+        composer::unfold(app, &targets, i);
         return None;
     }
     app.terminals.mention.open = None;
@@ -476,7 +486,9 @@ mod hook {
     /// the text the keyboard's layout makes of it (`text`), when it makes one.
     pub fn event_of(vk: u32, text: impl FnOnce() -> Option<String>) -> Option<Event> {
         let key = match vk {
+            0x25 => Key::ArrowLeft,
             0x26 => Key::ArrowUp,
+            0x27 => Key::ArrowRight,
             0x28 => Key::ArrowDown,
             0x0D => Key::Enter,
             0x09 => Key::Tab,
@@ -612,6 +624,10 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn the_hook_takes_the_shortcut_and_the_open_pickers_keys_in_a_cards_program() {
+        // BUGS #625: the side arrows too, which open and fold a notebook.
+        for (vk, want) in [(0x25, Key::ArrowLeft), (0x27, Key::ArrowRight)] {
+            assert!(matches!(event_of(vk, || None), Some(Event::Key { key, .. }) if key == want));
+        }
         use super::hook::{Heard, decide, event_of};
         assert!(decide(7, 0, None, 0x32, true, true, || None).is_none(), "not a selected card's program");
         assert!(matches!(decide(7, 0, Some("c"), 0x32, true, true, || None), Some(Some(Heard::Open(c))) if c == "c"));

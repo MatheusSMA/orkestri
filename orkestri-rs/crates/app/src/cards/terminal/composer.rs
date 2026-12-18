@@ -429,10 +429,12 @@ pub(super) fn rows_with(x: crate::texts::Texts, portals: bool, targets: &[Target
         _ => (heading, items),
     }).collect();
     let word = word.to_lowercase();
+    // BUGS #625: the cells of an opened notebook the word finds show with it, whatever their names.
+    let of_open = |r: &Row| matches!(r.act, Some(Act::Mention(i)) if targets[i].inside.as_ref().is_some_and(|n| roles.unfolded.as_ref() == Some(n) && n.to_lowercase().contains(&word)));
     let mut out = vec![];
     for (heading, items) in sections {
         // modules: no Novo Portal while the portals are off.
-        let kept: Vec<Row> = items.into_iter().filter(|r| r.label.to_lowercase().contains(&word) && (portals || !matches!(r.act, Some(Act::Portal)))).collect();
+        let kept: Vec<Row> = items.into_iter().filter(|r| (r.label.to_lowercase().contains(&word) || of_open(r)) && (portals || !matches!(r.act, Some(Act::Portal)))).collect();
         if !kept.is_empty() {
             out.push(Row { label: x.get(heading).to_owned(), glyph: "", color: None, act: None, fold: None, inner: false });
             out.extend(kept);
@@ -492,6 +494,16 @@ pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targ
         (k(Key::ArrowDown), k(Key::ArrowUp), k(Key::Enter) | k(Key::Tab), k(Key::Escape))
     });
     let lit = if down { (lit + 1) % acting.len() } else if up { (lit + acting.len() - 1) % acting.len() } else { lit };
+    // BUGS #625: → and ← open and fold the notebook lit; where they do nothing they move the field's cursor.
+    let side = [(Key::ArrowRight, true), (Key::ArrowLeft, false)].into_iter().find_map(|(key, right)| {
+        fold_key(&list, &acting, lit, right).filter(|_| ui.input_mut(|i| i.consume_key(egui::Modifiers::NONE, key)))
+    });
+    if let Some((notebook, lit)) = side {
+        unfold(app, targets, notebook);
+        app.terminals.composer.mention = Some((at, lit));
+        ui.ctx().request_repaint();
+        return None;
+    }
     let chosen = take.then(|| list[acting[lit]].act.unwrap());
     let id = Id::NULL.with(("ork-mention-menu", node_id));
     let pressed_out = ui.input(|i| i.pointer.any_pressed() && i.pointer.interact_pos().is_some_and(|p| !rect.contains(p) && !composer.contains(p)));
@@ -506,9 +518,7 @@ pub fn mentions(app: &mut App, ui: &mut egui::Ui, field_id: Id, text: &str, targ
     }
     let act = chosen.filter(|a| *a != Act::Unavailable)?;
     if let Act::Unfold(i) = act {
-        let name = targets.get(i).map(|t| t.name.clone());
-        let c = &mut app.terminals.composer;
-        c.unfolded = if c.unfolded == name { None } else { name };
+        unfold(app, targets, i);
         return None;
     }
     // BUGS #519: a responsibility taken shows the agents to start it with, in the same menu.
@@ -688,6 +698,25 @@ pub(super) fn app_rows(app: &App) -> Vec<(String, &'static str)> {
 pub(super) fn app_linked(app: &mut App, workspace: &str, terminal: &str, i: usize) -> Option<String> {
     let (key, name, _) = crate::extensions::usable(app, false).into_iter().nth(i)?;
     crate::cards::app_linked(app, workspace, terminal, &key, &name)
+}
+
+/// Own (owner report 2026-12-18, BUGS #625: "aperto a setinha pro lado e ele não abre"): what → (`right`) or ← does on
+/// row `lit` of `acting`: the notebook it folds or unfolds (its target) and the row lit then. → opens a folded notebook;
+/// ← folds an open one, also from one of its cells. None: the arrow does nothing here.
+pub(super) fn fold_key(list: &[Row], acting: &[usize], lit: usize, right: bool) -> Option<(usize, usize)> {
+    let row = |n: usize| acting.get(n).map(|i| &list[*i]);
+    let at = if !right && row(lit)?.inner { (0..lit).rev().find(|n| row(*n).is_some_and(|r| !r.inner))? } else { lit };
+    match row(at)? {
+        Row { fold: Some(open), act: Some(Act::Mention(i)), .. } if *open != right => Some((*i, at)),
+        _ => None,
+    }
+}
+
+/// Own (BUGS #611): the cells of notebook `targets[i]` shown under it in the `@` menu, or put away.
+pub(super) fn unfold(app: &mut App, targets: &[Target], i: usize) {
+    let name = targets.get(i).map(|t| t.name.clone());
+    let c = &mut app.terminals.composer;
+    c.unfolded = if c.unfolded == name { None } else { name };
 }
 
 /// Own (BUGS #425): the word that unfolds section `n` (0 Criar, 1 Usar).
@@ -1091,6 +1120,17 @@ mod tests {
         assert_eq!(shown(&folded, "lo"), [("load".to_owned(), None, true)]);
         folded.unfolded = Some("Notebook".into());
         assert_eq!(shown(&folded, ""), [("Notebook".to_owned(), Some(true), false), ("load".to_owned(), None, true)]);
+        // BUGS #625: → opens the notebook lit, ← folds it, from a cell too; with a word that found only the notebook, open,
+        // its cells show.
+        assert_eq!(shown(&folded, "note"), [("Notebook".to_owned(), Some(true), false), ("load".to_owned(), None, true)]);
+        let arrow = |roles: &Roles, lit: usize, right: bool| {
+            let list = rows_with(x, true, &targets, "", &[], &[], roles);
+            let acting: Vec<usize> = (0..list.len()).filter(|i| list[*i].act.is_some()).collect();
+            fold_key(&list, &acting, lit, right)
+        };
+        assert_eq!([arrow(&folded, 0, true), arrow(&folded, 0, false), arrow(&folded, 1, false), arrow(&folded, 1, true), arrow(&folded, 2, false)], [None, Some((0, 0)), Some((0, 0)), None, None]);
+        folded.unfolded = None;
+        assert_eq!([arrow(&folded, 0, true), arrow(&folded, 0, false), arrow(&folded, 1, true)], [Some((0, 0)), None, None]);
         let mut roles = Roles { list: vec![json!({ "id": "r1", "name": "DevOps Review", "icon": "sparkle", "color": "#FF2D55" })],
             presets: vec![json!({ "name": "Claude Code", "command": "claude" }), json!({ "name": "Codex", "command": "codex --yolo" })], picked: None, unfolded: None };
         let of = |list: Vec<Row>| list.into_iter().map(|r| (r.label, r.act)).collect::<Vec<_>>();

@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.177 (2026-12-18)
+
+### Fixes
+
+- Notebook: in the `@` menu, → opens the notebook's cells and ← folds them (only a click on the arrow did).
+
 ## 0.1.176 (2026-12-18)
 
 ### New
