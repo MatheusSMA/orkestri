@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.178 (2026-12-18)
+
+### Fixes
+
+- Notebook: uma tabela escrita com `print` (colunas alinhadas, um DataFrame do pandas impresso) também aparece como tabela, não só a mostrada com `display(df)`.
+
 ## 0.1.177 (2026-12-18)
 
 ### Fixes

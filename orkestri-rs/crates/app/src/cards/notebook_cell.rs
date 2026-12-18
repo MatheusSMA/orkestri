@@ -453,14 +453,83 @@ fn html_table(html: &str) -> Option<Vec<Vec<(String, bool)>>> {
     (!rows.is_empty()).then_some(rows)
 }
 
+/// A part of what a cell printed: text as it is, or a table (its rows, as `html_table` gives them).
+#[derive(Debug, PartialEq)]
+enum Printed { Text(String), Table(Vec<Vec<(String, bool)>>) }
+
+/// Own (owner report 2026-12-18, BUGS #626: "tabelas ainda não aparecem"): printed `text` in its parts: a block of lines
+/// (between empty ones) aligned in columns is a table, the rest stays text.
+fn printed(text: &str) -> Vec<Printed> {
+    // ponytail: read again every frame; a longer print stays text.
+    if text.len() > 64 << 10 || !text.contains("  ") {
+        return vec![Printed::Text(text.to_owned())];
+    }
+    let lines: Vec<&str> = text.lines().collect();
+    let (mut out, mut words, mut tables) = (vec![], Vec::<&str>::new(), 0);
+    for block in lines.chunk_by(|a, b| a.trim().is_empty() == b.trim().is_empty()) {
+        match aligned(block) {
+            Some(rows) => {
+                let before = std::mem::take(&mut words).join("\n");
+                if !before.trim().is_empty() {
+                    out.push(Printed::Text(before.trim_matches('\n').to_owned()));
+                }
+                out.push(Printed::Table(rows));
+                tables += 1;
+            }
+            None => words.extend(block),
+        }
+    }
+    if tables == 0 {
+        return vec![Printed::Text(text.to_owned())];
+    }
+    let after = words.join("\n");
+    if !after.trim().is_empty() {
+        out.push(Printed::Text(after.trim_matches('\n').to_owned()));
+    }
+    out
+}
+
+/// BUGS #626: `lines` as a table's rows, when every one of them is blank at the same places, two characters wide or
+/// more, between its columns: three columns, or pandas' index (no heading) and one. The first line is the heading: each
+/// column but the index has a name in it, not a number. At most 500 rows.
+fn aligned(lines: &[&str]) -> Option<Vec<Vec<(String, bool)>>> {
+    let rule = |l: &str| l.contains(['-', '=', '\u{2500}']) && l.chars().all(|c| matches!(c, '-' | '=' | '\u{2500}' | ' '));
+    let lines: Vec<Vec<char>> = lines.iter().enumerate().filter(|(i, l)| *i == 0 || !rule(l)).take(501).map(|(_, l)| l.trim_end().chars().collect()).collect();
+    if lines.len() < 2 {
+        return None;
+    }
+    let width = lines.iter().map(Vec::len).max()?;
+    let blank = |x: usize| lines.iter().all(|l| l.get(x).is_none_or(|c| *c == ' '));
+    let (mut columns, mut from, mut gap): (Vec<(usize, usize)>, Option<usize>, usize) = (vec![], None, 0);
+    for x in 0..width {
+        if blank(x) {
+            gap += 1;
+            continue;
+        }
+        if gap >= 2 && let Some(start) = from.take() {
+            columns.push((start, x - gap));
+        }
+        from.get_or_insert(x);
+        gap = 0;
+    }
+    columns.push((from?, width));
+    let rows: Vec<Vec<String>> = lines.iter().map(|l| columns.iter().map(|(a, b)| l[(*a).min(l.len())..(*b).min(l.len())].iter().collect::<String>().trim().to_owned()).collect()).collect();
+    let index = rows[0][0].is_empty();
+    let named = rows[0].iter().skip(index as usize).all(|c| c.starts_with(|c: char| !c.is_ascii_digit() && !matches!(c, '-' | '+' | '.')));
+    if columns.len() < if index { 2 } else { 3 } || !named {
+        return None;
+    }
+    Some(rows.into_iter().enumerate().map(|(r, row)| row.into_iter().enumerate().map(|(c, text)| (text, r == 0 || (index && c == 0))).collect()).collect())
+}
+
 /// BUGS #610: `rows` as a table: headings bold on a band, lines between rows; wider than the cell, it scrolls sideways.
 fn table(ui: &mut Ui, rows: &[Vec<(String, bool)>], key: (&str, usize), size: f32, z: f32, t: crate::theme::Theme) {
     egui::ScrollArea::horizontal().id_salt(("cell-table", key.0, key.1)).auto_shrink([false, true]).show(ui, |ui| {
         ui.horizontal(|ui| {
             ui.add_space(PAD * z);
-            egui::Frame::new().stroke(egui::Stroke::new(z, t.border)).corner_radius(draw::radius_of(4.0 * z)).show(ui, |ui| {
+            egui::Frame::new().stroke(egui::Stroke::new(z, t.border)).corner_radius(draw::radius_of(4.0 * z)).inner_margin((6.0 * z).round()).show(ui, |ui| {
                 ui.style_mut().visuals.faint_bg_color = t.fg.gamma_multiply(0.04);
-                egui::Grid::new(("cell-grid", key.0, key.1)).striped(true).spacing(Vec2::new(14.0 * z, 5.0 * z)).show(ui, |ui| {
+                egui::Grid::new(("cell-grid", key.0, key.1)).striped(true).min_col_width(0.0).spacing(Vec2::new(18.0 * z, 5.0 * z)).show(ui, |ui| {
                     for row in rows {
                         for (text, head) in row {
                             let rich = egui::RichText::new(text).font(egui::FontId::monospace(size)).color(if *head { t.fg } else { t.fg_muted });
@@ -682,7 +751,13 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     // Own (owner report 2026-12-17, BUGS #612): "as imagens não estão dando fit... a imagem recortada": a fixed cell's
     // outputs stuck to their end cut the picture at their top. With a picture they stay at the top (a run still follows
     // its output to the end), and a picture fits the height shown as well as the width.
-    let pictured = outputs.iter().any(|o| o["data"]["image/png"].is_string());
+    // BUGS #626: what is printed, in its parts; a table stays at its top too, where its headings are.
+    let prints: Vec<Vec<Printed>> = outputs.iter().map(|o| match o["output_type"].as_str() {
+        Some("stream") if o["name"] != "stderr" => printed(cells::joined(&o["text"]).trim_end()),
+        Some("stream" | "error") => vec![],
+        _ => printed(&cells::joined(&o["data"]["text/plain"])),
+    }).collect();
+    let pictured = outputs.iter().any(|o| o["data"]["image/png"].is_string()) || prints.iter().flatten().any(|p| matches!(p, Printed::Table(_)));
     let tall = if grow { f32::INFINITY } else { (inner.height() - 2.0 * PAD * z).max(40.0 * z) };
     let scrolled = egui::ScrollArea::vertical().id_salt(("cell-out-scroll", id.as_str())).auto_shrink([false, false]).stick_to_bottom(running || !pictured).show(&mut child, |ui| {
         ui.add_space((PAD * z - 4.0 * z).round());
@@ -703,16 +778,20 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
             let data = &o["data"];
             match o["output_type"].as_str().unwrap_or_default() {
                 "stream" if o["name"] == "stderr" => block(ui, cells::joined(&o["text"]).trim_end(), t.fg, Some(t.destructive.gamma_multiply(0.12))),
-                "stream" => block(ui, cells::joined(&o["text"]).trim_end(), t.fg, None),
                 "error" => {
                     let trace: Vec<String> = o["traceback"].as_array().into_iter().flatten().filter_map(Value::as_str).map(cells::plain).collect();
                     let text = if trace.iter().all(|l| l.trim().is_empty()) { format!("{}: {}", cells::joined(&o["ename"]), cells::joined(&o["evalue"])) } else { trace.join("\n") };
                     block(ui, &text, t.destructive, None);
                 }
-                _ if data["image/png"].is_string() => picture(app, ui, &id, n, data["image/png"].as_str().unwrap_or_default(), z, width, tall),
+                kind if kind != "stream" && data["image/png"].is_string() => picture(app, ui, &id, n, data["image/png"].as_str().unwrap_or_default(), z, width, tall),
                 // Own (owner request 2026-12-17, BUGS #610): "mostrar tabelas": an HTML table (a pandas DataFrame) as one.
                 _ if let Some(rows) = html_table(&cells::joined(&data["text/html"])) => table(ui, &rows, (id.as_str(), n), size * z, z, t),
-                _ => block(ui, &cells::joined(&data["text/plain"]), t.fg, None),
+                _ => for (i, part) in prints[n].iter().enumerate() {
+                    match part {
+                        Printed::Text(text) => block(ui, text, t.fg, None),
+                        Printed::Table(rows) => table(ui, rows, (id.as_str(), n * 1000 + i), size * z, z, t),
+                    }
+                },
             }
         }
         ui.add_space((PAD * z).round());
@@ -1244,6 +1323,25 @@ mod tests {
         let rows = html_table(html).unwrap();
         assert_eq!(rows, vec![vec![("".into(), true), ("a & b".into(), true)], vec![("0".into(), true), ("1.5".into(), false)], vec![("1".into(), true), ("<x>".into(), false)]]);
         assert!(html_table("<p>none</p>").is_none());
+    }
+
+    // BUGS #626: the owner's cell prints its rows padded to each column's width.
+    #[test]
+    fn a_table_printed_in_aligned_columns_is_one_and_other_text_stays_text() {
+        let table = |text: &str| match &printed(text)[..] { [Printed::Table(rows)] => Some(rows.iter().map(|r| r.iter().map(|c| c.0.clone()).collect::<Vec<_>>()).collect::<Vec<_>>()), _ => None };
+        let own = "#  planta                  rooms  diff%  pIA.usd\n0  debug.png               3      2.75   -      \n3  Scherm_afbeelding 2026  0      0.0    -      \n";
+        assert_eq!(table(own).unwrap(), [["#", "planta", "rooms", "diff%", "pIA.usd"], ["0", "debug.png", "3", "2.75", "-"], ["3", "Scherm_afbeelding 2026", "0", "0.0", "-"]]);
+        // pandas' own print: the index has no heading, the columns are aligned to the right; one column is enough.
+        assert_eq!(table("       name  size\n0     a.png    12\n1  long.png     3").unwrap(), [["", "name", "size"], ["0", "a.png", "12"], ["1", "long.png", "3"]]);
+        assert_eq!(table("   size\n0    12\n1     3").unwrap(), [["", "size"], ["0", "12"], ["1", "3"]]);
+        // A rule under the heading (tabulate) is no row.
+        assert_eq!(table("a    b    c\n---  ---  ---\nx    y    z").unwrap(), [["a", "b", "c"], ["x", "y", "z"]]);
+        // Text around it stays where it was.
+        assert!(matches!(&printed(&format!("sidecar ok\n\n{own}\n[2 rows x 5 columns]"))[..], [Printed::Text(a), Printed::Table(_), Printed::Text(b)] if a == "sidecar ok" && b == "[2 rows x 5 columns]"));
+        for text in ["ok", "", "def f(x):\n    if x:\n        return 1\n    return 2", "loss:  0.5\nacc:   0.9\nf1:    0.8", "2026-12-18  INFO  start\n2026-12-18  WARN  slow!\n2026-12-18  INFO  ended",
+            "5 Scherm 2026 56s {'status': 'skipped'}\n6 Scherm 2026 151s {'status': 'skipped'}", "a\n\n\nb"] {
+            assert_eq!(printed(text), [Printed::Text(text.to_owned())], "{text}");
+        }
     }
 
     #[test]

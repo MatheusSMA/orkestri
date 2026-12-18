@@ -1380,7 +1380,7 @@ can rely on:
 
 - **The card**: kind `notebookCell`, fields `{ name, code, outputs, executionCount }`; `outputs` in nbformat 4's shape
   (`stream`, `execute_result`, `display_data` with `text/plain`, `image/png` and `text/html`, `error` with its `traceback`; an
-  HTML table, pandas' DataFrame, is drawn as a table, BUGS #610), kept
+  HTML table, pandas' DataFrame, is drawn as a table, BUGS #610, and so are printed lines aligned in columns, #626), kept
   trimmed (each text to its last 20 000 characters, pictures dropped first when a cell's outputs pass 200 000).
 - **Pipelines**: two cells linked with the canvas's Conectar make `cellConnections` `{ cellNodeIdA, cellNodeIdB }` (A
   runs before B). The cells of one connected chain share one kernel (variables flow down the chain) and run in link
