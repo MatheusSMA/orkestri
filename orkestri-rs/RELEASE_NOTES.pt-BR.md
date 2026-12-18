@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.176 (2026-12-17)
+
+### Fixes
+
+- Os agentes voltam com a conversa de novo depois que o Claude Code se atualiza sozinho com o Orkestri aberto (ele renomeia o próprio arquivo e o Orkestri achava que o agente tinha saído e esquecia a conversa).
+
 ## 0.1.175 (2026-12-17)
 
 ### New

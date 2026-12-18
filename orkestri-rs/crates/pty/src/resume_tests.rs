@@ -388,3 +388,13 @@ fn an_agent_in_wsl_is_harvested_from_its_screen_not_taken_for_gone() {
     assert_eq!(resume.harvest_all(&*stand), [harvested(OTHER, Some(&format!("claude --resume {ID}")), 1, "harvested", None)]);
     assert_eq!(app.stored(OTHER)["resumeCommand"], format!("claude --resume {ID}"));
 }
+
+// Own (owner report 2026-12-17, BUGS #618): Claude Code updating itself while it runs renames its own file to
+// `claude.exe.old.<n>`; the agent still runs under that name and its conversation is harvested, not forgotten.
+#[test]
+fn an_agent_whose_file_was_renamed_by_its_update_is_not_taken_for_gone() {
+    let d = seeded();
+    let (app, resume, stand) = world(&d, vec![(OTHER, "claude", Some("C:/npm/bin/claude.exe.old.1797543769634"), "PS C:/work> claude", Some(says_claude))], true);
+    assert_eq!(resume.harvest_all(&*stand), [harvested(OTHER, Some(&format!("claude --resume {ID}")), 1, "harvested", None)]);
+    assert_eq!(app.stored(OTHER)["resumeCommand"], format!("claude --resume {ID}"));
+}

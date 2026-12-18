@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.176 (2026-12-17)
+
+### Fixes
+
+- Agents come back with their conversation again after Claude Code updated itself while Orkestri was open (it renames its running file, and Orkestri took the agent for gone and forgot its conversation).
+
 ## 0.1.175 (2026-12-17)
 
 ### New
