@@ -192,6 +192,18 @@ impl Inner {
         }
     }
 
+    /// Own (owner request 2026-12-18, BUGS #623: "faz os mods guardarem o último tamanho que você deixou"): the size a
+    /// terminal of a role was given, kept on the role (`size`, [width, height]): the next one recruited with it takes it.
+    pub(crate) fn role_sized(&mut self, role: &str, size: Value) {
+        let mut roles = self.presets();
+        let Some(r) = roles.iter_mut().find(|r| same_id(&r["id"], &json!(role))) else { return };
+        r["size"] = size;
+        match self.root.preferences_set(json!({ "rolePresets": roles })) {
+            Ok(result) => self.emit("preferences.onChanged", Value::Object(result)),
+            Err(e) => eprintln!("size of role {role} not kept: {e}"),
+        }
+    }
+
     /// The roles the working folder of a workspace holds and the preferences do not.
     pub(crate) fn roles_discover(&mut self, workspace_id: &str) -> R<Value> {
         let folder = self.ws.get(workspace_id)?["workspace"]["workingDirectory"].clone();
@@ -365,6 +377,22 @@ mod tests {
         assert_eq!(x.i.ws.get(&w).unwrap()["workspace"], before);
         assert!(x.log.lock().unwrap().is_empty());
         assert_eq!(x.rx.try_iter().count(), 0);
+    }
+
+    // Own (owner request 2026-12-18, BUGS #623): the size a terminal of a role is given is the role's, for the next one.
+    #[test]
+    fn a_role_keeps_the_last_size_its_terminal_was_given() {
+        let mut x = world();
+        assign(&mut x, T, json!("reviewer")).unwrap();
+        let w = x.w.clone();
+        let size = |x: &mut Wd| x.i.presets().iter().map(|r| r["size"].clone()).collect::<Vec<_>>();
+        let set = |x: &mut Wd, t: &str, at: f64, width: f64| { ok(&mut x.i, "node.setFrame", json!([w, t, { "x": at, "y": 0, "width": width, "height": 500 }])); };
+        set(&mut x, U, 0.0, 900.0);
+        assert_eq!(size(&mut x), [Value::Null, Value::Null, Value::Null], "a terminal with no role");
+        set(&mut x, T, 0.0, 800.0);
+        set(&mut x, T, 50.0, 800.0);
+        assert_eq!(size(&mut x), [json!([800, 500]), Value::Null, Value::Null]);
+        assert_eq!(read(folder(&x, "reviewer").join("AGENTS.md")), "PROMPT_V1\n");
     }
 
     #[test]

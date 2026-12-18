@@ -35,6 +35,13 @@ fn refuse<T>(status: u16, body: &str) -> R<T> { Err(Fail::Reply(reply(status, bo
 
 fn frame_of(node: &Value) -> Value { json!({ "x": node["frame"][0][0], "y": node["frame"][0][1], "width": node["frame"][1][0], "height": node["frame"][1][1] }) }
 fn same_name(a: &str, b: &str) -> bool { crate::jtrim(a).to_lowercase() == crate::jtrim(b).to_lowercase() }
+/// Own (owner request 2026-12-18, BUGS #623): the size of a recruit: the last one a terminal of its role was given
+/// (`size` of the role), else the Maestro's.
+fn recruit_size(roles: &[Value], role: &Value, manager: &Value) -> Value {
+    let kept = roles.iter().find(|r| role.is_string() && r["id"] == *role).map(|r| &r["size"]).filter(|s| s[0].is_number() && s[1].is_number());
+    let size = kept.unwrap_or(&manager["frame"][1]);
+    json!({ "width": size[0], "height": size[1] })
+}
 /// The kind of terminal a command line starts: an agent its program names, else a shell (identity.rs).
 pub(crate) fn agent_of(command: &str) -> Value {
     crate::identity::handle("agent.identity", &json!({ "command": command })).and_then(|r| r.pointer("/result/identity/legacyAgentType").cloned()).filter(Value::is_string).unwrap_or(json!("genericShell"))
@@ -124,7 +131,7 @@ impl Management {
             "presets": presets, "roles": or(&prefs["rolePresets"], json!([])), "existingTerminalNames": arr(w, "nodes").iter().filter_map(terminal_of).map(|t| t["name"].clone()).collect::<Vec<_>>(), "home": self.home }))?;
         if !plan["roleId"].is_null() && !self.d.has_roles() { return refuse(409, "Assigning a role is not available in this version. Recruit without --role."); }
         let manager_node = Self::node_of(w, &m["id"]).cloned().unwrap_or(Value::Null);
-        let placed = self.ask("recruitFrame", json!({ "managerFrame": frame_of(&manager_node), "recruitSize": { "width": manager_node["frame"][1][0], "height": manager_node["frame"][1][1] },
+        let placed = self.ask("recruitFrame", json!({ "managerFrame": frame_of(&manager_node), "recruitSize": recruit_size(arr(&prefs, "rolePresets"), &plan["roleId"], &manager_node),
             "occupiedFrames": arr(w, "nodes").iter().filter(|n| **n != manager_node).map(frame_of).collect::<Vec<_>>(), "isCrossFloor": false, "isCrossWorkspace": false,
             // Own (BUGS #394): the shape recruits follow, and the Maestro's recruits so far (its connected terminals).
             "placement": or(&prefs["terminalPlacement"], json!("freeSpace")),
@@ -588,6 +595,15 @@ mod tests {
             [&json!("codex --no-daemon"), &json!("codex"), &json!("sparkles"), &json!(false), &json!(crate::win_resolve(&app.dir, "sub")), &json!("green")]);
         assert_eq!([&clone["command"], &clone["agentType"], &clone["icon"], &clone["isManager"], &clone["color"]], [&json!("claude --model x"), &json!("claudeCode"), &json!("star"), &json!(true), &json!("blue")]);
         assert_eq!([&line["command"], &line["agentType"], &line["icon"]], [&json!("npm run dev"), &json!("genericShell"), &json!("bolt")]);
+    }
+
+    // BUGS #623.
+    #[test]
+    fn a_recruit_takes_the_last_size_of_its_role_or_the_maestros() {
+        let roles = [json!({ "id": "r1", "size": [900, 700] }), json!({ "id": "r2" })];
+        let maestro = json!({ "frame": [[0, 0], [640, 440]] });
+        assert_eq!(super::recruit_size(&roles, &json!("r1"), &maestro), json!({ "width": 900, "height": 700 }));
+        for role in [json!("r2"), json!("gone"), Value::Null] { assert_eq!(super::recruit_size(&roles, &role, &maestro), json!({ "width": 640, "height": 440 })); }
     }
 
     // BUGS #298: what a card brought from Maestri carries empty (a null, false or {} place) is no remote place.

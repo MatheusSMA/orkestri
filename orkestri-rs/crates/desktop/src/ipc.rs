@@ -117,12 +117,21 @@ impl Inner {
                 if !(40.0..=20000.0).contains(&w) || !(40.0..=20000.0).contains(&h) {
                     return Err(store("invalid-frame", s(1)));
                 }
-                self.change(g, s(0), |d, _| {
+                let mut resized = None;
+                let done = self.change(g, s(0), |d, _| {
                     let i = find(d, s(1), None)?;
-                    d["nodes"][i]["frame"] = json!([[fr["x"], fr["y"]], [fr["width"], fr["height"]]]);
-                    d["nodes"][i]["lastModifiedAt"] = at.into();
+                    let node = &mut d["nodes"][i];
+                    if (f(&node["frame"][1][0]), f(&node["frame"][1][1])) != (w, h) {
+                        resized = node["content"]["terminal"]["_0"]["assignedRoleId"].as_str().map(str::to_owned);
+                    }
+                    node["frame"] = json!([[fr["x"], fr["y"]], [fr["width"], fr["height"]]]);
+                    node["lastModifiedAt"] = at.into();
                     Ok(())
-                })
+                })?;
+                if let Some(role) = resized {
+                    self.role_sized(&role, json!([fr["width"], fr["height"]]));
+                }
+                Ok(done)
             }
             "node.setFlags" => {
                 let (flags, at) = (a[2].as_object().unwrap(), self.now());
