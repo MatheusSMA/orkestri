@@ -141,10 +141,14 @@ pub fn allows(caps: Caps, need: Option<Need>) -> bool { need.is_some_and(|n| cap
 pub fn far(path: &str) -> bool {
     let p = path.trim().trim_start_matches('<').trim_start().replace('/', "\\").to_lowercase();
     let drive = |p: &str| p.as_bytes().get(1) == Some(&b':');
+    if let Some(rest) = p.strip_prefix(r"\??\") { return !drive(rest); }
     p.starts_with(r"\\") && !p.starts_with(r"\\wsl.localhost\") && !p.starts_with(r"\\wsl$\") && !p.strip_prefix(r"\\?\").is_some_and(drive)
 }
-/// Whether words hold a picture (`![name](path)`) of another computer, which is opened as soon as it is drawn.
-fn far_picture(words: &str) -> bool { words.contains("![") && words.split("](").skip(1).any(far) }
+/// The pictures (`![name](path)`) of another computer in words: each is opened as soon as it is drawn.
+fn far_pictures(words: &str) -> Vec<&str> {
+    if !words.contains("![") { return vec![]; }
+    words.split("](").skip(1).filter(|rest| far(rest)).map(|rest| rest.split([')', '\n']).next().unwrap_or_default()).collect()
+}
 
 fn any_string(v: &Value, f: &mut impl FnMut(&str) -> bool) -> bool {
     match v {
@@ -201,7 +205,9 @@ pub fn check(method: &str, args: &[Value], document: &Value, caps: Caps) -> Resu
         let about = ["node.setFrame", "node.raise", "node.deleteMany"].contains(&method) || method.starts_with("band.") || method.starts_with("group.");
         let blurred: Vec<&str> = nodes().filter(|n| hidden(n)).flat_map(|n| [n["id"].as_str(), content(n).1["id"].as_str()]).flatten().collect();
         if !about && args.iter().any(|a| any_string(a, &mut |s| blurred.contains(&s))) { return Err(DENIED); }
-        if (method.starts_with("note") || method.starts_with("node.")) && args.iter().any(|a| any_string(a, &mut |s| far_picture(s))) { return Err(DENIED); }
+        // Those the note has already are the host's own.
+        let had: Vec<&str> = document["noteTexts"].as_array().into_iter().flatten().filter(|t| t["id"] == *arg(1)).filter_map(|t| t["text"].as_str()).flat_map(far_pictures).collect();
+        if (method.starts_with("note") || method.starts_with("node.")) && args.iter().any(|a| any_string(a, &mut |s| far_pictures(s).iter().any(|p| !had.contains(p)))) { return Err(DENIED); }
     }
     match (rule, method) {
         (Plain(_, need), _) => allowed(*need),
@@ -421,9 +427,13 @@ mod tests {
 
     #[test]
     fn nothing_leads_to_a_third_computer_or_breaks_the_file() {
-        for p in [r"\\evil\s\a.png", "//evil/s", r"\/evil\s", r"\\?\UNC\evil\s", r"\\.\pipe\x", r" <\\evil\s"] { assert!(far(p), "{p}"); }
+        for p in [r"\\evil\s\a.png", "//evil/s", r"\/evil\s", r"\\?\UNC\evil\s", r"\\.\pipe\x", r"\??\UNC\evil\s", r" <\\evil\s"] { assert!(far(p), "{p}"); }
         for p in [r"C:\a.png", r"\\wsl.localhost\Ubuntu\a", r"\\wsl$\Ubuntu", r"\\?\C:\a", "/home/x", "https://x.test/a", ""] { assert!(!far(p), "{p}"); }
         assert!(!may("note.write", json!(["w", "n", "oi\n![a](<\\\\evil\\s\\a.png>)"]), CANVAS) && may("note.write", json!(["w", "n", "![a](C:\\a.png) \\\\servidor"]), CANVAS));
+        let mut d = doc();
+        d["noteTexts"] = json!([{ "id": "n", "text": "![a](\\\\nas\\a.png)" }]);
+        let on = |t: &str| check("note.write", &[json!("w"), json!("n"), json!(t)], &d, CANVAS).is_ok();
+        assert!(on("mais\n![a](\\\\nas\\a.png)") && !on("![a](\\\\nas\\a.png)\n![b](\\\\evil\\a.png)"));
         let deep = (0..70).fold(json!(1), |v, _| json!([v]));
         assert!(!may("node.create", json!(["w", node("x", "textBlock", json!({ "a": deep }))]), Caps::TOTAL));
     }

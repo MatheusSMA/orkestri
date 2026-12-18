@@ -422,11 +422,11 @@ fn a_stranger_that_says_nothing_is_not_waited_for() {
     let (_pc, host, _road) = pc();
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
     let mut strangers = vec![];
-    for _ in 0..40 {
+    for n in 0..40 {
         let line = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
         let (there, _) = listener.accept().unwrap();
         let host = host.clone();
-        strangers.push((line, std::thread::spawn(move || { let at = Instant::now(); host.serve(there, vec![], "x"); at.elapsed() })));
+        strangers.push((line, std::thread::spawn(move || { let at = Instant::now(); host.serve(there, vec![], &format!("{}", n % 20)); at.elapsed() })));
     }
     // A frame of 100 KB that never ends, a byte at a time.
     use std::io::Write;
@@ -436,6 +436,21 @@ fn a_stranger_that_says_nothing_is_not_waited_for() {
     let took: Vec<Duration> = strangers.into_iter().map(|(line, t)| { let d = t.join().unwrap(); drop(line); d }).collect();
     assert!(took.iter().all(|d| *d < Duration::from_secs(11)), "{took:?}");
     assert!(took.iter().filter(|d| **d < Duration::from_secs(5)).count() >= 8, "more than 32 at once are turned away: {took:?}");
+    // One place alone does not take every turn.
+    let lines: Vec<_> = (0..6).map(|_| { let line = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap(); let (there, _) = listener.accept().unwrap(); let host = host.clone(); (line, std::thread::spawn(move || host.serve(there, vec![], "y"))) }).collect();
+    until("two of six turned away", || lines.iter().filter(|(_, t)| t.is_finished()).count() == 2);
+}
+
+#[test]
+fn a_guest_does_not_name_the_file_of_its_note() {
+    let (pc, host, road) = pc();
+    let seat = laptop();
+    let g = online(&seat, &host, &road, only(Caps { canvas: true, ..Caps::SEE }));
+    let w = opened(&g, "Formify");
+    g.call("node.create", vec![w["id"].clone(), json!({ "id": "99999999-aaaa-4aaa-8aaa-999999999999", "frame": {}, "content": { "kind": "stickyNote", "stickyNote": { "fileName": "borrada.md" } } })], true).unwrap();
+    let made = pc.workspace(W).unwrap()["nodes"].as_array().unwrap().iter().find(|n| n["id"] == "99999999-aaaa-4aaa-8aaa-999999999999").unwrap()["content"]["stickyNote"]["fileName"].clone();
+    assert!(made.as_str().is_some_and(|f| f.len() == 35 && f.ends_with(".md") && f != "borrada.md"), "{made}");
+    g.stop();
 }
 
 #[test]

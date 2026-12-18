@@ -83,13 +83,13 @@ pub struct Host {
     changed: Mutex<Sender<String>>,
     failed: Mutex<Vec<(String, Instant)>>,
     /// Connections that have not said who they are yet.
-    knocking: AtomicUsize,
+    knocking: Mutex<Vec<String>>,
 }
 
 impl Host {
     pub fn new(desk: Arc<dyn Desk>, book: Book) -> Arc<Host> {
         let (changed, changes) = channel::<String>();
-        let host = Arc::new_cyclic(|me| Host { me: me.clone(), desk, book: Mutex::new(book), keeping: Mutex::default(), guests: Mutex::default(), seen: Mutex::default(), changed: Mutex::new(changed), failed: Mutex::default(), knocking: AtomicUsize::new(0) });
+        let host = Arc::new_cyclic(|me| Host { me: me.clone(), desk, book: Mutex::new(book), keeping: Mutex::default(), guests: Mutex::default(), seen: Mutex::default(), changed: Mutex::new(changed), failed: Mutex::default(), knocking: Mutex::default() });
         let me = host.me.clone();
         std::thread::Builder::new().name("coop-changes".into()).spawn(move || {
             while let Ok(first) = changes.recv() {
@@ -255,6 +255,8 @@ impl Host {
     fn look(&self, g: &Arc<Guest>, id: &str, t: &Arc<Mutex<Terminal>>) {
         let Some(m) = self.desk.terminals() else { return };
         let _one = g.looking.lock().unwrap();
+        // It left, or stopped looking, in between.
+        if !g.watched.lock().unwrap().get(id).is_some_and(|w| Arc::ptr_eq(w, t)) { return; }
         let old = { let mut t = t.lock().unwrap(); (t.lost, t.ended) = (false, None); t.text.clear(); t.key.take() };
         if let Some(key) = old { m.unwatch(id, key); }
         if !self.sees(g, id) { t.lock().unwrap().screen = None; return; }
@@ -307,13 +309,18 @@ impl Host {
             return Ending::Refused;
         }
         // Strangers are few at a time, and each has the time it takes to say who it is.
-        if self.knocking.fetch_add(1, SeqCst) >= 32 {
-            self.knocking.fetch_sub(1, SeqCst);
+        let full = {
+            let mut k = self.knocking.lock().unwrap();
+            let full = k.len() >= 32 || k.iter().filter(|who| *who == from).count() >= 4;
+            if !full { k.push(from.into()); }
+            full
+        };
+        if full {
             let _ = stream.shutdown(std::net::Shutdown::Both);
             return Ending::Gone;
         }
         let entered = welcome(stream, early, |id| self.book.lock().unwrap().secret_of(id, now_ms()));
-        self.knocking.fetch_sub(1, SeqCst);
+        { let mut k = self.knocking.lock().unwrap(); if let Some(i) = k.iter().position(|who| who == from) { k.swap_remove(i); } }
         let (ws, sealed, id) = match entered {
             Ok(it) => it,
             Err(e) => {
@@ -469,18 +476,23 @@ impl Host {
 
     /// A method asked by a guest: checked against the workspace as it is now and run as the window runs it. What a guest
     /// changes is made over the latest document: the last one to change a card wins.
-    fn called(&self, g: &Arc<Guest>, method: &str, args: Vec<Value>) -> Result<Value, String> {
+    fn called(&self, g: &Arc<Guest>, method: &str, mut args: Vec<Value>) -> Result<Value, String> {
         let first = args.first().and_then(Value::as_str).unwrap_or_default().to_owned();
         let id = match policy::place(method) {
             Some(policy::Place::Workspace) => first,
             Some(policy::Place::Terminal) => self.place(&first).and_then(|w| w["id"].as_str().map(str::to_owned)).ok_or("not-allowed")?,
             None => return Err("not-allowed".into()),
         };
+        // Its note gets a file of its own: one named by the guest could be the file of a note it may not see.
+        if method == "node.create" && !self.caps(&g.member, &id).is_some_and(|c| c.total) && let Some(note) = args.get_mut(1).and_then(|n| n["content"]["stickyNote"].as_object_mut()) {
+            note.insert("fileName".into(), json!(format!("{}.md", crate::random::<16>().iter().map(|b| format!("{b:02x}")).collect::<String>())));
+        }
         let mut result = Err("stale".to_owned());
         // The host's own window may change it in between: asked again over what it left, so nobody's card is lost.
         let until = Instant::now() + Duration::from_secs(3);
         while Instant::now() < until {
-            let w = self.desk.workspace(&id).ok_or("not-allowed")?;
+            let mut w = self.desk.workspace(&id).ok_or("not-allowed")?;
+            if method == "note.write" { w["noteTexts"] = self.texts(&w).into(); }
             self.may(g, method, &args, &w)?;
             result = self.desk.call(method, args.clone(), w["generation"].as_str().map(str::to_owned));
             if !result.as_ref().is_err_and(|e| e.contains("stale")) { break; }

@@ -977,7 +977,7 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
                 // Own (BUGS #160): Ctrl+click on a picture's name in the terminal (`[Image #n]` or its path) shows it.
                 if let Some((line, at)) = app.terminals.views.get_mut(&id).and_then(|v| v.ctrl_pressed.take()) {
                     let sent = app.terminals.composer.sent.get(&id).cloned().unwrap_or_default();
-                    if let Some(path) = composer::picture_named(&line, at, &sent).filter(|p| std::path::Path::new(p).is_file()) {
+                    if let Some(path) = composer::picture_named(&line, at, &sent).filter(|p| !(ork_coop::policy::far(p) && crate::coop::showing()) && std::path::Path::new(p).is_file()) {
                         app.terminals.composer.viewing = Some((id.clone(), path));
                     }
                 }

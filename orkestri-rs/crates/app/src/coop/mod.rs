@@ -123,7 +123,8 @@ impl Desk for Side {
             _ => PathBuf::from(ork_core::host::Desktop::attached_path(&*self.w, document["id"].as_str()?, card)?),
         };
         if std::fs::metadata(&file).ok()?.len() > 60 << 20 { return None; }
-        small(&std::fs::read(file).ok()?)
+        let bytes = std::fs::read(file).ok()?;
+        std::panic::catch_unwind(|| small(&bytes)).ok().flatten() // a broken picture is no picture
     }
     fn act(&self, document: &Value, card: &str, what: &Value) {
         use crate::portal_ops::Step::Cdp;
@@ -292,7 +293,10 @@ pub fn route(method: &str, args: &[Value], local: &dyn Fn(Vec<Value>) -> Result<
             Some(Ok(all))
         }
         "workspace.getActiveId" => {
-            let active = c.active.lock().unwrap().clone().filter(|id| c.guests().iter().any(|g| g.workspaces().iter().any(|w| w["id"] == id.as_str())));
+            let was = c.active.lock().unwrap().clone();
+            let active = was.clone().filter(|id| c.guests().iter().any(|g| g.workspaces().iter().any(|w| w["id"] == id.as_str())));
+            // Its computer was left: the window goes back to one of this computer.
+            if was.is_some() && active.is_none() { *c.active.lock().unwrap() = None; }
             active.map(|id| Ok(json!(id)))
         }
         "workspace.switch" => {
