@@ -384,6 +384,27 @@ fn page_input(ui: &mut egui::Ui, card: &Card, ws: &str, id: &str, page: Rect) {
     }
 }
 
+/// While the other computer is away, its workspace is veiled, as it was last seen, and says so.
+fn away(app: &App, ui: &egui::Ui, rect: Rect, g: &ork_coop::guest::Guest) {
+    let status = g.status();
+    if status == Status::Online { return; }
+    let t = app.theme;
+    let painter = ui.painter().with_clip_rect(rect);
+    painter.rect_filled(rect, 0.0, t.canvas_bg.gamma_multiply(0.55));
+    let host = g.known().host;
+    let (title, line) = match &status {
+        Status::Offline | Status::Connecting => (format!("{host} {}", pick(app, "está fora do ar", "is offline")), pick(app, "Reconectando sozinho. Ele precisa estar ligado, com o Orkestri aberto.", "Reconnecting by itself. It must be on, with Orkestri open.").to_owned()),
+        other => (host, word(app, other).0),
+    };
+    let (a, b) = (sans(14.0, 600.0), sans(12.0, 400.0));
+    let w = draw::width(ui, &title, a).max(draw::width(ui, &line, b)).min(rect.width() - 60.0) + 44.0;
+    let box_ = Rect::from_center_size(rect.center(), Vec2::new(w, 64.0));
+    draw::rounded(ui, box_, 12.0, t.bg_elevated, Stroke::new(1.0, t.border_strong));
+    draw::text(ui, box_.center().x, box_.top() + 12.0, 20.0, &title, a, t.fg, Align2::CENTER_TOP, Some(w - 24.0));
+    draw::text(ui, box_.center().x, box_.top() + 34.0, 17.0, &line, b, t.fg_muted, Align2::CENTER_TOP, Some(w - 24.0));
+    ui.ctx().request_repaint_after(Duration::from_secs(1));
+}
+
 /// A person's colour, the same each time.
 fn ink(member: &str) -> Color32 {
     const INKS: [Color32; 6] = [Color32::from_rgb(0xff, 0x5c, 0x8a), Color32::from_rgb(0x2f, 0xb3, 0x80), Color32::from_rgb(0x4a, 0x8c, 0xff), Color32::from_rgb(0xff, 0x9f, 0x2e), Color32::from_rgb(0xa8, 0x6b, 0xff), Color32::from_rgb(0x1f, 0xb6, 0xc9)];
@@ -395,6 +416,7 @@ fn ink(member: &str) -> Color32 {
 pub fn pointers(app: &mut App, ui: &egui::Ui, id: &str, rect: Rect, to_screen: impl Fn(f32, f32) -> Pos2, to_world: impl Fn(Pos2) -> (f32, f32)) {
     let Some(c) = get() else { return };
     let guest = c.guests().into_iter().find(|g| g.has(id));
+    if let Some(g) = &guest { away(app, ui, rect, g); }
     let others: Vec<(String, String, (f32, f32))> = match &guest {
         Some(g) => g.pointers().into_iter().filter(|p| p.workspace == id).map(|p| (p.member, p.name, p.at)).collect(),
         None => c.host.present().into_iter().filter_map(|p| p.pointer.filter(|(w, _)| w == id).map(|(_, at)| (p.member, p.name, at))).collect(),

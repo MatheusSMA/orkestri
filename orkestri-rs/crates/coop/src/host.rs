@@ -59,6 +59,8 @@ struct Guest {
     cells: Mutex<HashMap<String, Value>>,
     /// The terminals it wants to see, running or not.
     watched: Mutex<HashMap<String, Arc<Mutex<Terminal>>>>,
+    /// One look at a time: two at once would each leave a watcher, and everything be said twice.
+    looking: Mutex<()>,
     /// Where its pointer is: the workspace and the place.
     pointer: Mutex<Option<(String, (f32, f32))>>,
 }
@@ -232,6 +234,7 @@ impl Host {
     /// Terminal `id` shown to `g` from now on, its screen first; nothing while it does not run.
     fn look(&self, g: &Arc<Guest>, id: &str, t: &Arc<Mutex<Terminal>>) {
         let Some(m) = self.desk.terminals() else { return };
+        let _one = g.looking.lock().unwrap();
         let old = { let mut t = t.lock().unwrap(); (t.lost, t.ended) = (false, None); t.text.clear(); t.key.take() };
         if let Some(key) = old { m.unwatch(id, key); }
         let (kept, out) = (t.clone(), g.out.clone());
@@ -323,7 +326,7 @@ impl Host {
             out.close();
             return None;
         };
-        let g = Arc::new(Guest { member: member.clone(), out: out.clone(), open: Mutex::default(), cells: Mutex::default(), watched: Mutex::default(), pointer: Mutex::default() });
+        let g = Arc::new(Guest { member: member.clone(), out: out.clone(), open: Mutex::default(), cells: Mutex::default(), watched: Mutex::default(), looking: Mutex::default(), pointer: Mutex::default() });
         out.send(&ToGuest::Welcome { protocol: PROTOCOL, app: self.desk.version(), host: self.desk.name(), name: name.into(), member, secret: secret.map(|s| B64.encode(s)), addresses: self.desk.addresses() });
         self.list_to(&g);
         self.guests.lock().unwrap().push(g.clone());
@@ -340,6 +343,7 @@ impl Host {
 
     fn leave(&self, g: &Arc<Guest>) {
         self.guests.lock().unwrap().retain(|x| !Arc::ptr_eq(x, g));
+        let one = g.looking.lock().unwrap();
         if let Some(m) = self.desk.terminals() {
             // No lock of a terminal is held while the manager's is asked for: its output comes the other way round.
             let watched: Vec<_> = g.watched.lock().unwrap().drain().collect();
@@ -348,6 +352,7 @@ impl Host {
                 if let Some(key) = key { m.unwatch(&id, key); }
             }
         }
+        drop(one);
         let pointed = g.pointer.lock().unwrap().take();
         if let Some((workspace, _)) = pointed { self.point_from(&g.member, "", &workspace, None); }
         self.desk.changed();
@@ -414,6 +419,7 @@ impl Host {
                 self.look(g, &terminal, &t);
             }
             ToHost::Unwatch { terminal } => {
+                let _one = g.looking.lock().unwrap();
                 let t = g.watched.lock().unwrap().remove(&terminal);
                 if let Some((key, m)) = t.and_then(|t| t.lock().unwrap().key.take()).zip(self.desk.terminals()) { m.unwatch(&terminal, key); }
             }

@@ -363,6 +363,28 @@ fn cells_run_there_pictures_come_and_a_page_is_only_for_full_control() {
 }
 
 #[test]
+fn a_terminal_looked_at_twice_at_once_says_each_thing_once() {
+    let (pc, host, road) = pc();
+    let program = pc.run(TERM);
+    let seat = laptop();
+    let g = online(&seat, &host, &road, Scope::Computer);
+    let w = opened(&g, "Formify");
+    let t = card(&w, "terminal")["content"]["terminal"]["id"].as_str().unwrap().to_owned();
+    until("its screen", || seat.terminals.is_running(&t));
+    for round in 0..30 {
+        std::thread::scope(|s| for _ in 0..4 { s.spawn(|| host.started(TERM)); });
+        program.say(&format!("r{round} "));
+    }
+    program.say("fim");
+    let text = || seat.terminals.logical_lines(&t, 20).unwrap_or_default().iter().map(|l| l.text.clone()).collect::<Vec<_>>().join(" ");
+    until("the end", || text().contains("fim"));
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(text().matches("fim").count(), 1, "{}", text());
+    assert_eq!(pc.terminals.logical_lines(TERM, 20).unwrap().iter().map(|l| l.text.clone()).collect::<Vec<_>>().join(" "), text());
+    g.stop();
+}
+
+#[test]
 fn a_guest_too_slow_for_a_program_gets_the_screen_as_it_is() {
     let (pc, host, road) = pc();
     let program = pc.run(TERM);
