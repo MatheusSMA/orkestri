@@ -122,13 +122,16 @@ pub struct Run {
     pub role: Mutex<Option<String>>,
     /// The frames sent to the core.
     pub sent: Mutex<Vec<(String, Value)>>,
+    /// What `agent_unused` and `session_ending` answer.
+    pub unused: Mutex<bool>,
+    pub ending: Mutex<bool>,
 }
 fn error(e: ork_store::StoreError) -> Error { Error { code: e.code.clone(), message: e.to_string() } }
 impl Run {
     pub fn open(disk: &Arc<Mutex<Disk>>, core_state: &str) -> Arc<Run> {
         let ws = open(&disk.lock().unwrap().root);
         Arc::new(Run { disk: disk.clone(), ws: Mutex::new(Stores(ws)), core_state: Mutex::new(core_state.into()), merges: Mutex::default(), asked: Mutex::default(), events: Mutex::default(),
-            policy: Mutex::new(core_resume::policy()), failing: Mutex::default(), answer: Mutex::new(Value::Null), during_merge: Mutex::default(), role: Mutex::default(), sent: Mutex::default() })
+            policy: Mutex::new(core_resume::policy()), failing: Mutex::default(), answer: Mutex::new(Value::Null), during_merge: Mutex::default(), role: Mutex::default(), sent: Mutex::default(), unused: Mutex::default(), ending: Mutex::default() })
     }
     /// Own (BUGS #138): the workspace runs in a WSL distribution (`wslConfig`).
     pub fn set_wsl(&self, config: Value) {
@@ -186,4 +189,6 @@ impl Host for Run {
     fn role_dir(&self, _ws: &str, _terminal: &Value) -> Option<String> { self.role.lock().unwrap().clone() }
     fn emit(&self, event: &str, payload: Value) { self.events.lock().unwrap().push((event.into(), payload)); }
     fn log(&self, _line: &str) {}
+    fn agent_unused(&self, _program: &str, _pids: &[u32]) -> bool { *self.unused.lock().unwrap() }
+    fn session_ending(&self) -> bool { *self.ending.lock().unwrap() }
 }

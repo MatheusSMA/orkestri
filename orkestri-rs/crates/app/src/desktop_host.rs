@@ -434,6 +434,13 @@ fn agent_session(home: &Path, program: &str, pids: &[u32], cwd: impl FnOnce() ->
     }
 }
 
+/// Own (BUGS #621): Claude Code runs as one of `pids` with nothing said to it: its session has no transcript yet.
+fn claude_unused(home: &Path, pids: &[u32]) -> bool {
+    let sessions = std::fs::read_dir(home.join(".claude").join("sessions")).into_iter().flatten().flatten();
+    sessions.filter_map(|f| serde_json::from_slice::<Value>(&std::fs::read(f.path()).ok()?).ok())
+        .any(|v| v["sessionId"].is_string() && v["pid"].as_u64().is_some_and(|p| pids.contains(&(p as u32)))) && agent_session(home, "claude", pids, || None).is_none()
+}
+
 /// Codex's rollout of thread `thread` is written (`sessions/<y>/<m>/<d>/rollout-…-<thread>.jsonl`).
 fn codex_rollout_exists(sessions: &Path, thread: &str) -> bool {
     let end = format!("-{thread}.jsonl");
@@ -553,6 +560,18 @@ impl Host for Wiring {
             t["workingDirectory"].as_str().filter(|s| !s.is_empty()).map(str::to_owned).or_else(|| self.cwd_of(workspace_id, &t))
         };
         agent_session(&self.layout.home, program, pids, cwd)
+    }
+    fn agent_unused(&self, program: &str, pids: &[u32]) -> bool {
+        program == "claude" && claude_unused(&self.layout.home, pids)
+    }
+    fn session_ending(&self) -> bool {
+        #[cfg(windows)]
+        {
+            use windows_sys::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_SHUTTINGDOWN};
+            unsafe { GetSystemMetrics(SM_SHUTTINGDOWN) != 0 }
+        }
+        #[cfg(unix)]
+        false
     }
     fn cwd_of(&self, workspace_id: &str, terminal: &Value) -> Option<String> {
         let (w, t) = (workspace_id.to_owned(), terminal.clone());
@@ -2028,6 +2047,7 @@ mod tests {
         assert_eq!(agent_session(&home, "claude", &[3, 10], || None).as_deref(), Some("claude --resume e45b4c0b-29d6-4f88-a7dd-2e5ee08ee4cc"));
         assert_eq!(agent_session(&home, "claude", &[3], || None), None, "no process of its own: not another terminal's");
         assert_eq!(agent_session(&home, "claude", &[12], || None), None, "a session with nothing said is not resumed");
+        assert_eq!([&[12][..], &[3, 10], &[3]].map(|pids| claude_unused(&home, pids)), [true, false, false], "nothing said; a conversation; no Claude there");
         let locks = home.join(".codex").join("thread-writer-locks");
         std::fs::create_dir_all(&locks).unwrap();
         std::fs::write(locks.join("01a20eec-6621-7ca2-b6fa-e555c5b2fff0.lock"), "").unwrap();

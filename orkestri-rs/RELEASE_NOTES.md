@@ -26,10 +26,15 @@ outside a bullet list, or an extension bullet without its id.
 
 - Archive: cards put away fly into the box, which pops; the archive is a small panel of floating capsules with the outline of their cards. Drag one out and it pops to full size under the pointer; click one and it comes back in the middle of the view.
 - Notebook: what the cells computed survives closing Orkestri: after each run the kernel's variables are saved and a new kernel loads them back (modules, connections and the cells' functions are not kept: those cells run again). Restarting the kernel or deleting the notebook deletes them.
+- Roles: the size you give a role's terminal is kept, and the next one recruited with that role (and its panel) opens at it.
 
 ### Fixes
 
 - Agents come back with their conversation again after Claude Code updated itself while Orkestri was open (it renames its running file, and Orkestri took the agent for gone and forgot its conversation).
+- Claude Code and Codex conversations come back after Windows is shut down with Orkestri open.
+- An agent closed before you wrote anything opens again as the agent, no longer as a bare terminal. When a conversation cannot be identified the agent opens in a new one and the card says so.
+- The list of shells, monitors and sub-agents beside the terminal (and on the phone) shows only what is running.
+- Codex no longer updates itself when a terminal opens it, which left the terminal without its agent. Run `codex update` when you want to update it.
 
 ## 0.1.175 (2026-12-17)
 

@@ -136,9 +136,11 @@ impl Resume {
     fn resume_on(&self) -> bool { self.host.preferences().get("resumeSessionsOnRelaunch") == Some(&Value::Bool(true)) }
 
     /// What a terminal runs when it starts. `terminal` holds the stored fields of the card. `core_ready` is false when
-    /// the core cannot be asked. A known conversation is one of: a stored resume command, the command that was running
-    /// when the previous run crashed, or the mark of a conversation no quit could identify. When it is not resumed
-    /// nothing is typed, and what is known stays stored for the next start.
+    /// the core cannot be asked. A known conversation is a stored resume command or, in the first start of a run, the
+    /// command that was running in the previous one. When it is not resumed nothing is typed, and what is known stays
+    /// stored for the next start. Own (owner decision 2026-12-18, BUGS #621): a terminal only marked (its conversation
+    /// could not be identified) opens its own command, reported as not resumed, and the mark is used up: kept without
+    /// an agent, it never had a conversation again and stayed a bare shell on every start.
     pub fn command_for(&self, workspace_id: &str, terminal: &Value, core_ready: bool) -> Result<Decided, Error> {
         let host = &self.host;
         let id = text(terminal, "id").unwrap_or_default();
@@ -150,12 +152,17 @@ impl Resume {
         self.reasons.lock().unwrap().remove(&id);
         let not_resumed = |reason: &str, code: &str| -> Result<Decided, Error> {
             self.reasons.lock().unwrap().insert(id.clone(), code.into());
-            // Kept where every later start looks first; the crash copy is read only in the first start after a crash.
+            // Kept where every later start looks first; the running copy is read only in the first start of a run.
             if let Some(known) = &known { host.set_terminal_resume_command(workspace_id, &id, Some(known))?; }
             host.log(&format!("terminal {id}: session not resumed ({reason})"));
             Ok(Decided { command: None, not_resumed: true })
         };
-        if known.is_none() && stored.unresolved { return not_resumed("its last conversation was not identified", "unidentified"); }
+        if known.is_none() && stored.unresolved {
+            not_resumed("its last conversation was not identified", "unidentified")?;
+            host.set_terminal_resume_unresolved(workspace_id, &id, false)?;
+            host.set_terminal_running_resume_command(workspace_id, &id, None)?;
+            return Ok(Decided { command: original, not_resumed: true });
+        }
         if !core_ready {
             if known.is_some() { return not_resumed("the core is not ready", "core-not-ready"); }
             // Nothing to resume: the card runs its own command, and nothing is kept for a crash.
@@ -208,7 +215,9 @@ impl Resume {
             // A stored command that no start used up is the newest that is known: it stays as it is.
             if let Some(command) = known.command { result.kept = Some(command); }
             else if let Some(running) = known.running { host.set_terminal_resume_command(workspace_id, terminal_id, Some(&running))?; result.kept = Some(running); }
-            else if known_agent(command) { host.set_terminal_resume_unresolved(workspace_id, terminal_id, true)?; result.kept = Some("unresolved".into()); }
+            // Own (BUGS #621): only an agent that did not answer leaves something unidentified; one that left naming no
+            // conversation, or with nothing said to it, had none.
+            else if known_agent(command) && matches!(result.outcome, "failed" | "deadline") { host.set_terminal_resume_unresolved(workspace_id, terminal_id, true)?; result.kept = Some("unresolved".into()); }
             Ok(())
         })();
         if let Err(error) = stored { host.log(&format!("conversation of {terminal_id} not stored: {}", error.message)); }
@@ -245,6 +254,10 @@ impl Resume {
                 // Own (owner request 2026-11-24, BUGS #233): an agent that was left (/clear, Ctrl+C twice, cls: the terminal
                 // back at its shell) has no conversation to bring back: nothing is kept, nothing is pressed.
                 if known_agent(&row.2) && self.agent_left(terminals, &row.1, &pids) {
+                    if self.host.session_ending() {
+                        result.outcome = "session-ending"; // BUGS #621: Windows ended it, nobody left it
+                        return self.settle(&row, result);
+                    }
                     self.forget(&row);
                     result.outcome = "agent-left";
                     return result;
@@ -252,6 +265,10 @@ impl Resume {
                 if let Some(command) = self.host.agent_session(&row.0, &row.1, &program_of(&row.2), &pids) {
                     result.command = Some(command);
                     result.outcome = "found";
+                    return self.settle(&row, result);
+                }
+                if self.host.agent_unused(&program_of(&row.2), &pids) {
+                    result.outcome = "unused";
                     return self.settle(&row, result);
                 }
                 let outcome = (|| -> Result<(), Error> {
@@ -286,10 +303,11 @@ impl Resume {
     }
 
     /// Own (owner report 2026-11-24: the app closed by itself and no conversation came back): while they run, each
-    /// agent's conversation (named by its own files) is kept as the terminal's running one, so the first start after a
-    /// crash resumes it (`crash_resume_command`), with no quit to harvest it.
+    /// agent's conversation (named by its own files) is kept as the terminal's running one, so the next run's first start
+    /// resumes it (`crash_resume_command`) when no quit harvested it: a crash, or Windows shutting down.
     pub fn track(&self, terminals: &dyn Terminals) {
-        if !self.resume_on() { return; }
+        // BUGS #621: the agents Windows ends while it shuts down were not left by the person.
+        if !self.resume_on() || self.host.session_ending() { return; }
         let Ok((agents, watched)) = self.agents(terminals) else { return };
         for row in agents {
             let pids = watched.get(&row.1).and_then(|w| w.clone()).unwrap_or_default();

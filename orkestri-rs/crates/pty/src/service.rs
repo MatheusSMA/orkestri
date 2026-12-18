@@ -55,6 +55,12 @@ pub trait Host: Send + Sync {
     /// running as one of `pids` (the processes below a terminal), read from the agent's own files; None when they do
     /// not say, and the quit then asks the agent itself (interrupts and its exit line).
     fn agent_session(&self, _workspace_id: &str, _terminal_id: &str, _program: &str, _pids: &[u32]) -> Option<String> { None }
+    /// Own (BUGS #621): the agent `program` runs as one of `pids` with nothing said to it yet: there is no conversation
+    /// to bring back, and none is missed.
+    fn agent_unused(&self, _program: &str, _pids: &[u32]) -> bool { false }
+    /// Own (BUGS #621): Windows is shutting down or signing out: it ends the agents itself, so one that is gone was not
+    /// left by the person.
+    fn session_ending(&self) -> bool { false }
 }
 
 pub struct ServiceOptions {
@@ -93,6 +99,17 @@ pub struct TerminalService {
 
 fn refuse(code: &str, detail: &str) -> Error { Error::terminal(code, detail) }
 fn terminal_of(node: &Value) -> Option<&Value> { node.pointer("/content/terminal/_0") }
+
+/// Own (owner report 2026-12-18, BUGS #624: "quando chama o devops-review ... e o codex atualiza acontece isso"): a Codex
+/// that asks at its start whether to update takes the first Enter sent to it as a yes, updates and leaves: the terminal
+/// stays at its shell and what it was sent is lost. One opened here does not ask; `codex update` updates it.
+fn codex_without_update(command: String) -> String {
+    const KEY: &str = "check_for_update_on_startup";
+    match command.strip_prefix("codex") {
+        Some(rest) if (rest.is_empty() || rest.starts_with(' ')) && !rest.contains(KEY) => format!("codex -c {KEY}=false{rest}"),
+        _ => command,
+    }
+}
 
 /// A terminal's folder: a relative one (".", "src") under the workspace's folder `base`, Linux or Windows.
 fn under(dir: String, base: Option<&str>) -> String {
@@ -283,7 +300,7 @@ impl TerminalService {
         // The command is typed into the shell, as a person would.
         let prompt = role.map(|r| Path::new(&r).join("CLAUDE.md").to_string_lossy().into_owned())
             .map(|f| wsl.as_ref().map_or_else(|| f.clone(), |(distro, _)| crate::wsl::linux_dir(&f, distro).replace('\\', "/")));
-        let command = decided.command.map(|c| prompt.map_or_else(|| c.clone(), |p| format!("{c} --append-system-prompt-file \"{p}\"")));
+        let command = decided.command.map(|c| prompt.map_or_else(|| c.clone(), |p| format!("{c} --append-system-prompt-file \"{p}\""))).map(codex_without_update);
         if let Some(command) = command { self.manager.write(id, &format!("{command}\r"))?; }
         Ok(pid)
     }

@@ -39,7 +39,9 @@ impl App {
     fn pty(&self, id: &str) -> Option<Arc<Fake>> {
         self.ptys.lock().unwrap().iter().rev().find(|p| p.spec.env.iter().any(|(k, v)| k == "ORKESTRI_TERMINAL_ID" && v == id)).cloned()
     }
-    fn typed(&self, id: &str) -> Vec<String> { self.pty(id).map(|p| p.written()).unwrap_or_default() }
+    /// What was typed, without the option every Codex is opened with (its own test reads it).
+    fn typed(&self, id: &str) -> Vec<String> { self.raw(id).into_iter().map(|t| t.replace(" -c check_for_update_on_startup=false", "")).collect() }
+    fn raw(&self, id: &str) -> Vec<String> { self.pty(id).map(|p| p.written()).unwrap_or_default() }
     fn stored(&self, id: &str) -> Value { self.run.stored(id) }
     // The app's own quit: harvest, end the terminals, record a clean shutdown.
     fn quit(&self) -> Vec<Harvested> { let (harvested, _) = self.service.quit(); self.run.mark_clean_shutdown(); harvested }
@@ -176,7 +178,7 @@ fn f3_baseline_a_hint_in_one_row_and_a_hint_the_screen_wrapped_are_harvested_who
 }
 
 #[test]
-fn f3_a_hint_broken_at_the_edge_stores_no_shortened_id_and_no_agent_is_started_in_its_place_on_two_reopenings() {
+fn f3_a_hint_broken_at_the_edge_stores_no_shortened_id_and_the_card_opens_its_own_command() {
     // The row ends at column 80 with 35 of the 36 characters of the id, then with 6 of them.
     for (lead, name) in [(2, "35+1"), (31, "6+rest")] {
         let line = format!("{}{}", " ".repeat(lead), hint(NEW));
@@ -186,14 +188,13 @@ fn f3_a_hint_broken_at_the_edge_stores_no_shortened_id_and_no_agent_is_started_i
         assert_eq!(first.typed(PRESET), [format!("{ORIGINAL}\r")], "a card with nothing stored starts its own conversation");
         assert_eq!(first.quit().iter().map(|h| (h.command.clone(), h.outcome)).collect::<Vec<_>>(), [(None, "no-hint")], "{name}");
         for opening in [1, 2] {
-            let again = run(&d, "ready", silent());
+            let again = run(&d, "ready", leaves());
             let kept = again.stored(PRESET);
             assert_eq!(kept["resumeCommand"], Value::Null, "{name}, reopening {opening}: no id, whole or shortened, was stored");
-            assert_eq!(kept["resumeUnresolved"], json!(true), "{name}, reopening {opening}: marked as a conversation that was not identified");
             again.service.start_stored();
-            assert!(again.typed(PRESET).is_empty(), "{name}, reopening {opening}: nothing is typed");
-            assert_eq!(again.service.session_state(PRESET), "not-resumed", "{name}, reopening {opening}");
-            assert_eq!(again.quit(), []);
+            assert_eq!(again.typed(PRESET), [format!("{ORIGINAL}\r")], "{name}, reopening {opening}");
+            assert_eq!(again.service.session_state(PRESET), "none", "{name}, reopening {opening}");
+            again.quit();
         }
     }
 }
@@ -215,20 +216,19 @@ fn f2_an_agent_that_does_not_react_keeps_its_last_id_through_two_clean_reopening
 }
 
 #[test]
-fn f2_an_agent_that_leaves_without_naming_its_conversation_is_resumed_with_its_last_id_or_marked_when_it_had_none() {
+fn f2_an_agent_that_leaves_without_naming_its_conversation_is_resumed_with_its_last_id_or_opens_anew_when_it_had_none() {
     let d = seeded(vec![(PRESET, json!({ "command": ORIGINAL, "resumeCommand": format!("codex resume {ID}") })), (SHELL, json!({ "command": "codex --no-daemon" }))]);
     let first = run(&d, "ready", leaves());
     first.service.start_stored();
     assert_eq!(first.typed(SHELL)[..1], ["codex --no-daemon\r".to_string()], "nothing stored: its own command, a first conversation");
     assert_eq!(first.quit().iter().map(|h| (h.terminal_id.clone(), h.command.clone(), h.outcome, h.kept.clone())).collect::<Vec<_>>(),
-        [(PRESET.to_string(), None, "no-hint", Some(format!("codex resume {ID}"))), (SHELL.to_string(), None, "no-hint", Some("unresolved".into()))]);
+        [(PRESET.to_string(), None, "no-hint", Some(format!("codex resume {ID}"))), (SHELL.to_string(), None, "no-hint", None)]);
     for opening in [1, 2] {
         let again = run(&d, "ready", leaves());
         again.service.start_stored();
         assert_eq!(again.typed(PRESET)[..1], [resumed(ID)], "reopening {opening}");
-        assert!(again.typed(SHELL).is_empty(), "reopening {opening}: no agent is started for the conversation that was not identified");
-        assert_eq!(again.service.session_state(SHELL), "not-resumed");
-        assert_eq!(again.stored(SHELL)["resumeUnresolved"], json!(true));
+        assert_eq!(again.typed(SHELL)[..1], ["codex --no-daemon\r".to_string()], "reopening {opening}: it named no conversation, so none is missed");
+        assert_eq!(again.service.session_state(SHELL), "none");
         again.quit();
     }
 }
@@ -256,7 +256,7 @@ fn f2_d_when_the_core_is_not_ready_at_quit_a_resumed_conversation_keeps_its_id_a
 }
 
 #[test]
-fn f2_d2_when_the_core_is_not_ready_at_quit_an_agent_with_no_id_is_marked_and_two_reopenings_start_no_agent() {
+fn f2_d2_when_the_core_is_not_ready_at_quit_an_agent_with_no_id_is_marked_and_the_next_opening_says_so_once() {
     let d = seeded(vec![(PRESET, json!({ "command": ORIGINAL }))]);
     let first = run(&d, "ready", says(vec![hint(NEW)]));
     first.service.start_stored();
@@ -264,23 +264,23 @@ fn f2_d2_when_the_core_is_not_ready_at_quit_an_agent_with_no_id_is_marked_and_tw
     *first.run.core_state.lock().unwrap() = "stopped".into();
     assert_eq!(first.quit(), [Harvested { terminal_id: PRESET.into(), command: None, interrupts: 0, outcome: "failed", kept: Some("unresolved".into()) }]);
     assert_eq!(first.typed(PRESET), [format!("{ORIGINAL}\r")], "no interrupt was sent");
-    for opening in [1, 2] {
-        let again = run(&d, "ready", silent());
-        assert_eq!((again.stored(PRESET)["resumeCommand"].clone(), again.stored(PRESET)["resumeUnresolved"].clone()), (Value::Null, json!(true)), "reopening {opening}");
+    for (opening, state) in [(1, "not-resumed"), (2, "none")] {
+        let again = run(&d, "ready", leaves());
+        assert_eq!(again.stored(PRESET)["resumeCommand"], Value::Null, "reopening {opening}");
+        assert_eq!(again.stored(PRESET)["resumeUnresolved"] == json!(true), opening == 1, "reopening {opening}");
         again.service.start_stored();
-        assert!(again.typed(PRESET).is_empty(), "reopening {opening}: no agent is typed");
-        assert_eq!(again.service.session_state(PRESET), "not-resumed", "reopening {opening}");
+        assert_eq!(again.typed(PRESET), [format!("{ORIGINAL}\r")], "reopening {opening}");
+        assert_eq!(again.service.session_state(PRESET), state, "reopening {opening}");
         again.quit();
     }
 }
 
 #[test]
-fn f2_a_conversation_the_user_starts_by_hand_in_an_unresolved_terminal_is_harvested_and_clears_the_mark() {
+fn f2_the_conversation_of_the_agent_opened_in_an_unresolved_terminal_is_harvested() {
     let d = seeded(vec![(SHELL, json!({ "command": "codex --no-daemon", "resumeUnresolved": true }))]);
     let first = run(&d, "ready", says(vec![hint(NEW)]));
     first.service.start_stored();
-    assert!(first.typed(SHELL).is_empty());
-    first.service.write(SHELL, "codex\r").unwrap(); // the user's own action
+    assert_eq!(first.typed(SHELL), ["codex --no-daemon\r".to_string()]);
     assert_eq!(first.quit(), [Harvested { terminal_id: SHELL.into(), command: Some(format!("codex resume {NEW}")), interrupts: 1, outcome: "harvested", kept: None }]);
     let second = run(&d, "ready", silent());
     assert_eq!(second.stored(SHELL)["resumeUnresolved"], Value::Null);
@@ -344,7 +344,7 @@ fn claude_of_a_role_starts_in_the_project_with_the_role_prompt() {
     assert_eq!(claude.written(), [format!("claude --append-system-prompt-file \"{}\"\r", role.join("CLAUDE.md").display())]);
     let codex = app.pty(SHELL).unwrap();
     assert_eq!(codex.spec.cwd, role.to_string_lossy());
-    assert_eq!(codex.written(), ["codex\r"]);
+    assert_eq!(codex.written(), ["codex -c check_for_update_on_startup=false\r"]);
     app.service.quit();
 }
 
@@ -380,4 +380,71 @@ fn a_terminal_of_a_wsl_workspace_runs_in_its_distro() {
     app.service.start_stored();
     assert_eq!(app.pty(SHELL).unwrap().spec.args, ["-d", "Debian", "-u", "dev", "--cd", "~"]);
     app.service.quit();
+}
+
+// Own (owner report 2026-12-18, BUGS #621): Windows shutting down ends the terminals before the quit can ask them: the
+// quit is a clean one that harvested nothing, and the conversation noted while the agent ran is the one resumed.
+#[test]
+fn a_conversation_noted_while_it_ran_is_resumed_after_a_clean_quit_that_found_its_terminal_gone() {
+    for (own, noted, typed) in [(ORIGINAL, format!("codex resume {NEW}"), resumed(NEW)),
+        ("claude --dangerously-skip-permissions", format!("claude --resume {NEW}"), format!("claude --resume {NEW} --dangerously-skip-permissions\r"))] {
+        let d = seeded(vec![(PRESET, json!({ "command": own }))]);
+        let first = run(&d, "ready", silent());
+        first.service.start_stored();
+        first.run.set_terminal_running_resume_command(&first.run.workspace_id(), PRESET, Some(&noted)).unwrap(); // as `track` does
+        first.pty(PRESET).unwrap().exit(None);
+        assert_eq!(first.quit(), []);
+        let next = run(&d, "ready", silent());
+        next.service.start_stored();
+        assert_eq!(next.typed(PRESET), [typed]);
+        assert_eq!(next.service.session_state(PRESET), "resumed");
+        next.service.quit();
+    }
+}
+
+// Own (BUGS #621): an agent opened and closed with nothing said had no conversation: it opens again as it did.
+#[test]
+fn an_agent_closed_with_nothing_said_opens_again_with_its_own_command() {
+    let d = seeded(vec![(PRESET, json!({ "command": ORIGINAL }))]);
+    let first = run(&d, "ready", leaves());
+    first.service.start_stored();
+    assert_eq!(first.quit(), [Harvested { terminal_id: PRESET.into(), command: None, interrupts: 1, outcome: "no-hint", kept: None }]);
+    let next = run(&d, "ready", silent());
+    next.service.start_stored();
+    assert_eq!(next.typed(PRESET), [format!("{ORIGINAL}\r")]);
+    assert_eq!(next.service.session_state(PRESET), "none");
+    next.service.quit();
+}
+
+// Own (BUGS #621): a conversation no quit could identify: the agent opens in a new one and the card says so, once.
+#[test]
+fn a_terminal_marked_as_unresolved_opens_its_agent_and_says_so_once() {
+    let d = seeded(vec![(PRESET, json!({ "command": ORIGINAL, "resumeUnresolved": true }))]);
+    let first = run(&d, "ready", leaves());
+    first.service.start_stored();
+    assert_eq!(first.typed(PRESET), [format!("{ORIGINAL}\r")]);
+    assert_eq!((first.service.session_state(PRESET), first.service.info(PRESET)["reason"].clone()), ("not-resumed", json!("unidentified")));
+    assert_eq!(first.stored(PRESET)["resumeUnresolved"], Value::Null);
+    first.quit();
+    let next = run(&d, "ready", silent());
+    next.service.start_stored();
+    assert_eq!(next.typed(PRESET), [format!("{ORIGINAL}\r")]);
+    assert_eq!(next.service.session_state(PRESET), "none");
+    next.service.quit();
+}
+
+// Own (owner report 2026-12-18, BUGS #624): Codex asked at its start whether to update, updated and left: the terminal
+// stayed at its shell. One opened here does not ask; another program's command, or one that says it itself, is as it is.
+#[test]
+fn codex_is_opened_without_its_update_at_the_start() {
+    let off = "-c check_for_update_on_startup=false";
+    for (fields, typed) in [(json!({ "command": ORIGINAL }), format!("codex {off} --no-daemon -s read-only\r")),
+        (json!({ "command": ORIGINAL, "resumeCommand": format!("codex resume {ID}") }), format!("codex {off} resume {ID} --no-daemon -s read-only\r")),
+        (json!({ "command": "codex" }), format!("codex {off}\r")),
+        (json!({ "command": "codex -c check_for_update_on_startup=true" }), "codex -c check_for_update_on_startup=true\r".into()),
+        (json!({ "command": "claude --model codex" }), "claude --model codex\r".into())] {
+        let app = run(&seeded(vec![(PRESET, fields)]), "ready", silent());
+        app.service.start_stored();
+        assert_eq!(app.raw(PRESET), [typed]);
+    }
 }

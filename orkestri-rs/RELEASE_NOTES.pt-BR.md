@@ -12,10 +12,15 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 - Arquivo: os cards guardados voam para dentro da caixa, que dá um pulo; o arquivo virou um painel pequeno de cápsulas flutuando, com o contorno dos cards. Arraste uma para fora e ela cresce no tamanho real sob o ponteiro; clique e ela volta no meio da tela.
 - Notebook: o que as células calcularam sobrevive ao fechar o Orkestri: depois de cada execução as variáveis do kernel são salvas e um kernel novo as carrega de volta (módulos, conexões e as funções das células não ficam: essas células rodam de novo). Reiniciar o kernel ou apagar o notebook apaga o que foi salvo.
+- Responsabilidades: o tamanho que você dá ao terminal de uma responsabilidade fica guardado, e o próximo recrutado com ela (e o painel dele) abre nesse tamanho.
 
 ### Fixes
 
 - Os agentes voltam com a conversa de novo depois que o Claude Code se atualiza sozinho com o Orkestri aberto (ele renomeia o próprio arquivo e o Orkestri achava que o agente tinha saído e esquecia a conversa).
+- As conversas do Claude Code e do Codex voltam depois de desligar o Windows com o Orkestri aberto.
+- Um agente fechado antes de você escrever qualquer coisa abre de novo como agente, não mais só como terminal. Quando não dá para identificar a conversa, o agente abre em uma nova e o card avisa.
+- A lista de shells, monitores e subagentes ao lado do terminal (e no celular) mostra só o que está rodando.
+- O Codex não se atualiza mais quando um terminal abre ele, o que deixava o terminal sem o agente. Rode `codex update` quando quiser atualizar.
 
 ## 0.1.175 (2026-12-17)
 

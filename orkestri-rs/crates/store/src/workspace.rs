@@ -108,7 +108,6 @@ pub struct Workspaces {
     app_state: Envelope,
     loaded: HashMap<String, Slot>,
     launched: HashSet<String>, // terminals started in this run
-    crashed: bool,
     /// Replaceable so tests are deterministic.
     pub now: Box<dyn Fn() -> String>,
     pub new_id: Box<dyn FnMut() -> String>,
@@ -116,8 +115,6 @@ pub struct Workspaces {
 
 impl Workspaces {
     pub fn open(root: &Root) -> Result<Self> {
-        // false was written when the previous run started and never set back: it did not quit cleanly.
-        let crashed = root.app_state.get()?.get("cleanShutdown") == Some(&Value::Bool(false));
         if root.app_state.state()?.is_none() {
             root.app_state.set(json!({ "cleanShutdown": false }))?;
         }
@@ -127,7 +124,6 @@ impl Workspaces {
             app_state: root.app_state.clone(),
             loaded: HashMap::new(),
             launched: HashSet::new(),
-            crashed,
             now: Box::new(crate::iso_now),
             new_id: Box::new(crate::uuid),
         })
@@ -517,8 +513,11 @@ impl Workspaces {
         Ok(Some(command))
     }
 
+    /// The conversation that ran in a terminal when the previous run ended, for its first start in this one. Own (owner
+    /// report 2026-12-18, BUGS #621): after a clean quit too: Windows shutting down ends the terminals before the quit
+    /// can harvest them, and the quit is still recorded as clean. An agent the person left has it forgotten.
     pub fn crash_resume_command(&mut self, id: &str, terminal_id: &str, first: bool) -> Result<Option<String>> {
-        if !(first && self.crashed) {
+        if !first {
             return Ok(None);
         }
         Ok(terminal_of(self.payload(id)?, terminal_id).and_then(|t| t["runningResumeCommand"].as_str()).map(str::to_owned))
@@ -862,10 +861,14 @@ mod tests {
         assert_eq!(launch_resume(&mut store, W, T2, None, true), None);
         assert_eq!(stored(dir, T2).get("runningResumeCommand"), None);
         close((root, store), true);
-        // The running command is crash data only: after a clean quit nothing is resumed from it.
-        let (_root, mut next) = run(dir);
-        assert_eq!(launch_resume(&mut next, W, T1, None, true), None);
-        assert_eq!(stored(dir, T1).get("runningResumeCommand"), None);
+        // BUGS #621: a clean quit that harvested nothing (Windows shut down): what was running is resumed.
+        let (root, mut next) = run(dir);
+        assert_eq!(launch_resume(&mut next, W, T1, None, true).as_deref(), Some("codex resume 12345678-abcd --no-daemon"));
+        // Forgotten (the agent was left), nothing is.
+        next.set_terminal_running_resume_command(W, T1, None).unwrap();
+        close((root, next), true);
+        let (_root, mut last) = run(dir);
+        assert_eq!(launch_resume(&mut last, W, T1, None, true), None);
     }
 
     #[test]

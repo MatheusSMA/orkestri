@@ -202,8 +202,7 @@ fn f1_while_the_core_is_not_ready_a_known_conversation_is_neither_resumed_nor_re
     assert!(app.merges.lock().unwrap().is_empty(), "the core is not asked while it is not ready");
     assert_eq!(app.stored(PRESET)["resumeCommand"], json!(format!("codex resume {ID}")));
     assert_eq!(app.stored(SHELL)["resumeCommand"], json!(format!("codex resume {ID}")));
-    // A card with nothing stored runs its own command as before, and an id left from an older run is not kept.
-    app.set_terminal_running_resume_command(&app.workspace_id(), PLAIN, Some("codex resume 5ta1e000-0000")).unwrap();
+    // A card with nothing stored runs its own command as before.
     assert_eq!(command_for(&app, &resume, PLAIN, false), decided(Some("codex --no-daemon"), false));
     assert_eq!(app.stored(PLAIN)["runningResumeCommand"], Value::Null);
     // Once the core is ready the same conversation is resumed, in the same run.
@@ -225,16 +224,17 @@ fn f1_a_core_that_fails_while_it_is_asked_leaves_the_terminal_without_an_agent_a
 }
 
 #[test]
-fn f2_a_terminal_marked_as_unresolved_starts_no_agent_on_every_start_until_a_conversation_is_stored_for_it() {
+fn f2_a_terminal_marked_as_unresolved_runs_its_own_command_once_reported_and_a_stored_conversation_replaces_the_mark() {
     let d = seeded();
     let (seed, _) = run(&d, true);
     seed.set_terminal_resume_unresolved(&seed.workspace_id(), PLAIN, true).unwrap();
     seed.mark_clean_shutdown();
     for opening in 1..=2 {
         let (app, resume) = run(&d, true);
-        assert_eq!(command_for(&app, &resume, PLAIN, true), decided(None, true), "opening {opening}");
-        assert_eq!(app.stored(PLAIN)["resumeUnresolved"], json!(true));
+        assert_eq!(command_for(&app, &resume, PLAIN, true), decided(Some("codex --no-daemon"), opening == 1), "opening {opening}");
+        assert_eq!(app.stored(PLAIN)["resumeUnresolved"], Value::Null);
         assert!(app.merges.lock().unwrap().is_empty());
+        app.set_terminal_resume_unresolved(&app.workspace_id(), PLAIN, opening == 2).unwrap();
         app.mark_clean_shutdown();
     }
     // With the preference off the mark is neither used nor removed: the card runs its own command.
@@ -397,4 +397,31 @@ fn an_agent_whose_file_was_renamed_by_its_update_is_not_taken_for_gone() {
     let (app, resume, stand) = world(&d, vec![(OTHER, "claude", Some("C:/npm/bin/claude.exe.old.1797543769634"), "PS C:/work> claude", Some(says_claude))], true);
     assert_eq!(resume.harvest_all(&*stand), [harvested(OTHER, Some(&format!("claude --resume {ID}")), 1, "harvested", None)]);
     assert_eq!(app.stored(OTHER)["resumeCommand"], format!("claude --resume {ID}"));
+}
+
+// Own (BUGS #621): Windows shutting down ends the agent under a shell that still stands: nobody left it, so neither the
+// quit nor a tracking pass forgets its conversation, and nothing is pressed into the shell.
+#[test]
+fn an_agent_ended_by_windows_shutting_down_keeps_its_conversation() {
+    let d = seeded();
+    let (app, resume, stand) = world(&d, vec![(PLAIN, "codex --no-daemon", None, "PS C:/work>", None)], true);
+    let noted = format!("codex resume {ID}");
+    app.set_terminal_running_resume_command(&app.workspace_id(), PLAIN, Some(&noted)).unwrap();
+    *app.ending.lock().unwrap() = true;
+    resume.track(&*stand);
+    assert_eq!(app.stored(PLAIN)["runningResumeCommand"], json!(noted));
+    assert_eq!(resume.harvest_all(&*stand), [harvested(PLAIN, None, 0, "session-ending", Some(&noted))]);
+    assert!(writes(&stand, PLAIN).is_empty());
+    assert_eq!(app.stored(PLAIN)["resumeCommand"], json!(noted));
+}
+
+// Own (BUGS #621): Claude Code with nothing said does not leave on the interrupts: it is not asked, waited for or marked.
+#[test]
+fn an_agent_with_nothing_said_is_neither_interrupted_nor_marked() {
+    let d = seeded();
+    let (app, resume, stand) = world(&d, vec![(PLAIN, "claude", Some("C:/npm/claude.exe"), "welcome", None)], true);
+    *app.unused.lock().unwrap() = true;
+    assert_eq!(resume.harvest_all(&*stand), [harvested(PLAIN, None, 0, "unused", None)]);
+    assert!(writes(&stand, PLAIN).is_empty());
+    assert_eq!(app.stored(PLAIN)["resumeUnresolved"], Value::Null);
 }
