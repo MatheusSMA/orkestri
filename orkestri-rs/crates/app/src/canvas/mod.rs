@@ -681,8 +681,10 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, main: Rect) {
         c.reset(&ws);
     }
     // Own (BUGS #486): a piece of the archive let go on the canvas comes back there.
-    if let Some((piece, p)) = crate::archive::take_dropped(now / 1000.0).filter(|d| main.contains(d.1)) {
+    crate::archive::set_view(main, c.zoom);
+    if let Some((piece, p, half)) = crate::archive::take_dropped(now / 1000.0).filter(|d| main.contains(d.1)) {
         let at = c.to_canvas(main, p);
+        let at = (at.0 - half.0, at.1 - half.1); // BUGS #620: its middle where it was let go
         crate::archive::unarchive(app, ws["id"].as_str().unwrap_or_default(), &piece, at);
     }
     ui.ctx().options_mut(|o| o.zoom_with_keyboard = false); // Ctrl+= and Ctrl+- zoom the canvas, not the window
@@ -1243,9 +1245,11 @@ impl Canvas {
             Some(Gesture::Drag { resize: None, starts, moved: true, .. }) if button == PointerButton::Primary && crate::archive::over_box(p) => {
                 self.hold = None;
                 self.drop_on = None;
+                // BUGS #620: they fly into the box from where they are.
+                let rects = starts.iter().map(|(id, f)| self.rect_of(scene.rect, self.live.get(id).unwrap_or(f))).collect();
                 self.live.clear();
                 self.selected.clear();
-                crate::archive::archive(app, &scene.id, starts.iter().map(|s| s.0.clone()).collect());
+                crate::archive::archive(app, &scene.id, starts.iter().map(|s| s.0.clone()).collect(), rects);
             }
             Some(Gesture::Drag { node, resize, starts, moved, .. }) if button == PointerButton::Primary => self.drag_released(app, scene, &node, resize, &starts, moved),
             Some(Gesture::Rope { id }) => {

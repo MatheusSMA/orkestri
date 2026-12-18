@@ -24,6 +24,7 @@ outside a bullet list, or an extension bullet without its id.
 
 ### New
 
+- Archive: cards put away fly into the box, which pops; the archive is a small panel of floating capsules with the outline of their cards. Drag one out and it pops to full size under the pointer; click one and it comes back in the middle of the view.
 - Notebook: what the cells computed survives closing Orkestri: after each run the kernel's variables are saved and a new kernel loads them back (modules, connections and the cells' functions are not kept: those cells run again). Restarting the kernel or deleting the notebook deletes them.
 
 ### Fixes

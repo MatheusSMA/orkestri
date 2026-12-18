@@ -10,6 +10,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### New
 
+- Arquivo: os cards guardados voam para dentro da caixa, que dá um pulo; o arquivo virou um painel pequeno de cápsulas flutuando, com o contorno dos cards. Arraste uma para fora e ela cresce no tamanho real sob o ponteiro; clique e ela volta no meio da tela.
 - Notebook: o que as células calcularam sobrevive ao fechar o Orkestri: depois de cada execução as variáveis do kernel são salvas e um kernel novo as carrega de volta (módulos, conexões e as funções das células não ficam: essas células rodam de novo). Reiniciar o kernel ou apagar o notebook apaga o que foi salvo.
 
 ### Fixes
