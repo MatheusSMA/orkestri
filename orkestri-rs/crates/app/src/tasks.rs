@@ -262,14 +262,18 @@ fn running(t: &Task, now: i64) -> bool {
     t.ended.is_none() && (t.at == 0 || now - t.at < STALE_MS)
 }
 
+/// Own (owner request 2026-12-18, BUGS #622: "se terminar ele já apaga, n precisa ficar os mortos ali"): the tasks
+/// listed: what runs, newest on top, and the one `opened`, which stays while it is read.
+fn listed<'a>(list: &'a [Task], now: i64, opened: Option<&str>) -> Vec<&'a Task> {
+    list.iter().rev().filter(|t| running(t, now) || opened == Some(t.id.as_str())).collect()
+}
+
 /// Own (owner request 2026-12-02, BUGS #489): terminal `terminal`'s tasks as the phone lists them under its
-/// conversation: what runs first, newest on top, each with its last 40 lines.
+/// conversation: what runs, newest on top, each with its last 40 lines.
 pub fn for_phone(terminal: &str) -> serde_json::Value {
     let list = TASKS.lock().unwrap().as_ref().and_then(|a| a.get(terminal).cloned()).unwrap_or_default();
     let now = now_ms();
-    let mut shown: Vec<&Task> = list.iter().rev().filter(|t| running(t, now)).collect();
-    shown.extend(list.iter().rev().filter(|t| !running(t, now)).take(5));
-    serde_json::Value::Array(shown.into_iter().map(|t| {
+    serde_json::Value::Array(listed(&list, now, None).into_iter().map(|t| {
         let text = match &t.file { Some(f) => tail(f), None => t.output.clone() };
         serde_json::json!({ "id": t.id, "kind": t.kind, "title": t.title, "running": running(t, now), "ended": t.ended,
             "elapsed": if t.at > 0 { elapsed(now - t.at) } else { String::new() }, "lines": last_lines(&text, 40) })
@@ -294,14 +298,17 @@ fn elapsed(ms: i64) -> String {
 }
 
 /// The tab of terminal `terminal` at the right edge of its card `r` (zoom `z`): nothing while it has no task running
-/// and its panel is closed.
+/// and none is being read.
 pub fn tab(app: &mut App, ui: &mut egui::Ui, terminal: &str, r: Rect, z: f32) {
     let list = TASKS.lock().unwrap().as_ref().and_then(|a| a.get(terminal).cloned()).unwrap_or_default();
     let now = now_ms();
     let live = list.iter().filter(|t| running(t, now)).count();
     let open_id = Id::NULL.with(("ork-tasks-open", terminal));
     let mut open = ui.data(|d| d.get_temp::<bool>(open_id)).unwrap_or(false);
-    if list.is_empty() || (live == 0 && !open) {
+    let opened_id = Id::NULL.with(("ork-tasks-opened", terminal));
+    let mut opened: Option<String> = ui.data(|d| d.get_temp(opened_id)).flatten();
+    let shown = listed(&list, now, opened.as_deref().filter(|_| open));
+    if shown.is_empty() {
         return;
     }
     // Over the cards drawn after this one (a card to its right would cover the panel), inside the canvas.
@@ -343,12 +350,8 @@ pub fn tab(app: &mut App, ui: &mut egui::Ui, terminal: &str, r: Rect, z: f32) {
     crate::ui::glyph(app, ui, "chevron-left", Pos2::new(panel.right() - 24.0 * z, head.center().y - 6.0 * z), 12.0 * z, if close.hovered() { t.fg } else { t.fg_muted });
     ui.painter().hline(panel.x_range().shrink(8.0 * z), head.bottom(), Stroke::new(z, t.border));
     let mut y = head.bottom() + 6.0 * z;
-    // What runs first, newest on top; then what ended. Own (BUGS #470): a row pressed opens under it what the task
-    // wrote (a shell's or a monitor's file, live; a sub-agent's answer), with the file's own button.
-    let mut shown: Vec<&Task> = list.iter().rev().filter(|t| running(t, now)).collect();
-    shown.extend(list.iter().rev().filter(|t| !running(t, now)));
-    let opened_id = Id::NULL.with(("ork-tasks-opened", terminal));
-    let mut opened: Option<String> = ui.data(|d| d.get_temp(opened_id)).flatten();
+    // Own (BUGS #470): a row pressed opens what the task wrote (a shell's or a monitor's file, live; a sub-agent's
+    // answer), with the file's own button.
     for task in shown {
         if y > panel.bottom() - 10.0 * z {
             break;
@@ -520,6 +523,11 @@ agentId: x1".into() }]);
         assert_eq!(task_ref("Monitor started (task bt02j7wvu, expires in 30m)"), Some("bt02j7wvu".into()));
         apply(&mut list, &[Heard::Output { id: "m".into(), text: "Monitor started (task bt02j7wvu, expires in 5m)".into() }, Heard::Finished { id: "bt02j7wvu".into(), status: "expired".into() }]);
         assert_eq!(list[2].ended.as_deref(), Some("expired"));
+        // BUGS #622: what ended leaves the list; the one being read stays until it is closed.
+        apply(&mut list, &[task("r", "shell", true)]);
+        let ids = |opened| listed(&list, now_ms(), opened).iter().map(|t| t.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(None), ["r"]);
+        assert_eq!(ids(Some("b")), ["r", "b"]);
         assert_eq!(last_lines("a\nb\nc\n\n", 2), ["b", "c"]);
         assert!(running(&Task { ended: None, ..list[2].clone() }, now_ms()));
         assert!(!running(&Task { at: now_ms() - STALE_MS - 1, ended: None, ..list[2].clone() }, now_ms()), "one never ended, 6 h on, is no longer running");
