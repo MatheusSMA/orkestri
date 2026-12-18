@@ -37,9 +37,18 @@ pub fn open() -> crate::store::Bridge {
     let (w, events) = desktop_host::boot();
     let _ = WIRING.set(w.clone());
     let _ = EVENTS.set(Mutex::new(events));
+    crate::coop::open(&w);
     Arc::new(move |method: &str, args: Vec<Value>, generation: Option<String>| {
         let (args, generation) = split(method, args, generation);
-        answer(&w, method, args, generation)
+        // Own (BUGS #627): what names a workspace of another computer goes there.
+        if let Some(answered) = crate::coop::route(method, &args, &|args| answer(&w, method, args, generation.clone())) {
+            return answered;
+        }
+        let of = ork_desktop::contract::method(method).filter(|m| m.mutates).and_then(|_| args.first().and_then(Value::as_str).map(str::to_owned));
+        let result = answer(&w, method, args, generation);
+        // A note's words change no document, but who sees the workspace sees them.
+        if let Some((id, c)) = of.zip(crate::coop::get()).filter(|_| result.is_ok()) { c.host.told(&id); }
+        result
     })
 }
 

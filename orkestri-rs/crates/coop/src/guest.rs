@@ -20,6 +20,8 @@ use std::time::{Duration, Instant};
 pub trait Seat: Send + Sync + 'static {
     /// A remote workspace changed (its id here and its new generation), or the list of them did (`None`).
     fn changed(&self, workspace: Option<(&str, &str)>);
+    /// A pointer moved or a picture came: only drawn again.
+    fn moved(&self) {}
     /// Something the person should know: "refused", "dropped".
     fn notice(&self, code: &str, detail: &str);
     fn terminals(&self) -> Option<Manager>;
@@ -524,11 +526,11 @@ impl Guest {
                 let mut s = self.state.lock().unwrap();
                 match at { Some(at) => drop(s.pointers.insert(member.clone(), Pointer { workspace: format!("{}{workspace}", self.prefix), member, name, at })), None => drop(s.pointers.remove(&member)) }
                 drop(s);
-                self.seat.changed(None);
+                self.seat.moved();
             }
             ToGuest::Picture { workspace, name, data } => {
                 self.state.lock().unwrap().pictures.insert((workspace, name), data.and_then(|d| B64.decode(d).ok()));
-                self.seat.changed(None);
+                self.seat.moved();
             }
             ToGuest::Event { .. } | ToGuest::Pong => {}
         }

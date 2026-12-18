@@ -355,6 +355,12 @@ fn workspaces(app: &mut App, ui: &mut egui::Ui, rect: Rect, bottom: f32) {
         app.creating = true;
     }
     let heading_top = row_top + 32.5 + 16.0;
+    // Own (BUGS #627): Entrar em um workspace, of another computer, beside the list's name.
+    let aside = if crate::simple::agents::offered(app) { 36.0 } else { 11.0 };
+    let join = Rect::from_center_size(Pos2::new(right - aside, heading_top + 7.7), Vec2::splat(22.0));
+    if icon_button(app, ui, join, "user-round-plus", 13.0, t.fg_muted, crate::cards::tools::pick(app, "Entrar em um workspace de outro computador", "Join a workspace of another computer")).clicked() {
+        crate::coop::ui::ask_join(app);
+    }
     draw::text(ui, left + 3.25, heading_top, 15.4, &texts.get("workspaces").to_uppercase(), sans(11.0, 600.0).spacing(0.275), t.fg_muted, Align2::LEFT_TOP, None);
     // Own (BUGS #111): in the simple view, back to the Agents list.
     if crate::simple::agents::offered(app) {
@@ -614,6 +620,10 @@ fn workspace_row(app: &mut App, ui: &mut egui::Ui, left: f32, width: f32, y: f32
         draw::text(ui, left + 4.875 + 14.0 + 3.25, mid - 7.0, 14.0, &count, sans(10.0, 500.0), t.fg_muted.gamma_multiply(a), Align2::LEFT_TOP, None);
         right = left - 6.5;
     }
+    // Own (BUGS #627): it runs on another computer.
+    if workspace.id.starts_with("coop-") && let Some(w) = app.store.state.workspaces.iter().find(|w| w["id"] == workspace.id.as_str()).cloned() {
+        right -= crate::coop::ui::row_mark(app, ui, &w, right, mid);
+    }
     if workspace.floors > 0 && app.modules.on("floors") { // modules:
         app.glyphs.paint(ui, "layers", Pos2::new(right - 12.0, mid - 6.0), 12.0, 2.0, t.fg_muted.gamma_multiply(a));
         right -= 12.0 + 6.5;
@@ -635,7 +645,7 @@ fn workspace_row(app: &mut App, ui: &mut egui::Ui, left: f32, width: f32, y: f32
     let unloaded = app.store.state.workspaces.iter().any(|w| w["id"] == workspace.id.as_str() && w["isUnloaded"] == true);
     let ink = if unloaded { t.fg_muted } else { t.sidebar_fg };
     draw::text(ui, name_left, mid - 9.1, 18.2, &workspace.name, sans(13.0, 400.0), ink.gamma_multiply(a), Align2::LEFT_TOP, Some(right - name_left));
-    if response.double_clicked() {
+    if response.double_clicked() && !workspace.id.starts_with("coop-") {
         app.shell.renaming = Some((workspace.id.clone(), workspace.name.clone(), true));
     } else if response.clicked() {
         app.switch_to(&workspace.id);
@@ -1181,6 +1191,11 @@ fn menus(app: &mut App, ui: &mut egui::Ui) {
         // The thirteen rows of the reference, in its order (run vela-uat-u1). Own (owner request 2026-11-20, BUGS #121):
         // every row does what it says (workspace_menu.rs of the desktop); Mostrar Terminais, Fixar and Descarregar then say
         // their undoing.
+        // Own (BUGS #627): a workspace of another computer: what is done to it as a whole is done there.
+        Target::Workspace(w) if crate::coop::remote(w).is_some() => {
+            let l = |pt: &'static str, en: &'static str| if x.english { en } else { pt };
+            vec![Item::row(l("Mostrar Terminais", "Show Terminals"), 0), Item::row(l("Sair deste computador", "Leave this computer"), 14).danger()]
+        }
         Target::Workspace(w) => {
             let folder = w["workingDirectory"].as_str().is_some_and(|d| !d.is_empty());
             let l = |pt: &'static str, en: &'static str| if x.english { en } else { pt };
@@ -1201,6 +1216,7 @@ fn menus(app: &mut App, ui: &mut egui::Ui) {
                 Item::row(x.get("rowNewFolder"), 10),
                 // Own (BUGS #435): Descansar: everything of it stops (terminals, pages, the apps' programs) until Acordar.
                 if w["isUnloaded"] == true { Item::row(l("Acordar espaço", "Wake workspace"), 11).icon("rotate-cw") } else { Item::row(l("Descansar espaço", "Rest workspace"), 11).icon("moon") },
+                Item::row(l("Compartilhar…", "Share…"), 13).icon("users"),
                 Item::row(x.get("menuErase"), 12).danger(),
             ];
             if !app.modules.on("floors") {
@@ -1258,6 +1274,8 @@ fn menus(app: &mut App, ui: &mut egui::Ui) {
         (Target::Workspace(w), 5) => app.shell.renaming = Some((id_of(&w), name_of(&w), true)),
         (Target::Workspace(w), 9) => crate::floors::ask(app, crate::floors::Ask::new("new", &id_of(&w))),
         (Target::Workspace(w), 10) => app.shell.naming = Some((Naming::NewFolder { group: None, after: Some(id_of(&w)) }, x.get("rowNewFolder").to_owned(), true)),
+        (Target::Workspace(w), 13) => crate::coop::ui::ask_share(app, &id_of(&w), &name_of(&w)),
+        (Target::Workspace(w), 14) => if let Some(c) = crate::coop::get() { c.forget(w["coop"]["key"].as_str().unwrap_or_default()); },
         (Target::Workspace(w), 12) => app.shell.asking = Some(Asking::Workspace(id_of(&w), name_of(&w))),
         (Target::Group(_) | Target::Folder(_), 0) => app.creating = true,
         (Target::Group(g), 1) => app.shell.naming = Some((Naming::NewFolder { group: Some(id_of(&g)), after: None }, x.get("rowNewFolder").to_owned(), true)),

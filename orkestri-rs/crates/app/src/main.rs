@@ -4,6 +4,7 @@
 mod archive; // Own (BUGS #486)
 mod bridge;
 mod canvas;
+mod coop;
 mod cards;
 mod crashlog; // Own (BUGS #220)
 mod desktop_host;
@@ -98,6 +99,8 @@ impl Workspace {
 }
 
 pub struct App {
+    /// Own (BUGS #627): the boxes of coop and its last pointer.
+    pub coop: coop::ui::State,
     pub theme: theme::Theme,
     pub texts: texts::Texts,
     pub glyphs: glyph::Glyphs,
@@ -520,6 +523,8 @@ impl eframe::App for App {
         servo_view::pump(ui.ctx());
         crashlog::at("native_window::frame");
         native_window::frame(self, ui);
+        crashlog::at("coop::frame");
+        coop::ui::frame(self, ui);
         crashlog::at("wire::frame");
         wire::frame(self, ui);
         spotify::frame(self);
@@ -632,10 +637,12 @@ fn main() -> eframe::Result {
                 themes: Default::default(),
                 focus: Default::default(),
                 backdrops: Default::default(),
+                coop: Default::default(),
             }))
         }),
     );
     native_window::release_all(); // Own (BUGS #311): the windows taken into cards go back as they were
+    coop::stop();
     wire::stop(); // Own (BUGS #315): the tunnel ends with Orkestri
     bridge::after_exit();
     crashlog::closed(if result.is_ok() { "the window closed" } else { "the window failed" });

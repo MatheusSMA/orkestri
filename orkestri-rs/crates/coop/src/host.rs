@@ -249,7 +249,10 @@ impl Host {
     /// A connection whose request for `/coop` was read and answered (`link::upgrade`), on a thread of its own until it
     /// ends. `from`: where it comes from, as the refusals count it.
     pub fn serve(self: &Arc<Self>, stream: TcpStream, early: Vec<u8>, from: &str) -> Ending {
-        if self.guessing(from) { return Ending::Refused; }
+        if self.guessing(from) {
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+            return Ending::Refused;
+        }
         let entered = welcome(stream, early, |id| self.book.lock().unwrap().secret_of(id, now_ms()));
         let (ws, sealed, id) = match entered {
             Ok(it) => it,

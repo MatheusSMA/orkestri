@@ -177,6 +177,10 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
     let kind = card.node["content"]["kind"].as_str().unwrap_or_default();
     crate::crashlog::at(kind); // Own (BUGS #271): a hang names the card kind it was in
     crate::focus::painted(ui, card); // Own (owner request 2026-11-19, BUGS #84): its title bar brings focus mode
+    // Own (BUGS #627): of another computer: nothing of it runs or opens here.
+    if crate::coop::ui::card(app, ui, card) {
+        return true;
+    }
     // modules: a card of an off module is not loaded; it says so and offers to switch the module on.
     if !app.modules.kind_on(kind) {
         crate::modules::placeholder(app, ui, card, kind);

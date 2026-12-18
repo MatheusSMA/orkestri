@@ -1086,6 +1086,10 @@ impl Canvas {
             self.floor_list(app, ui, scene, &mut overlays);
         }
         self.corner(app, ui, scene, &mut overlays);
+        // Own (BUGS #627): the pointers of who works on it from another computer.
+        let (here, zoom, origin) = (scene.rect, self.zoom, self.origin);
+        crate::coop::ui::pointers(app, ui, &scene.id, here, |x, y| self.to_screen(here, x as f64, y as f64),
+            |p| (((p.x - here.left()) as f64 / zoom + origin.0) as f32, ((p.y - here.top()) as f64 / zoom + origin.1) as f32));
         overlays.extend(crate::tasks::drawn()); // Own (BUGS #468): the tasks' tabs and panels beside the terminals
         self.overlays = overlays;
 

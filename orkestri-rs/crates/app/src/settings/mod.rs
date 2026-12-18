@@ -537,6 +537,7 @@ fn frame(app: &mut App, ui: &mut egui::Ui, window: Rect, tab: &'static str, popu
                         }
                     }
                 }
+                crate::coop::ui::settings(app, ui, &mut f); // Own (BUGS #627)
                 f.end();
             }
         }

@@ -58,6 +58,8 @@ static BEACON_KEY: Mutex<String> = Mutex::new(String::new());
 static CONTEXT: OnceLock<egui::Context> = OnceLock::new();
 /// The server running: its stop flag.
 static RUNNING: Mutex<Option<Arc<AtomicBool>>> = Mutex::new(None);
+/// Own (BUGS #627): the phone access is on; off, only another Orkestri is answered.
+static PHONE: AtomicBool = AtomicBool::new(false);
 /// Screenshots asked for, waiting for the next picture; the last picture (JPEG) and when.
 static SHOTS: Mutex<Vec<Sender<Reply>>> = Mutex::new(Vec::new());
 /// Own (owner request 2026-11-27, BUGS #378): pictures of portal pages asked for (card id, who waits).
@@ -172,7 +174,13 @@ pub fn external() -> Result<Option<String>, String> {
     Ok(TUNNEL.lock().unwrap().as_ref().and_then(|(_, url)| url.lock().unwrap().clone()))
 }
 
+/// Own (BUGS #627): for runs driven off screen (`ORK_LOCAL_ONLY`): only this computer reaches the port, and no tunnel.
+pub fn local_only() -> bool {
+    std::env::var_os("ORK_LOCAL_ONLY").is_some()
+}
+
 fn tunnel(on: bool) {
+    let on = on && !local_only();
     let mut t = TUNNEL.lock().unwrap();
     if !on {
         if let Some((mut child, _)) = t.take() {
@@ -242,6 +250,28 @@ pub fn seal(code: &str, text: &str) -> String {
     base64::engine::general_purpose::STANDARD.encode([nonce, sealed].concat())
 }
 
+/// Own (BUGS #627): the last address posted under `secret`: where the tunnel of another computer is now.
+pub fn heard_on(secret: &str) -> Option<String> {
+    use aes_gcm::aead::{Aead, KeyInit};
+    use base64::Engine;
+    if secret.is_empty() {
+        return None;
+    }
+    let mut c = std::process::Command::new("curl");
+    c.args(["-s", "-f", "-m", "15", &format!("https://ntfy.sh/{}/json?poll=1&since=12h", beacon_topic(secret))]).stderr(std::process::Stdio::null());
+    #[cfg(windows)]
+    c.arg("--ssl-no-revoke");
+    #[cfg(windows)]
+    ork_os::NoWindow::no_window(&mut c);
+    let out = c.output().ok()?;
+    let last = String::from_utf8_lossy(&out.stdout).lines().filter_map(|l| serde_json::from_str::<Value>(l).ok()).filter(|v| v["event"] == "message").last()?;
+    let sealed = base64::engine::general_purpose::STANDARD.decode(last["message"].as_str()?).ok()?;
+    let (nonce, body) = sealed.split_at_checked(12)?;
+    let key = sha2::Sha256::digest(format!("orkestri-wire-key:{}", secret.to_uppercase()));
+    let plain = aes_gcm::Aes256Gcm::new(&key).decrypt(aes_gcm::Nonce::from_slice(nonce), body).ok()?;
+    String::from_utf8(plain).ok().filter(|a| a.starts_with("https://"))
+}
+
 fn beacon(address: String) {
     std::thread::spawn(move || loop {
         let code = CODE.lock().unwrap().clone();
@@ -251,8 +281,9 @@ fn beacon(address: String) {
         // Own (owner request 2026-12-11, BUGS #551): also under the PC's beacon key, which a new code does not change: a
         // device paired once (it learns the key from /api/ping) finds the PC with it even after the code changed.
         let key = BEACON_KEY.lock().unwrap().clone();
+        let (code, key) = if PHONE.load(Relaxed) { (code, key) } else { Default::default() };
         let mut posted = true;
-        for secret in [code, key].into_iter().filter(|s| !s.is_empty()) {
+        for secret in [code, key, crate::coop::beacon_key()].into_iter().filter(|s| !s.is_empty()) {
             let mut c = std::process::Command::new("curl");
             c.args(["-s", "-f", "-m", "20", "-d", &seal(&secret, &address), &format!("https://ntfy.sh/{}", beacon_topic(&secret))])
                 .stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
@@ -373,11 +404,14 @@ pub fn new_code() -> String {
 pub fn frame(app: &mut App, ui: &egui::Ui) {
     let _ = CONTEXT.set(ui.ctx().clone());
     let p = &app.store.state.preferences;
-    let on = p["wireEnabled"] == true;
+    // Own (BUGS #627): the port and the tunnel serve the phone and the workspaces shared with other computers.
+    let phone = p["wireEnabled"] == true;
+    let on = phone || crate::coop::is_open();
+    PHONE.store(phone, Relaxed);
     *CODE.lock().unwrap() = p["wireCode"].as_str().unwrap_or_default().to_owned();
     match p["wireBeaconKey"].as_str().filter(|k| !k.is_empty()) {
         Some(k) => *BEACON_KEY.lock().unwrap() = k.to_owned(),
-        None if on => {
+        None if phone => {
             let _ = app.store.set_preferences(json!({ "wireBeaconKey": ork_ext::new_id().replace('-', "") }));
             return;
         }
@@ -1342,7 +1376,7 @@ fn start() {
     if START_ERROR.lock().unwrap().as_ref().is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(5)) {
         return;
     }
-    let listener = match TcpListener::bind(("0.0.0.0", port())) {
+    let listener = match TcpListener::bind((if local_only() { "127.0.0.1" } else { "0.0.0.0" }, port())) {
         Ok(l) => l,
         Err(e) => {
             *START_ERROR.lock().unwrap() = Some((Instant::now(), format!("port {}: {e}", port())));
@@ -1390,6 +1424,15 @@ fn serve(mut stream: TcpStream, peer: IpAddr) {
     let header = |name: &str| headers.iter().find(|(k, _)| k == name).map(|(_, v)| v.clone()).unwrap_or_default();
     // Away from home every request comes through cloudflared on this computer: the address is the one it names.
     let client = if peer.is_loopback() { header("cf-connecting-ip").chars().take(64).collect::<String>() } else { peer.to_string() };
+    // Own (BUGS #627): another Orkestri: its own channel, whatever the phone's code is. With the phone access off, nothing
+    // else is here.
+    if path == "/coop" && header("upgrade").eq_ignore_ascii_case("websocket") {
+        return crate::coop::serve(stream, &header("sec-websocket-key"), &client);
+    }
+    if !PHONE.load(Relaxed) {
+        let _ = stream.write_all(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+        return;
+    }
     let cookie_of = |name: &str| cookie.split(';').find_map(|c| c.trim().strip_prefix(&format!("{name}=")).map(str::to_owned));
     // BUGS #366: a device is let in by its own token; the code pairs a new device (from its browser) or answers the
     // phone app's search for this PC (`/api/ping`), and nothing else.

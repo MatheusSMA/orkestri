@@ -222,6 +222,7 @@ impl Wiring {
 
     /// main.cjs emit: only events the contract names reach the window.
     pub fn send_event(&self, name: &str, payload: Value) {
+        crate::coop::heard(name, &payload); // Own (BUGS #627)
         if contract::EVENTS.contains(&name) {
             let _ = self.events.send((name.into(), payload));
         }
