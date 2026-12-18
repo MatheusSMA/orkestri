@@ -22,12 +22,13 @@ use alacritty_terminal::grid::Dimensions;
 use alacritty_terminal::index::{Column, Line as GridLine};
 use alacritty_terminal::term::cell::Flags;
 use alacritty_terminal::term::test::TermSize;
-use alacritty_terminal::term::{Config, Term};
+use alacritty_terminal::term::{Config, Term, TermMode};
 use alacritty_terminal::vte::ansi::{Processor, Rgb, Timeout};
 use ork_proc::{Identity, Process, Provider, Root};
 use serde::Serialize;
 
 use crate::Error;
+use crate::watch::{Feed, Seen, Tell, Watcher, ansi};
 
 pub const SCROLLBACK_BYTES: usize = 1024 * 1024;
 pub const SCREEN_ROWS_KEPT: usize = 1000; // rows of the rendered screen kept above the visible ones
@@ -168,6 +169,9 @@ struct Session {
     screen: Term<Listener>,
     parser: Processor,
     replies: Listener,
+    /// Own (coop): who sees it from another Orkestri; and whether it is itself a terminal of another one, shown here.
+    watchers: Vec<Watcher>,
+    attached: bool,
 }
 
 #[derive(Default)]
@@ -242,22 +246,53 @@ fn set(env: &mut Vec<(String, String)>, key: &str, value: String) {
     match env.iter_mut().find(|(name, _)| name == key) { Some(entry) => entry.1 = value, None => env.push((key.into(), value)) }
 }
 
+impl Session {
+    fn new(token: u64, pty: Arc<dyn Pty>, pid: u32, registered_at: u64, cols: u16, rows: u16) -> Session {
+        let replies = Listener::default();
+        let config = Config { scrolling_history: SCREEN_ROWS_KEPT, ..Config::default() };
+        Session { token, pty, pid, registered_at, output: String::new(), last_output_at: Instant::now(), shown: 0, changed_at: Instant::now(),
+            screen: Term::new(config, &TermSize::new(cols as usize, rows as usize), replies.clone()), parser: Processor::new(), replies, watchers: vec![], attached: false }
+    }
+    fn tell(&self, seen: impl Fn() -> Seen) { for w in &self.watchers { (w.tell)(seen()); } }
+    fn seen(&self) -> Seen {
+        let grid = self.screen.grid();
+        Seen::Screen { cols: grid.columns() as u16, rows: grid.screen_lines() as u16, data: ansi(&self.screen) }
+    }
+}
+
 impl Inner {
-    fn data(&self, id: &str, token: u64, data: &str) {
+    /// Own (coop): an attached terminal's whole screen, in its size.
+    pub(crate) fn redraw(&self, id: &str, token: u64, cols: u16, rows: u16, data: &str) {
+        if !(2..=500).contains(&cols) || !(1..=200).contains(&rows) { return; }
+        {
+            let mut state = self.state.lock().unwrap();
+            let Some(session) = state.sessions.get_mut(id).filter(|s| s.token == token) else { return };
+            let fresh = Session::new(token, session.pty.clone(), 0, 0, cols, rows);
+            *session = Session { attached: true, shown: session.shown, changed_at: session.changed_at, ..fresh };
+        }
+        self.data(id, token, data);
+    }
+
+    pub(crate) fn data(&self, id: &str, token: u64, data: &str) {
         let (pty, replies) = {
             let mut state = self.state.lock().unwrap();
             let theme = state.themes.get(id).copied().unwrap_or(DARK);
             let Some(session) = state.sessions.get_mut(id).filter(|s| s.token == token) else { return };
             session.output.push_str(data);
             if session.output.len() > SCROLLBACK_BYTES { session.output = tail(&session.output, SCROLLBACK_BYTES).to_string(); }
+            let full = session.screen.mode().contains(TermMode::ALT_SCREEN);
             session.parser.advance(&mut session.screen, data.as_bytes());
             // The screen is always current, as the JS one: a synchronized update is drawn at once.
             if session.parser.sync_timeout().pending_timeout() { session.parser.stop_sync(&mut session.screen); }
             session.last_output_at = Instant::now();
             let shown = shown_text(&session.screen);
             if shown != session.shown { (session.shown, session.changed_at) = (shown, session.last_output_at); }
+            // What a full-screen program covered is not in the screen a watcher was given: it is sent as the program leaves.
+            let left = full && !session.screen.mode().contains(TermMode::ALT_SCREEN);
+            if !session.watchers.is_empty() { session.tell(|| if left { session.seen() } else { Seen::Output(data.into()) }); }
             let (mut text, asked) = std::mem::take(&mut *session.replies.0.lock().unwrap());
             for (index, reply) in asked { text.push_str(&reply(asked_color(index, session.screen.colors()[index], theme))); }
+            if session.attached { return; } // the host's own screen answers the program
             (session.pty.clone(), text)
         };
         if !replies.is_empty() { pty.write(&replies); }
@@ -265,18 +300,20 @@ impl Inner {
     }
 
     // The one exit path: the session is removed and the exit reported exactly once.
-    fn finish(&self, id: &str, token: u64, code: Option<i64>) {
-        {
+    pub(crate) fn finish(&self, id: &str, token: u64, code: Option<i64>) {
+        let attached = {
             let mut state = self.state.lock().unwrap();
             if !state.sessions.get(id).is_some_and(|s| s.token == token) { return; }
             let session = state.sessions.remove(id).unwrap();
+            session.tell(|| Seen::Ended(code));
             // What a terminal that has ended wrote last, kept until it starts again: its card still shows those lines.
             // Bounded: the last 64 KB of each, for at most 50 terminals, in memory and for this run only.
             state.ended.retain(|(ended, _)| ended != id);
             state.ended.push_back((id.to_string(), tail(&session.output, ENDED_BYTES).to_string()));
             if state.ended.len() > ENDED_TERMINALS { state.ended.pop_front(); }
-        }
-        (self.on_exit)(id, code);
+            session.attached
+        };
+        if !attached { (self.on_exit)(id, code); }
     }
 }
 
@@ -324,12 +361,7 @@ impl Manager {
         // The lock is held while the pseudo-terminal starts: what it writes at once waits for its session.
         let (pid, pty) = (self.inner.spawn)(&Spawn { program, args: spec.args, cols, rows, cwd: spec.cwd, env }, sink)
             .map_err(|error| Error { code: "spawn-failed".into(), message: format!("Orkestri terminal: spawn-failed ({error})") })?;
-        let replies = Listener::default();
-        let config = Config { scrolling_history: SCREEN_ROWS_KEPT, ..Config::default() };
-        state.sessions.insert(terminal_id.into(), Session {
-            token, pty, pid, registered_at: (self.inner.now)(), output: String::new(), last_output_at: Instant::now(), shown: 0, changed_at: Instant::now(),
-            screen: Term::new(config, &TermSize::new(cols as usize, rows as usize), replies.clone()), parser: Processor::new(), replies,
-        });
+        state.sessions.insert(terminal_id.into(), Session::new(token, pty, pid, (self.inner.now)(), cols, rows));
         Ok(pid)
     }
 
@@ -411,7 +443,7 @@ impl Manager {
 
     pub fn kill(&self, terminal_id: &str) -> KillReport {
         let mut report = KillReport { terminal_id: terminal_id.into(), closed: false, shell_left: None, ended: vec![], left: vec![], unconfirmed: None };
-        let Some((token, pty, pid, registered_at)) = self.inner.state.lock().unwrap().sessions.get(terminal_id)
+        let Some((token, pty, pid, registered_at)) = self.inner.state.lock().unwrap().sessions.get(terminal_id).filter(|s| !s.attached)
             .map(|s| (s.token, s.pty.clone(), s.pid, s.registered_at)) else { return report };
         let known = self.tree(pid, registered_at);
         pty.kill();
@@ -437,8 +469,39 @@ impl Manager {
         report
     }
 
+    /// Own (coop): `tell` is given the screen of a running terminal now and all that changes it from then on, in order, on
+    /// the terminal's own thread and under its lock: it only passes it on. What `unwatch` takes to end it.
+    pub fn watch(&self, terminal_id: &str, tell: Tell) -> Option<u64> {
+        let mut state = self.inner.state.lock().unwrap();
+        state.next += 1;
+        let key = state.next;
+        let session = state.sessions.get_mut(terminal_id)?;
+        tell(session.seen());
+        session.watchers.push(Watcher { key, tell });
+        Some(key)
+    }
+    pub fn unwatch(&self, terminal_id: &str, key: u64) {
+        if let Some(session) = self.inner.state.lock().unwrap().sessions.get_mut(terminal_id) { session.watchers.retain(|w| w.key != key); }
+    }
+
+    /// Own (coop): a terminal of another Orkestri shown here: no process, its screen fed through what this returns and
+    /// what is typed into it given to `pty`. Never ended, harvested or counted as this computer's.
+    pub fn attach(&self, terminal_id: &str, pty: Arc<dyn Pty>) -> Result<Feed, Error> {
+        let mut state = self.inner.state.lock().unwrap();
+        if state.sessions.contains_key(terminal_id) { return Err(Error::terminal("already-running", terminal_id)); }
+        state.next += 1;
+        let token = state.next;
+        state.sessions.insert(terminal_id.into(), Session { attached: true, ..Session::new(token, pty, 0, 0, 80, 24) });
+        Ok(Feed { inner: Arc::downgrade(&self.inner), id: terminal_id.into(), token })
+    }
+    /// An attached terminal no longer shown.
+    pub fn detach(&self, terminal_id: &str) {
+        let mut state = self.inner.state.lock().unwrap();
+        if state.sessions.get(terminal_id).is_some_and(|s| s.attached) { state.sessions.remove(terminal_id); }
+    }
+
     pub fn kill_all(&self) -> Vec<KillReport> {
-        let ids = self.list();
+        let ids: Vec<String> = self.inner.state.lock().unwrap().sessions.iter().filter(|(_, s)| !s.attached).map(|(id, _)| id.clone()).collect();
         std::thread::scope(|scope| ids.iter().map(|id| scope.spawn(|| self.kill(id))).collect::<Vec<_>>().into_iter().map(|h| h.join().unwrap()).collect())
     }
 
@@ -450,7 +513,7 @@ impl Manager {
 
     pub fn is_running(&self, terminal_id: &str) -> bool { self.inner.state.lock().unwrap().sessions.contains_key(terminal_id) }
     pub fn list(&self) -> Vec<String> { self.inner.state.lock().unwrap().sessions.keys().cloned().collect() }
-    pub fn pid(&self, terminal_id: &str) -> Option<u32> { self.inner.state.lock().unwrap().sessions.get(terminal_id).map(|s| s.pid) }
+    pub fn pid(&self, terminal_id: &str) -> Option<u32> { self.inner.state.lock().unwrap().sessions.get(terminal_id).filter(|s| !s.attached).map(|s| s.pid) }
     pub fn scrollback(&self, terminal_id: &str) -> String {
         let state = self.inner.state.lock().unwrap();
         state.sessions.get(terminal_id).map(|s| s.output.clone())
@@ -478,7 +541,9 @@ impl Manager {
             let mut state = self.inner.state.lock().unwrap();
             let Some(session) = state.sessions.get_mut(terminal_id) else { return Ok(()) };
             // The screen follows the pseudo-terminal, or it would wrap rows at another column than the program does.
+            if session.attached { return Ok(()); } // the host's size
             session.screen.resize(TermSize::new(cols as usize, rows as usize));
+            if !session.watchers.is_empty() { session.tell(|| session.seen()); }
             session.pty.clone()
         };
         pty.resize(cols, rows);

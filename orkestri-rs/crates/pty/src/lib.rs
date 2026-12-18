@@ -17,6 +17,7 @@ mod service_tests;
 #[cfg(test)]
 #[allow(clippy::type_complexity)]
 mod testkit;
+pub mod watch;
 pub mod wsl;
 
 pub use alacritty_terminal;
