@@ -8,6 +8,10 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.176 (2026-12-17)
 
+### New
+
+- Notebook: o que as células calcularam sobrevive ao fechar o Orkestri: depois de cada execução as variáveis do kernel são salvas e um kernel novo as carrega de volta (módulos, conexões e as funções das células não ficam: essas células rodam de novo). Reiniciar o kernel ou apagar o notebook apaga o que foi salvo.
+
 ### Fixes
 
 - Os agentes voltam com a conversa de novo depois que o Claude Code se atualiza sozinho com o Orkestri aberto (ele renomeia o próprio arquivo e o Orkestri achava que o agente tinha saído e esquecia a conversa).

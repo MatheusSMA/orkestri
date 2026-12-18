@@ -401,6 +401,14 @@ fn run_now(r: Run) -> Result<String, String> {
     let gate = session_for(&mut all(), &r.workspace, &r.floor, &r.chain).gate.clone();
     let _one_at_a_time = gate.lock().unwrap_or_else(|e| e.into_inner());
     let kernel = kernel_of(&r, &gate)?;
+    let texts = run_cells(&r, &kernel);
+    if kernel.alive() {
+        save(&kernel, &r.chain);
+    }
+    Ok(texts)
+}
+
+fn run_cells(r: &Run, kernel: &Kernel) -> String {
     let mut texts = vec![];
     for (id, code, name) in &r.cells {
         {
@@ -409,7 +417,7 @@ fn run_now(r: Run) -> Result<String, String> {
             *l = Live { running: true, since: Some(std::time::Instant::now()), ..Default::default() };
             repaint(&a);
         }
-        let (outputs, count, ok) = execute(&kernel, id, code);
+        let (outputs, count, ok) = execute(kernel, id, code);
         if let Some(p) = PERSIST.get() {
             p(&r.workspace, id, json!({ "outputs": cells::kept(&outputs), "executionCount": count }));
         }
@@ -423,7 +431,91 @@ fn run_now(r: Run) -> Result<String, String> {
             break;
         }
     }
-    Ok(texts.join("\n"))
+    texts.join("\n")
+}
+
+// ---- the variables kept between runs of Orkestri -------------------------------------------------------------------
+
+// Own (owner request 2026-12-17, BUGS #619: "os resultados do jupyter notebook tbm precisam ficar salvos, sem perder, os já
+// processados" / "orkestri salva, mas nao pra sempre se vc fechar apaga junto pra n acumular lixo"): after every run a
+// pipeline's kernel pickles its variables to `<the extension's data>/variables/<first cell>.pkl`; a kernel started for the
+// pipeline loads them back. What cannot be pickled (modules, connections, functions and classes of the cells, which
+// load only by name) is left out: their cells run again. The file goes when the kernel is restarted or the cells are
+// deleted. ponytail: a run cut by a quit keeps what the previous run saved; files of cells deleted while no kernel ran
+// stay (a sweep on start would need every floor's nodes).
+
+/// The files of a pipeline's variables: one per cell id, the first cell's written.
+fn variables_files(chain: &[String]) -> Vec<PathBuf> {
+    let Some(data) = pythons().data.clone() else { return vec![] };
+    chain.iter().filter(|c| !c.is_empty() && c.chars().all(|ch| ch.is_ascii_alphanumeric() || ch == '-')).map(|c| data.join("variables").join(format!("{c}.pkl"))).collect()
+}
+
+/// Runs Python `body` (a function of `path`) on the kernel without a trace: no output, no execution count used.
+fn quietly(kernel: &Kernel, body: &str, path: &Path) -> Result<(), String> {
+    let code = format!("def _ork(path):\n    ip = get_ipython()\n    ip.execution_count -= 1\n{body}\ntry:\n    _ork({})\nfinally:\n    del _ork\n", json!(path.to_string_lossy()));
+    match kernel.ask("execute", &[json!(code)], Duration::from_secs(600))?.as_str() {
+        "ok" => Ok(()),
+        other => Err(other.to_owned()),
+    }
+}
+
+const SAVE: &str = "    import os, pickle, types
+    kept = {}
+    for k, v in list(ip.user_ns.items()):
+        if k.startswith('_') or k in ip.user_ns_hidden or isinstance(v, types.ModuleType):
+            continue
+        try:
+            kept[k] = pickle.dumps(v, protocol=pickle.HIGHEST_PROTOCOL)
+        except Exception:
+            pass
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path + '.tmp', 'wb') as f:
+        pickle.dump(kept, f, protocol=pickle.HIGHEST_PROTOCOL)
+    os.replace(path + '.tmp', path)";
+
+const LOAD: &str = "    import pickle
+    with open(path, 'rb') as f:
+        kept = pickle.load(f)
+    for k, b in kept.items():
+        try:
+            ip.user_ns[k] = pickle.loads(b)
+        except Exception:
+            pass";
+
+/// The pipeline's variables kept, in its first cell's file (the others' go: the first cell may have changed).
+fn save(kernel: &Kernel, chain: &[String]) {
+    let files = variables_files(chain);
+    let Some(first) = files.first() else { return };
+    match quietly(kernel, SAVE, first) {
+        Ok(()) => files.iter().skip(1).for_each(|f| { let _ = std::fs::remove_file(f); }),
+        Err(e) => eprintln!("notebook variables not kept: {e}"),
+    }
+}
+
+/// The variables kept for the pipeline, loaded into its new kernel.
+fn restore(kernel: &Kernel, chain: &[String]) {
+    if let Some(file) = variables_files(chain).into_iter().find(|f| f.is_file()) && let Err(e) = quietly(kernel, LOAD, &file) {
+        eprintln!("notebook variables not restored: {e}");
+    }
+}
+
+/// Some cells of a pipeline deleted: its kept variables go with the last of them, and move to the new first cell's file
+/// while cells remain.
+fn keep_variables_after(deleted: &[String], kept: &[String]) {
+    if kept.is_empty() {
+        return forget_variables(deleted);
+    }
+    let held = variables_files(deleted).into_iter().find(|f| f.is_file());
+    if let (Some(held), Some(first)) = (held, variables_files(&kept[..1]).first()) && !first.is_file() {
+        let _ = std::fs::rename(held, first);
+    }
+}
+
+/// The variables kept for these cells, gone.
+fn forget_variables(cells: &[String]) {
+    for f in variables_files(cells) {
+        let _ = std::fs::remove_file(f);
+    }
 }
 
 /// What completes the code: the kernel's matches and the chars `start..end` of the code they replace.
@@ -483,6 +575,7 @@ fn kernel_of(r: &Run, gate: &Arc<Mutex<()>>) -> Result<Arc<Kernel>, String> {
     let held = a.sessions.iter_mut().find(|s| Arc::ptr_eq(&s.gate, gate));
     match (started, held) {
         (Ok(k), Some(s)) => {
+            restore(&k, &r.chain);
             s.status = Status::Ready(k.name.clone());
             s.kernel = Some(k.clone());
             repaint(&a);
@@ -590,7 +683,7 @@ pub fn interrupt(chain: &[String]) {
     }
 }
 
-/// Stops the pipeline's kernel: the next run starts a new one (its variables are gone).
+/// Stops the pipeline's kernel: the next run starts a new one (its variables are gone, the kept ones too).
 pub fn restart(chain: &[String]) {
     let mut a = all();
     if let Some(s) = a.sessions.iter_mut().find(|s| s.cells.iter().any(|c| chain.contains(c))) {
@@ -598,6 +691,7 @@ pub fn restart(chain: &[String]) {
         if let Some(k) = s.kernel.take() {
             std::thread::spawn(move || k.stop());
         }
+        forget_variables(&s.cells);
     }
     repaint(&a);
 }
@@ -627,7 +721,11 @@ pub fn follow(on: bool, workspaces: &[Value]) {
             gone.push(i);
         } else if w["activeFloorId"] == s.floor {
             let nodes = w["nodes"].as_array().map_or(&[][..], Vec::as_slice);
-            s.cells.retain(|c| nodes.iter().any(|n| n["id"] == c.as_str()));
+            let (kept, deleted): (Vec<String>, Vec<String>) = std::mem::take(&mut s.cells).into_iter().partition(|c| nodes.iter().any(|n| n["id"] == c.as_str()));
+            if !deleted.is_empty() {
+                keep_variables_after(&deleted, &kept);
+            }
+            s.cells = kept;
             if s.cells.is_empty() {
                 gone.push(i);
             }
@@ -689,6 +787,22 @@ mod tests {
         let png = "import base64\nfrom IPython.display import Image, display\ndisplay(Image(data=base64.b64decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==')))";
         let (out, _, ok) = execute(&k, "t5", png);
         assert!(ok && out[0]["data"]["image/png"].as_str().is_some_and(|p| p.starts_with("iVBOR")), "{out:?}");
+        // Own (BUGS #619): the variables kept for the next kernel of the pipeline, without a trace in this one.
+        let chain = vec!["c1".to_owned(), "c2".to_owned()];
+        let (_, _, ok) = execute(&k, "t6", "import os\nRESULTS = {'a': [1, 2]}\ndef f(): pass");
+        assert!(ok);
+        save(&k, &chain);
+        let (_, count, _) = execute(&k, "t7", "RESULTS['a']");
+        assert_eq!(count, Some(7), "saving used no execution count");
+        let k2 = Kernel::start(None, &std::env::temp_dir(), "t").unwrap();
+        restore(&k2, &chain);
+        let (out, count, ok) = execute(&k2, "t8", "print(RESULTS, 'os' in dir(), 'f' in dir())");
+        assert!(ok && count == Some(1) && cells::outputs_text(&out, None) == "{'a': [1, 2]} False False", "{out:?} {count:?}");
+        keep_variables_after(&["c1".to_owned()], &["c2".to_owned()]);
+        assert!(variables_files(&chain)[1].is_file(), "moved to the new first cell");
+        keep_variables_after(&["c2".to_owned()], &[]);
+        assert!(variables_files(&chain).iter().all(|f| !f.exists()), "gone with the last cell");
+        k2.stop();
         let pid = k.kept.lock().unwrap().child.id();
         k.stop();
         let end = Instant::now() + Duration::from_secs(5);

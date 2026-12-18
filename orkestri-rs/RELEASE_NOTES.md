@@ -22,6 +22,10 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.176 (2026-12-17)
 
+### New
+
+- Notebook: what the cells computed survives closing Orkestri: after each run the kernel's variables are saved and a new kernel loads them back (modules, connections and the cells' functions are not kept: those cells run again). Restarting the kernel or deleting the notebook deletes them.
+
 ### Fixes
 
 - Agents come back with their conversation again after Claude Code updated itself while Orkestri was open (it renames its running file, and Orkestri took the agent for gone and forgot its conversation).
