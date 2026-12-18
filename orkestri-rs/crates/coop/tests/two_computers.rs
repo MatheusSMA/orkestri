@@ -385,6 +385,60 @@ fn a_terminal_looked_at_twice_at_once_says_each_thing_once() {
 }
 
 #[test]
+fn a_terminal_stops_being_seen_when_its_workspace_is_taken_away_or_it_is_blurred() {
+    let (pc, host, road) = pc();
+    let program = pc.run(TERM);
+    let seat = laptop();
+    let g = online(&seat, &host, &road, only(Caps::SEE));
+    let w = opened(&g, "Formify");
+    let t = card(&w, "terminal")["content"]["terminal"]["id"].as_str().unwrap().to_owned();
+    let text = || seat.terminals.logical_lines(&t, 20).unwrap_or_default().iter().map(|l| l.text.clone()).collect::<Vec<_>>().join(" ");
+    until("its screen", || seat.terminals.is_running(&t));
+    program.say("antes ");
+    until("what it prints", || text().contains("antes"));
+    let blur = |on: bool| {
+        { let mut docs = pc.docs.lock().unwrap(); let d = docs.iter_mut().find(|d| d["id"] == W).unwrap(); for n in d["nodes"].as_array_mut().unwrap() { if n["content"]["kind"] == "terminal" { n["isRedacted"] = json!(on); } } }
+        host.told(W);
+        std::thread::sleep(Duration::from_millis(300));
+    };
+    blur(true);
+    program.say("borrado ");
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(!text().contains("borrado"), "{}", text());
+    blur(false);
+    until("its screen again", || text().contains("borrado"));
+    let member = host.present()[0].member.clone();
+    host.permit(&member, W, None);
+    std::thread::sleep(Duration::from_millis(300));
+    program.say("depois");
+    host.started(TERM);
+    std::thread::sleep(Duration::from_millis(300));
+    assert!(!text().contains("depois"), "{}", text());
+    g.stop();
+}
+
+#[test]
+fn a_stranger_that_says_nothing_is_not_waited_for() {
+    let (_pc, host, _road) = pc();
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut strangers = vec![];
+    for _ in 0..40 {
+        let line = std::net::TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (there, _) = listener.accept().unwrap();
+        let host = host.clone();
+        strangers.push((line, std::thread::spawn(move || { let at = Instant::now(); host.serve(there, vec![], "x"); at.elapsed() })));
+    }
+    // A frame of 100 KB that never ends, a byte at a time.
+    use std::io::Write;
+    let _ = strangers[0].0.write_all(&[0x82, 0xff, 0, 0, 0, 0, 0, 1, 0x86, 0xa0, 1, 2, 3, 4]);
+    let end = Instant::now() + Duration::from_millis(11_500);
+    while Instant::now() < end { let _ = strangers[0].0.write_all(&[7]); std::thread::sleep(Duration::from_millis(5)); }
+    let took: Vec<Duration> = strangers.into_iter().map(|(line, t)| { let d = t.join().unwrap(); drop(line); d }).collect();
+    assert!(took.iter().all(|d| *d < Duration::from_secs(11)), "{took:?}");
+    assert!(took.iter().filter(|d| **d < Duration::from_secs(5)).count() >= 8, "more than 32 at once are turned away: {took:?}");
+}
+
+#[test]
 fn a_guest_too_slow_for_a_program_gets_the_screen_as_it_is() {
     let (pc, host, road) = pc();
     let program = pc.run(TERM);

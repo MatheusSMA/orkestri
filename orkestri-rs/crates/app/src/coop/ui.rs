@@ -45,7 +45,8 @@ fn word(app: &App, s: &Status) -> (String, bool) {
 
 fn what(app: &App, c: Caps) -> String {
     if c.total { return pick(app, "Controle total", "Full control").into(); }
-    let mut out = vec![pick(app, "ver", "see")];
+    if c == Caps::SEE { return pick(app, "Só ver", "See only").into(); }
+    let mut out = vec![pick(app, "Ver", "See")];
     for (on, pt, en) in [(c.canvas, "canvas e notas", "canvas and notes"), (c.terminals, "terminais", "terminals"), (c.notebooks, "notebooks", "notebooks"), (c.files, "arquivos", "files")] {
         if on { out.push(pick(app, pt, en)); }
     }
@@ -166,7 +167,7 @@ fn share_box(app: &mut App, ui: &mut egui::Ui, c: &Coop) {
                 let size = crate::ui::button_size(ui, label, Kind::Primary);
                 if crate::ui::button(app, ui, id.with("make"), Rect::from_min_size(Pos2::new(left, y), size), label, Kind::Primary, true).clicked() {
                     let link = c.invite(Scope::Workspaces([(s.workspace.clone(), s.caps)].into()));
-                    ui.ctx().copy_text(link.clone());
+                    copy(ui, &link);
                     s.link = Some(link);
                 }
                 y += size.y + 14.0;
@@ -211,15 +212,20 @@ fn share_box(app: &mut App, ui: &mut egui::Ui, c: &Coop) {
     if !closed && !done { app.coop.share = Some(s); }
 }
 
+/// `link` on the clipboard; an app under inspection (off the screens) leaves the person's clipboard alone.
+fn copy(ui: &egui::Ui, link: &str) {
+    if std::env::var_os("ORK_OFFSCREEN").is_none() { ui.ctx().copy_text(link.to_owned()); }
+}
+
 /// A link just made: where it goes, its button to copy it again, and whether it works away from home. The next y.
 fn made(app: &App, ui: &egui::Ui, id: Id, left: f32, width: f32, mut y: f32, link: &str) -> f32 {
     let t = app.theme;
-    let copy = pick(app, "Copiar", "Copy");
-    let size = crate::ui::button_size(ui, copy, Kind::Secondary);
+    let again = pick(app, "Copiar", "Copy");
+    let size = crate::ui::button_size(ui, again, Kind::Secondary);
     let field = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width - size.x - 8.0, 28.1));
     draw::rounded(ui, field, 7.0, t.bg_elevated, Stroke::new(1.0, t.border));
     draw::text(ui, field.left() + 8.0, field.center().y - 8.0, 16.0, link, crate::draw::mono(11.0), t.fg_muted, Align2::LEFT_TOP, Some(field.width() - 16.0));
-    if crate::ui::button(app, ui, id.with("copy"), Rect::from_min_size(Pos2::new(field.right() + 8.0, y), size), copy, Kind::Secondary, true).clicked() { ui.ctx().copy_text(link.to_owned()); }
+    if crate::ui::button(app, ui, id.with("copy"), Rect::from_min_size(Pos2::new(field.right() + 8.0, y), size), again, Kind::Secondary, true).clicked() { copy(ui, link); }
     y += 28.1 + 6.0;
     let away = match crate::wire::external() {
         Ok(Some(_)) => pick(app, "Funciona em casa e fora.", "Works at home and away."),
@@ -238,7 +244,7 @@ pub fn settings(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     let clicked = |out: Vec<Out>| matches!(out.last(), Some(Out::Click));
     if clicked(crate::ui::row(app, ui, f, pick(app, "Parear meu outro PC", "Pair my other PC"), Some(pick(app, "Cria um link para abrir todos os seus workspaces em outro computador seu, com controle total. Use só em computador seu.", "Makes a link that opens all your workspaces on another computer of yours, with full control. Only for your own computer.")), false, button(pick(app, "Criar link", "Make a link")))) {
         let link = c.invite(Scope::Computer);
-        ui.ctx().copy_text(link.clone());
+        copy(ui, &link);
         app.coop.pair = Some(link);
     }
     if let Some(link) = app.coop.pair.clone() {
@@ -277,18 +283,19 @@ pub fn row_mark(app: &mut App, ui: &egui::Ui, w: &Value, right: f32, mid: f32) -
     14.0 + 6.5
 }
 
-/// Kinds drawn from what travels; any other shows its name and where it is open.
-const DRAWN: [&str; 9] = ["fileTree", "stickyNote", "noteStack", "textBlock", "tasks", "checklist", "band", "terminal", "notebookCell"];
-
 /// A card of a remote workspace that only its own computer can show. True: it was drawn here.
 pub fn card(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
     let kind = card.node["content"]["kind"].as_str().unwrap_or_default();
-    if !card.workspace_id.starts_with("coop-") || DRAWN.contains(&kind) { return false; }
-    let host = app.store.state.workspaces.iter().find(|w| w["id"] == card.workspace_id).and_then(|w| remote(w)).unwrap_or_default().to_owned();
+    if !card.workspace_id.starts_with("coop-") { return false; }
+    let w = app.store.state.workspaces.iter().find(|w| w["id"] == card.workspace_id);
+    // Who may not see the files gets the placeholder in place of a tree that answers no.
+    let files = w.is_some_and(|w| w["coop"]["caps"]["total"] == true || w["coop"]["caps"]["files"] == true);
+    if ork_coop::policy::DRAWN.contains(&kind) && (kind != "fileTree" || files) { return false; }
+    let host = w.and_then(|w| remote(w)).unwrap_or_default().to_owned();
     let (t, z, r) = (app.theme, card.zoom, card.rect);
     draw::rounded(ui, r, 8.125 * z, t.bg, Stroke::new(z, t.border));
     if pictured(app, ui, card, kind) { return true; }
-    let name = card.node["content"][kind]["name"].as_str().filter(|n| !n.is_empty()).map_or_else(|| crate::cards::kind_word(kind).to_owned(), str::to_owned);
+    let name = card.node["content"][kind]["name"].as_str().filter(|n| !n.is_empty()).map_or_else(|| if kind == "fileTree" { pick(app, "Arquivos", "Files") } else { crate::cards::kind_word(kind) }.to_owned(), str::to_owned);
     let (c, top) = (r.center().x, r.center().y - 30.0 * z);
     crate::ui::glyph(app, ui, "monitor", Pos2::new(c - 9.0 * z, top), 18.0 * z, t.fg_muted);
     let wide = Some((r.width() - 16.0 * z).max(0.0));
@@ -301,7 +308,8 @@ pub fn card(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
 fn texture(app: &mut App, ctx: &egui::Context, workspace: &str, name: &str, every: Option<Duration>) -> Option<egui::TextureHandle> {
     let bytes = super::of(workspace)?.picture(workspace, name, every)?;
     if app.coop.textures.get(name).is_none_or(|(was, _)| !std::sync::Arc::ptr_eq(was, &bytes)) {
-        let image = image::load_from_memory(&bytes).ok()?.to_rgba8();
+        let image = image::load_from_memory(&bytes).ok()?;
+        let image = if image.width().max(image.height()) > 4096 { image.thumbnail(4096, 4096) } else { image }.to_rgba8();
         let pixels = egui::ColorImage::from_rgba_unmultiplied([image.width() as usize, image.height() as usize], image.as_raw());
         app.coop.textures.insert(name.to_owned(), (bytes, ctx.load_texture(format!("coop:{name}"), pixels, egui::TextureOptions::LINEAR)));
     }

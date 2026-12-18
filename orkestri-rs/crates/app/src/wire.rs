@@ -174,13 +174,14 @@ pub fn external() -> Result<Option<String>, String> {
     Ok(TUNNEL.lock().unwrap().as_ref().and_then(|(_, url)| url.lock().unwrap().clone()))
 }
 
-/// Own (BUGS #627): for runs driven off screen (`ORK_LOCAL_ONLY`): only this computer reaches the port, and no tunnel.
+/// Own (BUGS #627): for runs driven off screen (`ORK_LOCAL_ONLY`): only this computer reaches the port, and no tunnel
+/// (`tunnel`: but the tunnel).
 pub fn local_only() -> bool {
     std::env::var_os("ORK_LOCAL_ONLY").is_some()
 }
 
 fn tunnel(on: bool) {
-    let on = on && !local_only();
+    let on = on && std::env::var_os("ORK_LOCAL_ONLY").is_none_or(|v| v == "tunnel");
     let mut t = TUNNEL.lock().unwrap();
     if !on {
         if let Some((mut child, _)) = t.take() {
@@ -1391,7 +1392,16 @@ fn start() {
         while !stop.load(Relaxed) {
             match listener.accept() {
                 Ok((stream, peer)) if allowed(peer.ip()) => {
-                    std::thread::spawn(move || serve(stream, peer.ip()));
+                    // Own (BUGS #627): from the internet anyone may knock: more than this at once are turned away.
+                    static OPEN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                    if OPEN.fetch_add(1, Relaxed) >= 256 {
+                        OPEN.fetch_sub(1, Relaxed);
+                        continue;
+                    }
+                    std::thread::spawn(move || {
+                        let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| serve(stream, peer.ip())));
+                        OPEN.fetch_sub(1, Relaxed);
+                    });
                 }
                 Ok(_) => {}
                 Err(_) => std::thread::sleep(Duration::from_millis(100)),

@@ -121,13 +121,16 @@ impl Inner {
     /// "Abrir Arquivo": a file the system would RUN instead of show is refused.
     pub(crate) fn open_attachment(&mut self, workspace_id: &str, node_id: &str) -> R<Value> {
         let file = self.attached(workspace_id, node_id)?;
-        if RUNS.contains(&extname(&file.to_string_lossy()).to_lowercase().as_str()) {
+        if runs(&file.to_string_lossy()) {
             return Err(fail("runnable-attachment", node_id));
         }
         (self.o.open_path)(&file).map_err(foreign)?;
         Ok(json!(true))
     }
 }
+
+/// Whether the system would run `file`, not show it.
+pub fn runs(file: &str) -> bool { RUNS.contains(&extname(file).to_lowercase().as_str()) }
 
 #[cfg(test)]
 mod tests {

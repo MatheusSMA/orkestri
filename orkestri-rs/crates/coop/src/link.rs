@@ -82,6 +82,10 @@ fn wait<S: Carrier>(ws: &mut WebSocket<S>, most: Duration) -> Result<Vec<u8>, En
 /// `secret_of` finds the secret of who knocks. Answers who it is.
 pub fn welcome(stream: TcpStream, early: Vec<u8>, secret_of: impl FnOnce(&str) -> Option<Secret>) -> Result<(WebSocket<TcpStream>, Sealed, String), Ending> {
     stream.patience(WAIT);
+    // One that sends a byte now and then would stay in a read for ever: its time ends from outside.
+    let (_done, done) = std::sync::mpsc::channel::<()>();
+    let line = stream.try_clone().map_err(|_| Ending::Gone)?;
+    std::thread::spawn(move || if done.recv_timeout(ANSWER) == Err(std::sync::mpsc::RecvTimeoutError::Timeout) { let _ = line.shutdown(std::net::Shutdown::Both); });
     let mut ws = WebSocket::from_partially_read(stream, early, Role::Server, Some(config()));
     let knock = wait(&mut ws, ANSWER)?;
     let (n, rest) = knock.split_first().ok_or(Ending::Refused)?;

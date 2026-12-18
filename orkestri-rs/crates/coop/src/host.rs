@@ -12,6 +12,7 @@ use ork_pty::watch::Seen;
 use serde_json::{Value, json};
 use std::collections::{HashMap, HashSet};
 use std::net::TcpStream;
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, Weak};
 use std::time::{Duration, Instant};
@@ -59,6 +60,8 @@ struct Guest {
     cells: Mutex<HashMap<String, Value>>,
     /// The terminals it wants to see, running or not.
     watched: Mutex<HashMap<String, Arc<Mutex<Terminal>>>>,
+    /// Pictures asked for and not sent yet.
+    pictures: AtomicUsize,
     /// One look at a time: two at once would each leave a watcher, and everything be said twice.
     looking: Mutex<()>,
     /// Where its pointer is: the workspace and the place.
@@ -79,12 +82,14 @@ pub struct Host {
     seen: Mutex<HashMap<String, Arc<Value>>>,
     changed: Mutex<Sender<String>>,
     failed: Mutex<Vec<(String, Instant)>>,
+    /// Connections that have not said who they are yet.
+    knocking: AtomicUsize,
 }
 
 impl Host {
     pub fn new(desk: Arc<dyn Desk>, book: Book) -> Arc<Host> {
         let (changed, changes) = channel::<String>();
-        let host = Arc::new_cyclic(|me| Host { me: me.clone(), desk, book: Mutex::new(book), keeping: Mutex::default(), guests: Mutex::default(), seen: Mutex::default(), changed: Mutex::new(changed), failed: Mutex::default() });
+        let host = Arc::new_cyclic(|me| Host { me: me.clone(), desk, book: Mutex::new(book), keeping: Mutex::default(), guests: Mutex::default(), seen: Mutex::default(), changed: Mutex::new(changed), failed: Mutex::default(), knocking: AtomicUsize::new(0) });
         let me = host.me.clone();
         std::thread::Builder::new().name("coop-changes".into()).spawn(move || {
             while let Ok(first) = changes.recv() {
@@ -194,6 +199,20 @@ impl Host {
         self.seen.lock().unwrap().values().find(|w| w["nodes"].as_array().into_iter().flatten().any(|n| n["content"]["kind"] == "terminal" && n["content"]["terminal"]["id"] == terminal)).cloned()
     }
 
+    /// Whether `g` sees what terminal `id` prints: its workspace is open to it and the card is not blurred.
+    fn sees(&self, g: &Guest, id: &str) -> bool {
+        self.place(id).is_some_and(|w| self.caps(&g.member, w["id"].as_str().unwrap_or("")).is_some()
+            && !w["nodes"].as_array().into_iter().flatten().any(|n| n["content"]["terminal"]["id"] == id && policy::hidden(n)))
+    }
+    /// The terminals it watches are the ones it may see now, after a permission or a card changed.
+    fn settle(&self, g: &Arc<Guest>) {
+        let watched: Vec<(String, Arc<Mutex<Terminal>>)> = g.watched.lock().unwrap().iter().map(|(k, v)| (k.clone(), v.clone())).collect();
+        for (id, t) in watched {
+            let on = t.lock().unwrap().key.is_some();
+            if on != self.sees(g, &id) { self.look(g, &id, &t); }
+        }
+    }
+
     fn list_to(&self, g: &Guest) {
         let list = self.desk.workspaces().iter().filter(|w| w["archiveOf"].is_null() && w["readOnly"] != true).filter_map(|w| {
             let caps = self.caps(&g.member, w["id"].as_str()?)?;
@@ -214,6 +233,7 @@ impl Host {
         match &now { Some(w) => drop(self.seen.lock().unwrap().insert(id.into(), w.clone())), None => drop(self.seen.lock().unwrap().remove(id)) }
         let texts = now.as_ref().map(|w| self.texts(w)).unwrap_or_default();
         for g in self.of(None).iter().filter(|g| only.is_none_or(|o| Arc::ptr_eq(o, g))) {
+            self.settle(g);
             let mut open = g.open.lock().unwrap();
             let Some(before) = open.get_mut(id) else { continue };
             let Some((w, caps)) = now.as_ref().zip(self.caps(&g.member, id)) else {
@@ -237,6 +257,7 @@ impl Host {
         let _one = g.looking.lock().unwrap();
         let old = { let mut t = t.lock().unwrap(); (t.lost, t.ended) = (false, None); t.text.clear(); t.key.take() };
         if let Some(key) = old { m.unwatch(id, key); }
+        if !self.sees(g, id) { t.lock().unwrap().screen = None; return; }
         let (kept, out) = (t.clone(), g.out.clone());
         // Called under the terminal's lock: it only puts by what is to be sent.
         let key = m.watch(id, Box::new(move |seen| {
@@ -285,7 +306,14 @@ impl Host {
             let _ = stream.shutdown(std::net::Shutdown::Both);
             return Ending::Refused;
         }
+        // Strangers are few at a time, and each has the time it takes to say who it is.
+        if self.knocking.fetch_add(1, SeqCst) >= 32 {
+            self.knocking.fetch_sub(1, SeqCst);
+            let _ = stream.shutdown(std::net::Shutdown::Both);
+            return Ending::Gone;
+        }
         let entered = welcome(stream, early, |id| self.book.lock().unwrap().secret_of(id, now_ms()));
+        self.knocking.fetch_sub(1, SeqCst);
         let (ws, sealed, id) = match entered {
             Ok(it) => it,
             Err(e) => {
@@ -326,16 +354,30 @@ impl Host {
             out.close();
             return None;
         };
-        let g = Arc::new(Guest { member: member.clone(), out: out.clone(), open: Mutex::default(), cells: Mutex::default(), watched: Mutex::default(), looking: Mutex::default(), pointer: Mutex::default() });
+        let g = Arc::new(Guest { member: member.clone(), out: out.clone(), open: Mutex::default(), cells: Mutex::default(), watched: Mutex::default(), looking: Mutex::default(), pictures: AtomicUsize::new(0), pointer: Mutex::default() });
         out.send(&ToGuest::Welcome { protocol: PROTOCOL, app: self.desk.version(), host: self.desk.name(), name: name.into(), member, secret: secret.map(|s| B64.encode(s)), addresses: self.desk.addresses() });
         self.list_to(&g);
         self.guests.lock().unwrap().push(g.clone());
         self.desk.log(name, "entrou");
         let (asks, asked) = channel();
         let (host, guest) = (self.me.clone(), g.clone());
+        // Pictures one after the other, on a thread of their own: a page may take seconds, and the rest does not wait.
+        let (pictures, wanted) = channel::<(String, String)>();
+        let (me, g2) = (self.me.clone(), g.clone());
+        std::thread::Builder::new().name("coop-picture".into()).spawn(move || for (workspace, name) in wanted {
+            let Some(host) = me.upgrade() else { return };
+            let (card, index) = name.split_once('/').map_or((name.as_str(), 0), |(c, i)| (c, i.parse().unwrap_or(0)));
+            let data = host.card_of(&g2, &workspace, card, policy::picture).and_then(|w| host.desk.picture(&w, card, index)).filter(|p| p.len() < 12 << 20);
+            g2.out.send(&ToGuest::Picture { workspace, name: name.clone(), data: data.map(|d| B64.encode(d)) });
+            g2.pictures.fetch_sub(1, SeqCst);
+        }).ok()?;
         std::thread::Builder::new().name("coop-guest".into()).spawn(move || for ask in asked {
             let Some(host) = host.upgrade() else { return };
-            host.asked(&guest, ask);
+            match ask {
+                // One that finds too many waiting is not answered: the guest asks again later.
+                ToHost::Picture { workspace, name } => if guest.pictures.load(SeqCst) < 64 { guest.pictures.fetch_add(1, SeqCst); let _ = pictures.send((workspace, name)); },
+                ask => host.asked(&guest, ask),
+            }
         }).ok()?;
         self.desk.changed();
         Some((g, asks))
@@ -396,16 +438,6 @@ impl Host {
                 let (ok, error) = match answer { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
                 g.out.send(&ToGuest::Answer { id, ok, error });
             }
-            ToHost::Picture { workspace, name } => {
-                // On a thread of its own: a page may take seconds, and what it types next does not wait for it.
-                let (me, g) = (self.me.clone(), g.clone());
-                let _ = std::thread::Builder::new().name("coop-picture".into()).spawn(move || {
-                    let Some(host) = me.upgrade() else { return };
-                    let (card, index) = name.split_once('/').map_or((name.as_str(), 0), |(c, i)| (c, i.parse().unwrap_or(0)));
-                    let data = host.card_of(&g, &workspace, card, |kind| policy::picture(kind)).and_then(|w| host.desk.picture(&w, card, index)).filter(|p| p.len() < 12 << 20);
-                    g.out.send(&ToGuest::Picture { workspace, name: name.clone(), data: data.map(|d| B64.encode(d)) });
-                });
-            }
             ToHost::Act { workspace, card, what } => {
                 let Some(w) = self.card_of(g, &workspace, &card, |kind| policy::act(kind, &what)) else { return };
                 let name = self.book.lock().unwrap().members.get(&g.member).map(|m| m.name.clone()).unwrap_or_default();
@@ -460,6 +492,7 @@ impl Host {
         // It hears of its own change before the answer, so nothing flickers back in between.
         self.refresh(&id, Some(g));
         self.told(&id);
+        if method == "agent.assignRole" { return result.map(|_| Value::Null); } // it answers with the terminal as it is stored
         // The whole workspace a change answers with stays here: what it may see of it was just sent.
         result.map(|v| if v.get("nodes").is_some() { json!({ "generation": v["generation"] }) } else { v })
     }

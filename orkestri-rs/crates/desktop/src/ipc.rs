@@ -563,7 +563,7 @@ impl Inner {
                     note["fileName"] = format!("{at_id}.md").into();
                 }
                 // Where a note file lives outside the app is chosen by the person in note.moveFile, never named by the page.
-                if truthy(&note["storageMode"]) && !truthy(&note["storageMode"]["managed"]) {
+                if truthy(&note["storageMode"]) && (!truthy(&note["storageMode"]["managed"]) || truthy(&note["storageMode"]["external"])) {
                     return Err(store("unsupported-note-storage", &at_id));
                 }
             }

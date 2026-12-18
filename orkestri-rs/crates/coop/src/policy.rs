@@ -137,6 +137,46 @@ pub fn picture(kind: &str) -> Option<Need> {
 /// Whether a member with `caps` may do what takes `need`.
 pub fn allows(caps: Caps, need: Option<Need>) -> bool { need.is_some_and(|n| caps.has(n)) }
 
+/// A path on another computer: opened, Windows hands that computer the person's sign-in. WSL's own folders are here.
+pub fn far(path: &str) -> bool {
+    let p = path.trim().trim_start_matches('<').trim_start().replace('/', "\\").to_lowercase();
+    let drive = |p: &str| p.as_bytes().get(1) == Some(&b':');
+    p.starts_with(r"\\") && !p.starts_with(r"\\wsl.localhost\") && !p.starts_with(r"\\wsl$\") && !p.strip_prefix(r"\\?\").is_some_and(drive)
+}
+/// Whether words hold a picture (`![name](path)`) of another computer, which is opened as soon as it is drawn.
+fn far_picture(words: &str) -> bool { words.contains("![") && words.split("](").skip(1).any(far) }
+
+fn any_string(v: &Value, f: &mut impl FnMut(&str) -> bool) -> bool {
+    match v {
+        Value::String(s) => f(s),
+        Value::Array(items) => items.iter().any(|i| any_string(i, f)),
+        Value::Object(map) => map.iter().any(|(k, i)| f(k) || any_string(i, f)),
+        _ => false,
+    }
+}
+fn deeper(v: &Value, most: usize) -> bool {
+    most == 0 || match v { Value::Array(items) => items.iter().any(|i| deeper(i, most - 1)), Value::Object(map) => map.values().any(|i| deeper(i, most - 1)), _ => false }
+}
+/// The files a checklist's items name.
+fn files(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::Array(items) => items.iter().for_each(|i| files(i, out)),
+        Value::Object(map) => for (k, i) in map {
+            if k == "files" { any_string(i, &mut |s| { out.push(s.to_owned()); false }); } else { files(i, out); }
+        },
+        _ => {}
+    }
+}
+/// Whether `fields` of a card name a file that `stored` (the card as it is) does not: a press on it opens it there.
+fn new_file(fields: &Value, stored: &Value) -> bool {
+    let (mut named, mut had) = (vec![], vec![]);
+    files(fields, &mut named);
+    files(stored, &mut had);
+    named.iter().any(|f| !had.contains(f))
+}
+/// Whether card `n` is blurred: what is in it is for who sits at the computer.
+pub fn hidden(n: &Value) -> bool { n["isRedacted"] == true }
+
 /// Whether a member with `caps` may run `method` with `args` on `document` (the workspace as it is now, in the window's
 /// shape). What the arguments name must be in that workspace.
 pub fn check(method: &str, args: &[Value], document: &Value, caps: Caps) -> Result<(), &'static str> {
@@ -153,8 +193,15 @@ pub fn check(method: &str, args: &[Value], document: &Value, caps: Caps) -> Resu
         _ if method.starts_with("chat.") || ["terminal.start", "terminal.unload", "terminal.reload"].contains(&method) => *arg(0) == document["id"] && terminal(arg(1)),
         _ => arg(0).is_string() && *arg(0) == document["id"],
     };
-    if !here {
-        return Err(DENIED);
+    if !here || args.iter().any(|a| deeper(a, 64)) {
+        return Err(DENIED); // deeper, and the workspace's file could not be read again
+    }
+    if !caps.total {
+        // A blurred card may be moved about, and nothing else.
+        let about = ["node.setFrame", "node.raise", "node.deleteMany"].contains(&method) || method.starts_with("band.") || method.starts_with("group.");
+        let blurred: Vec<&str> = nodes().filter(|n| hidden(n)).flat_map(|n| [n["id"].as_str(), content(n).1["id"].as_str()]).flatten().collect();
+        if !about && args.iter().any(|a| any_string(a, &mut |s| blurred.contains(&s))) { return Err(DENIED); }
+        if (method.starts_with("note") || method.starts_with("node.")) && args.iter().any(|a| any_string(a, &mut |s| far_picture(s))) { return Err(DENIED); }
     }
     match (rule, method) {
         (Plain(_, need), _) => allowed(*need),
@@ -163,7 +210,8 @@ pub fn check(method: &str, args: &[Value], document: &Value, caps: Caps) -> Resu
             // A card carries its own kind and nothing beside it.
             let alone = arg(1)["content"].as_object().is_some_and(|c| c.keys().all(|k| k == "kind" || k == kind));
             // A note that names a file of its own outside the app is the host's to make.
-            let outside = kind == "stickyNote" && fields.get("storageMode").is_some_and(|m| m["kind"] != "managed" && !m["managed"].is_object());
+            let outside = kind == "stickyNote" && fields.get("storageMode").is_some_and(|m| *m != json!({ "kind": "managed" }));
+            let outside = outside || (PLAIN_CARDS.contains(&kind) && new_file(fields, &Value::Null));
             if !alone || kind.is_empty() { return Err(DENIED); }
             allowed(if outside { Total } else { card(kind) })
         }
@@ -172,8 +220,9 @@ pub fn check(method: &str, args: &[Value], document: &Value, caps: Caps) -> Resu
             let (kind, patch) = (content(n).0, &arg(2)["content"]);
             let Some(fields) = patch["patch"].as_object().filter(|_| patch["kind"] == kind) else { return Err(DENIED) };
             if fields.contains_key("id") { return Err(DENIED); } // a terminal taken for another
+            let outside = PLAIN_CARDS.contains(&kind) && (fields.contains_key("storageMode") || new_file(&patch["patch"], content(n).1));
             let looks = kind == "terminal" && fields.keys().all(|k| LOOKS.contains(&k.as_str()));
-            allowed(if looks { Canvas } else { card(kind) })
+            allowed(if outside { Total } else if looks { Canvas } else { card(kind) })
         }
         (_, "node.duplicate") => node(arg(1)).map_or(Err(DENIED), |n| allowed(card(content(n).0))),
         (_, "node.deleteMany") => {
@@ -211,7 +260,7 @@ pub fn shown(document: &Value, caps: Caps) -> Value {
         let mut card = only(n, &NODE);
         let (kind, c) = content(n);
         let fields = match kind {
-            _ if n["isRedacted"] == true => json!({ "id": c["id"] }),
+            _ if hidden(n) => json!({ "id": c["id"] }),
             "terminal" => {
                 let mut t = only(c, &TERMINAL);
                 // The program, for its logo; the whole line (a token may be in it) to who may change it.
@@ -226,11 +275,36 @@ pub fn shown(document: &Value, caps: Caps) -> Value {
                 if note.get("storageMode").is_some_and(|m| m["kind"] != "managed") { note.insert("storageMode".into(), json!({ "kind": "external" })); }
                 note.into()
             }
- "album" => json!({ "name": c["name"], "count": c["images"].as_array().map_or(0, Vec::len) }),
+            "album" => json!({ "name": c["name"], "count": c["images"].as_array().map_or(0, Vec::len) }),
             "fileTree" if caps.files || caps.total => c.clone(),
             "notebookCell" | "noteStack" | "band" | "textBlock" | "tasks" | "checklist" => c.clone(),
             _ => json!({ "id": c["id"], "name": c["name"] }),
         };
+        card.insert("content".into(), json!({ "kind": kind, kind: fields }));
+        Value::Object(card)
+    }).collect());
+    out.into()
+}
+
+/// Cards the guest's window draws from what travels. Any other is its name and its place there.
+pub const DRAWN: [&str; 9] = ["fileTree", "stickyNote", "noteStack", "textBlock", "tasks", "checklist", "band", "terminal", "notebookCell"];
+
+/// A document as the guest's window may have it, whatever the host sent: its loops walk every workspace, and a bot or an
+/// extension's card in one would start here. No path in it leads to a third computer.
+pub fn harmless(document: &Value) -> Value {
+    let near = |v: &mut Map<String, Value>, keys: &[&str]| for k in keys { if v.get(*k).and_then(Value::as_str).is_some_and(far) { v.insert((*k).into(), Value::Null); } };
+    let mut out = only(document, &TOP);
+    for k in ["workingDirectory", "floors", "noteTexts"] { if let Some(v) = document.get(k) { out.insert(k.into(), v.clone()); } }
+    near(&mut out, &["workingDirectory", "icon"]);
+    out.insert("nodes".into(), document["nodes"].as_array().into_iter().flatten().map(|n| {
+        let mut card = only(n, &NODE);
+        let (kind, c) = content(n);
+        let mut fields = match kind {
+            "terminal" => { let mut t = only(c, &TERMINAL); t.extend(only(c, &["command", "workingDirectory"])); t }
+            k if DRAWN.contains(&k) => c.as_object().cloned().unwrap_or_default(),
+            _ => only(c, &["id", "name", "count"]),
+        };
+        near(&mut fields, &["workingDirectory", "rootPath", "currentPath", "icon"]);
         card.insert("content".into(), json!({ "kind": kind, kind: fields }));
         Value::Object(card)
     }).collect());
@@ -311,6 +385,58 @@ mod tests {
         assert!(!may("node.duplicate", json!(["w", "t", null]), CANVAS) && may("node.duplicate", json!(["w", "n", null]), CANVAS));
         assert!(!may("node.deleteMany", json!(["w", ["n", "t"]]), CANVAS) && may("node.deleteMany", json!(["w", ["n", "s"]]), CANVAS));
         assert!(!may("node.deleteMany", json!(["w", ["g"]]), CANVAS), "the terminal in the band goes with it");
+    }
+
+    #[test]
+    fn a_file_of_the_host_is_not_named_by_who_has_only_the_canvas() {
+        let all_but_total = Caps { total: false, ..Caps::TOTAL };
+        let outside = json!({ "originalPath": "C:\\Users\\x\\CLAUDE.md" });
+        for mode in [json!({ "managed": {}, "external": outside }), json!({ "kind": "managed", "external": outside }), json!({ "external": outside }), json!("managed")] {
+            assert!(!may("node.create", json!(["w", node("x", "stickyNote", json!({ "fileName": "a.md", "storageMode": mode }))]), all_but_total), "{mode}");
+        }
+        assert!(may("node.create", json!(["w", node("x", "stickyNote", json!({ "storageMode": { "kind": "managed" } }))]), CANVAS));
+        // A press on a checklist's file opens it there: only the ones it has already.
+        let mut d = doc();
+        d["nodes"].as_array_mut().unwrap().push(node("l", "checklist", json!({ "items": [{ "id": "1", "files": ["C:\\a.pdf"] }] })));
+        let patch = |f: Value| json!(["w", "l", { "content": { "kind": "checklist", "patch": { "items": [{ "id": "1", "text": "x", "files": f }] } } }]);
+        let on = |a: Value, caps| check("node.patch", a.as_array().unwrap(), &d, caps).is_ok();
+        assert!(on(patch(json!(["C:\\a.pdf"])), CANVAS) && on(patch(json!([])), CANVAS) && on(patch(json!(["C:\\b.exe"])), Caps::TOTAL));
+        assert!(!on(patch(json!(["C:\\a.pdf", "C:\\x&calc&\\b.pdf"])), all_but_total) && !on(patch(json!({ "files": "C:\\b.exe" })), all_but_total));
+        assert!(!may("node.create", json!(["w", node("x", "checklist", json!({ "items": [{ "files": ["C:\\b.exe"] }] }))]), all_but_total));
+    }
+
+    #[test]
+    fn a_blurred_card_stays_closed() {
+        let mut d = doc();
+        for i in [0, 1] { d["nodes"][i]["isRedacted"] = json!(true); }
+        let on = |m: &str, a: Value, caps| check(m, a.as_array().unwrap(), &d, caps).is_ok();
+        let most = Caps { total: false, ..Caps::TOTAL };
+        for (m, a) in [("note.read", json!(["w", "n"])), ("note.write", json!(["w", "n", "x"])), ("terminal.getScrollback", json!(["T"])), ("terminal.write", json!(["T", "x"])), ("chat.read", json!(["w", "T"])),
+            ("node.setFlags", json!(["w", "n", { "isRedacted": false }])), ("node.duplicate", json!(["w", "n", null]))] {
+            assert!(!on(m, a.clone(), most), "{m}");
+            assert!(on(m, a, Caps::TOTAL), "{m}");
+        }
+        assert!(on("node.setFrame", json!(["w", "n", {}]), CANVAS));
+    }
+
+    #[test]
+    fn nothing_leads_to_a_third_computer_or_breaks_the_file() {
+        for p in [r"\\evil\s\a.png", "//evil/s", r"\/evil\s", r"\\?\UNC\evil\s", r"\\.\pipe\x", r" <\\evil\s"] { assert!(far(p), "{p}"); }
+        for p in [r"C:\a.png", r"\\wsl.localhost\Ubuntu\a", r"\\wsl$\Ubuntu", r"\\?\C:\a", "/home/x", "https://x.test/a", ""] { assert!(!far(p), "{p}"); }
+        assert!(!may("note.write", json!(["w", "n", "oi\n![a](<\\\\evil\\s\\a.png>)"]), CANVAS) && may("note.write", json!(["w", "n", "![a](C:\\a.png) \\\\servidor"]), CANVAS));
+        let deep = (0..70).fold(json!(1), |v, _| json!([v]));
+        assert!(!may("node.create", json!(["w", node("x", "textBlock", json!({ "a": deep }))]), Caps::TOTAL));
+    }
+
+    #[test]
+    fn what_a_host_sends_starts_nothing_here() {
+        let mut d = doc();
+        d["workingDirectory"] = json!(r"\\evil\s");
+        d["nodes"].as_array_mut().unwrap().extend([node("e", "portal", json!({ "id": "E", "name": "n8n", "app": "a/b" })), node("f", "fileTree", json!({ "rootPath": "//evil/s" })), node("a", "album", json!({ "name": "F", "count": 2 }))]);
+        let seen = harmless(&d);
+        let of = |id: &str| { let n = seen["nodes"].as_array().unwrap().iter().find(|n| n["id"] == id).unwrap().clone(); n["content"][n["content"]["kind"].as_str().unwrap()].clone() };
+        assert_eq!((of("b"), of("e"), of("a")), (json!({ "name": "Bot" }), json!({ "id": "E", "name": "n8n" }), json!({ "name": "F", "count": 2 })));
+        assert!(of("t")["sshConfig"].is_null() && of("t")["command"].is_string() && of("c")["code"] == "1+1" && !seen.to_string().contains("evil"), "{seen}");
     }
 
     #[test]

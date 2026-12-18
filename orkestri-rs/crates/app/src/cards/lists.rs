@@ -227,8 +227,13 @@ fn inline_files(app: &mut App, ui: &Ui, galley: &egui::Galley, origin: Pos2, fil
             if hit.clicked() {
                 if picture.is_some() {
                     ui.data_mut(|d| d.insert_temp(preview_id, path.clone()));
-                } else {
-                    let _ = std::process::Command::new("cmd").args(["/c", "start", "", path]).no_window().spawn();
+                } else if !crate::coop::showing() {
+                    // Own (BUGS #627): another person may have named it: what would run is shown in its folder, not run,
+                    // and a file of another computer's checklist is there, not here.
+                    let target = if ork_desktop::attachments::runs(path) { std::path::Path::new(path).parent().map(|p| p.to_string_lossy().into_owned()) } else { Some(path.clone()) };
+                    if let Some(target) = target {
+                        let _ = crate::desktop_host::open_as_person(&target);
+                    }
                 }
             }
             if hit.secondary_clicked() {

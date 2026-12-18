@@ -884,6 +884,9 @@ const CHIP_H: f32 = 18.0;
 
 /// The picture of an image attachment, decoded once (at most 1600 wide): its texture and size.
 pub(crate) fn picture(app: &mut App, ui: &egui::Ui, path: &str) -> Option<(egui::TextureHandle, Vec2)> {
+    if ork_coop::policy::far(path) && crate::coop::showing() {
+        return None;
+    }
     if !app.terminals.composer.pictures.contains_key(path) {
         let loaded = image::open(path).ok().map(|i| {
             // BUGS #561: a tall picture too (a texture has at most 4096 px a side here).

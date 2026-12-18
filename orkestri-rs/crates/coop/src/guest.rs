@@ -353,7 +353,7 @@ impl Guest {
         let key = (self.plain(id), self.plain(name));
         let (last, ask) = {
             let mut s = self.state.lock().unwrap();
-            let ask = s.status == Some(Status::Online) && s.asked.get(&key).is_none_or(|(at, came)| every.is_some_and(|e| at.elapsed() >= if *came { e } else { Duration::from_secs(10) }));
+            let ask = s.status == Some(Status::Online) && s.asked.get(&key).is_none_or(|(at, came)| if *came { every.is_some_and(|e| at.elapsed() >= e) } else { at.elapsed() >= Duration::from_secs(10) });
             if ask { s.asked.insert(key.clone(), (Instant::now(), false)); }
             (s.pictures.get(&key).cloned(), ask)
         };
@@ -372,7 +372,7 @@ impl Guest {
         let native = std::mem::take(&mut s.native);
         let generation = s.copies.get_mut(id).map(|c| {
             let camera = c.camera.clone();
-            let mut view = self.inward(c.base_now(), &native);
+            let mut view = self.inward(crate::policy::harmless(&c.base_now()), &native);
             if let Some((origin, zoom)) = camera { (view["canvasOrigin"], view["canvasZoom"]) = (origin, zoom); }
             let generation = format!("coop@{}", self.next.fetch_add(1, SeqCst));
             view["generation"] = json!(generation);

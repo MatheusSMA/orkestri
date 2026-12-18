@@ -469,6 +469,10 @@ pub fn image_line(line: &str) -> Option<String> {
     let close = rest.find("](")?;
     let target = rest[close + 2..].strip_suffix(')')?;
     let path = target.strip_prefix('<').and_then(|p| p.strip_suffix('>')).unwrap_or(target).trim();
+    // Own (BUGS #627): words of another computer do not lead this one to a third.
+    if ork_coop::policy::far(path) && crate::coop::showing() {
+        return None;
+    }
     (!path.is_empty() && !path.contains("://") && std::path::Path::new(path).is_file()).then(|| path.to_owned())
 }
 

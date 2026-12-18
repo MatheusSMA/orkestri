@@ -97,7 +97,7 @@ impl Side {
 impl Desk for Side {
     fn workspaces(&self) -> Vec<Value> { self.w.call("workspace.list", vec![], None).ok().and_then(|v| v.as_array().cloned()).unwrap_or_default() }
     fn call(&self, method: &str, args: Vec<Value>, generation: Option<String>) -> Result<Value, String> {
-        let written = (method == "note.write").then(|| (args[0].clone(), args[1].clone()));
+        let written = (method == "note.write" && args.len() > 1).then(|| (args[0].clone(), args[1].clone()));
         let result = self.w.call(method, args, generation);
         // The window reads a note's words again only when told, as when an agent writes it.
         if let Some((w, note)) = written.filter(|_| result.is_ok()) {
@@ -122,7 +122,8 @@ impl Desk for Side {
             }
             _ => PathBuf::from(ork_core::host::Desktop::attached_path(&*self.w, document["id"].as_str()?, card)?),
         };
-        small(&std::fs::read(file).ok().filter(|b| b.len() < 60 << 20)?)
+        if std::fs::metadata(&file).ok()?.len() > 60 << 20 { return None; }
+        small(&std::fs::read(file).ok()?)
     }
     fn act(&self, document: &Value, card: &str, what: &Value) {
         use crate::portal_ops::Step::Cdp;
@@ -153,7 +154,7 @@ impl Desk for Side {
         }
     }
     fn cells(&self, document: &Value) -> Value {
-        document["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] == "notebookCell").filter_map(|n| {
+        document["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] == "notebookCell" && !ork_coop::policy::hidden(n)).filter_map(|n| {
             let id = n["id"].as_str()?;
             let l = crate::notebook::live(id).filter(|l| l.running || l.queued)?;
             Some((id.to_owned(), json!({ "outputs": l.outputs, "count": l.count, "running": l.running, "queued": l.queued })))
@@ -193,8 +194,8 @@ impl Seat for Side {
 /// Where this computer can be reached now: the home network, an overlay's, the tunnel.
 fn addresses() -> Vec<String> {
     let port = crate::wire::port();
-    if crate::wire::local_only() { return vec![format!("127.0.0.1:{port}")]; }
-    let near = [crate::wire::local_address(), crate::wire::overlay_address()].into_iter().flatten().map(|ip| format!("{ip}:{port}"));
+    let ips = if crate::wire::local_only() { [Some("127.0.0.1".into()), None] } else { [crate::wire::local_address(), crate::wire::overlay_address()] };
+    let near = ips.into_iter().flatten().map(|ip| format!("{ip}:{port}"));
     near.chain(crate::wire::external().ok().flatten()).collect()
 }
 
@@ -211,7 +212,7 @@ pub fn open(w: &Arc<Wiring>) {
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(2));
         let Some(c) = get() else { return };
-        if let Some(file) = std::env::var_os("ORK_COOP_INVITE") { let _ = std::fs::write(file, c.invite(Scope::Computer)); }
+        if std::env::var_os("ORK_COOP_INVITE").is_some() { c.invite(Scope::Computer); }
         if let Some(link) = std::env::var_os("ORK_COOP_ENTER").and_then(|f| std::fs::read_to_string(f).ok()) { c.enter(&link); }
     });
 }
@@ -256,7 +257,10 @@ impl Coop {
     pub fn invite(&self, scope: Scope) -> String {
         if self.side.kept.lock().unwrap().beacon.is_empty() { self.side.edit(|k| k.beacon = ork_core::hex(&ork_core::random_bytes(16))); }
         let (id, secret): (String, Secret) = self.host.invite(scope);
-        Door { id, secret, host: self.side.computer(), addresses: addresses(), beacon: beacon_key() }.link()
+        let link = Door { id, secret, host: self.side.computer(), addresses: addresses(), beacon: beacon_key() }.link();
+        #[cfg(feature = "inspection")]
+        if let Some(file) = std::env::var_os("ORK_COOP_INVITE") { let _ = std::fs::write(file, &link); }
+        link
     }
 
     /// Enters by `link`: true when it is one.
@@ -306,6 +310,9 @@ pub fn route(method: &str, args: &[Value], local: &dyn Fn(Vec<Value>) -> Result<
 
 /// The host of workspace or card `id`, when it is of another computer.
 pub fn of(id: &str) -> Option<Arc<Guest>> { if id.is_empty() { None } else { get()?.of(id) } }
+
+/// Whether the window shows a workspace of another computer: what it says is not this person's.
+pub fn showing() -> bool { get().is_some_and(|c| c.active.lock().unwrap().is_some()) }
 
 /// The remote workspace shown and `card`, for what names only a card.
 pub fn place(card: &str) -> Option<(String, String)> { Some((get()?.active.lock().unwrap().clone()?, card.to_owned())) }
