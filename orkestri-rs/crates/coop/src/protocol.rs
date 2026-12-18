@@ -20,8 +20,10 @@ pub enum ToHost {
     Watch { terminal: String },
     Unwatch { terminal: String },
     Type { terminal: String, data: String },
-    /// A picture of the workspace by the name the document gives it.
+    /// The picture of a card: a file's, the n-th of an album (`<card>/<n>`), or a page as it is now.
     Picture { workspace: String, name: String },
+    /// Something done to a card that is no change of the document: a cell run, a press or a key on a page (`policy::act`).
+    Act { workspace: String, card: String, what: Value },
     /// Where the guest's pointer is on the canvas of a workspace; None when it left.
     Pointer { workspace: String, at: Option<(f32, f32)> },
     Ping,

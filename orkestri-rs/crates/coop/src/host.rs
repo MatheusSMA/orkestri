@@ -30,6 +30,12 @@ pub trait Desk: Send + Sync + 'static {
     fn addresses(&self) -> Vec<String>;
     /// The book changed: it is kept.
     fn keep(&self, book: &Book);
+    /// The picture of card `card` of workspace `document` (JPEG or PNG), `index` the n-th of an album. May take a while.
+    fn picture(&self, _document: &Value, _card: &str, _index: usize) -> Option<Vec<u8>> { None }
+    /// `what` (allowed already, `policy::act`) done to a card.
+    fn act(&self, _document: &Value, _card: &str, _what: &Value) {}
+    /// What the notebook cells of a workspace print while they run, by card.
+    fn cells(&self, _document: &Value) -> Value { json!({}) }
     /// One line of the log: who, and what.
     fn log(&self, _member: &str, _what: &str) {}
     /// Who is connected, or where a pointer is, changed: the window draws again.
@@ -49,6 +55,8 @@ struct Guest {
     out: Outbox,
     /// The workspaces it has open, as it was last sent each.
     open: Mutex<HashMap<String, Value>>,
+    /// What the cells of a workspace were last said to print.
+    cells: Mutex<HashMap<String, Value>>,
     /// The terminals it wants to see, running or not.
     watched: Mutex<HashMap<String, Arc<Mutex<Terminal>>>>,
     /// Where its pointer is: the workspace and the place.
@@ -85,7 +93,28 @@ impl Host {
                 for id in ids { host.refresh(&id, None); }
             }
         }).expect("a thread");
+        let me = host.me.clone();
+        std::thread::Builder::new().name("coop-cells".into()).spawn(move || loop {
+            std::thread::sleep(Duration::from_millis(250));
+            let Some(host) = me.upgrade() else { return };
+            host.say_cells();
+        }).expect("a thread");
         host
+    }
+
+    /// What running cells print, to who has their workspace open, when it changed.
+    fn say_cells(&self) {
+        for g in self.of(None).iter().filter(|g| g.out.waiting() < BEHIND) {
+            let open: Vec<String> = g.open.lock().unwrap().keys().cloned().collect();
+            for id in open {
+                let Some(w) = self.seen.lock().unwrap().get(&id).cloned() else { continue };
+                let now = self.desk.cells(&w);
+                let mut cells = g.cells.lock().unwrap();
+                if *cells.get(&id).unwrap_or(&json!({})) == now { continue; }
+                g.out.send(&ToGuest::Event { name: "cells".into(), payload: json!({ "workspace": id, "cells": now }) });
+                cells.insert(id, now);
+            }
+        }
     }
 
     // ---- what the window asks ----
@@ -294,7 +323,7 @@ impl Host {
             out.close();
             return None;
         };
-        let g = Arc::new(Guest { member: member.clone(), out: out.clone(), open: Mutex::default(), watched: Mutex::default(), pointer: Mutex::default() });
+        let g = Arc::new(Guest { member: member.clone(), out: out.clone(), open: Mutex::default(), cells: Mutex::default(), watched: Mutex::default(), pointer: Mutex::default() });
         out.send(&ToGuest::Welcome { protocol: PROTOCOL, app: self.desk.version(), host: self.desk.name(), name: name.into(), member, secret: secret.map(|s| B64.encode(s)), addresses: self.desk.addresses() });
         self.list_to(&g);
         self.guests.lock().unwrap().push(g.clone());
@@ -362,6 +391,23 @@ impl Host {
                 let (ok, error) = match answer { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
                 g.out.send(&ToGuest::Answer { id, ok, error });
             }
+            ToHost::Picture { workspace, name } => {
+                // On a thread of its own: a page may take seconds, and what it types next does not wait for it.
+                let (me, g) = (self.me.clone(), g.clone());
+                let _ = std::thread::Builder::new().name("coop-picture".into()).spawn(move || {
+                    let Some(host) = me.upgrade() else { return };
+                    let (card, index) = name.split_once('/').map_or((name.as_str(), 0), |(c, i)| (c, i.parse().unwrap_or(0)));
+                    let data = host.card_of(&g, &workspace, card, |kind| policy::picture(kind)).and_then(|w| host.desk.picture(&w, card, index)).filter(|p| p.len() < 12 << 20);
+                    g.out.send(&ToGuest::Picture { workspace, name: name.clone(), data: data.map(|d| B64.encode(d)) });
+                });
+            }
+            ToHost::Act { workspace, card, what } => {
+                let Some(w) = self.card_of(g, &workspace, &card, |kind| policy::act(kind, &what)) else { return };
+                let name = self.book.lock().unwrap().members.get(&g.member).map(|m| m.name.clone()).unwrap_or_default();
+                // Presses and keys are not written down one by one, and what is typed never is.
+                if let Some(k) = what.as_object().and_then(|o| o.keys().next()).filter(|k| !matches!(k.as_str(), "mouse" | "key" | "text")) { self.desk.log(&name, &format!("{k} {card}")); }
+                self.desk.act(&w, &card, &what);
+            }
             ToHost::Watch { terminal } => {
                 if !self.place(&terminal).is_some_and(|w| self.caps(&g.member, w["id"].as_str().unwrap_or("")).is_some()) { return; }
                 let t: Arc<Mutex<Terminal>> = g.watched.lock().unwrap().entry(terminal.clone()).or_default().clone();
@@ -373,6 +419,14 @@ impl Host {
             }
             _ => {}
         }
+    }
+
+    /// The workspace of card `card` as it is now, when `g` may do to it what `need` says of its kind.
+    fn card_of(&self, g: &Guest, workspace: &str, card: &str, need: impl Fn(&str) -> Option<policy::Need>) -> Option<Value> {
+        let caps = self.caps(&g.member, workspace)?;
+        let w = self.desk.workspace(workspace)?;
+        let node = w["nodes"].as_array()?.iter().find(|n| n["id"] == card && n["isRedacted"] != true)?;
+        policy::allows(caps, need(node["content"]["kind"].as_str()?)).then_some(w)
     }
 
     /// A method asked by a guest: checked against the workspace as it is now and run as the window runs it. What a guest

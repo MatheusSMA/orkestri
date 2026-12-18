@@ -119,6 +119,24 @@ fn card(kind: &str) -> Need {
     }
 }
 
+/// What `what` (the one key of a `ToHost::Act`) takes on a card of `kind`; None: there is no such thing.
+pub fn act(kind: &str, what: &Value) -> Option<Need> {
+    let name = what.as_object().filter(|o| o.len() == 1)?.keys().next()?.as_str();
+    match (kind, name) {
+        ("notebookCell", "run" | "interrupt" | "restart") => Some(Notebooks),
+        ("portal", "mouse" | "key" | "text") => Some(Total),
+        _ => None,
+    }
+}
+
+/// What seeing the picture of a card of `kind` takes. A page may be signed in as the person: only full control sees it.
+pub fn picture(kind: &str) -> Option<Need> {
+    match kind { "file" | "album" => Some(See), "portal" => Some(Total), _ => None }
+}
+
+/// Whether a member with `caps` may do what takes `need`.
+pub fn allows(caps: Caps, need: Option<Need>) -> bool { need.is_some_and(|n| caps.has(n)) }
+
 /// Whether a member with `caps` may run `method` with `args` on `document` (the workspace as it is now, in the window's
 /// shape). What the arguments name must be in that workspace.
 pub fn check(method: &str, args: &[Value], document: &Value, caps: Caps) -> Result<(), &'static str> {
@@ -208,6 +226,8 @@ pub fn shown(document: &Value, caps: Caps) -> Value {
                 if note.get("storageMode").is_some_and(|m| m["kind"] != "managed") { note.insert("storageMode".into(), json!({ "kind": "external" })); }
                 note.into()
             }
+ "album" => json!({ "name": c["name"], "count": c["images"].as_array().map_or(0, Vec::len) }),
+            "fileTree" if caps.files || caps.total => c.clone(),
             "notebookCell" | "noteStack" | "band" | "textBlock" | "tasks" | "checklist" => c.clone(),
             _ => json!({ "id": c["id"], "name": c["name"] }),
         };
@@ -291,6 +311,15 @@ mod tests {
         assert!(!may("node.duplicate", json!(["w", "t", null]), CANVAS) && may("node.duplicate", json!(["w", "n", null]), CANVAS));
         assert!(!may("node.deleteMany", json!(["w", ["n", "t"]]), CANVAS) && may("node.deleteMany", json!(["w", ["n", "s"]]), CANVAS));
         assert!(!may("node.deleteMany", json!(["w", ["g"]]), CANVAS), "the terminal in the band goes with it");
+    }
+
+    #[test]
+    fn what_is_done_to_a_card_takes_its_own_permission() {
+        let run = json!({ "run": ["c"] });
+        assert!(allows(Caps { notebooks: true, ..Caps::SEE }, act("notebookCell", &run)) && !allows(TERM, act("notebookCell", &run)));
+        assert!(allows(Caps::TOTAL, act("portal", &json!({ "text": "x" }))) && !allows(TERM, act("portal", &json!({ "text": "x" }))));
+        for (kind, what) in [("portal", run.clone()), ("terminal", json!({ "text": "x" })), ("notebookCell", json!({ "run": [], "text": "x" })), ("notebookCell", json!("run"))] { assert!(!allows(Caps::TOTAL, act(kind, &what)), "{kind} {what}"); }
+        assert!(allows(Caps::SEE, picture("file")) && !allows(TERM, picture("portal")) && !allows(Caps::TOTAL, picture("bot")));
     }
 
     #[test]

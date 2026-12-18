@@ -15,6 +15,9 @@ use std::time::{Duration, Instant};
 const W: &str = "11111111-aaaa-4aaa-8aaa-111111111111";
 const OTHER: &str = "22222222-aaaa-4aaa-8aaa-222222222222";
 const NOTE: &str = "33333333-aaaa-4aaa-8aaa-333333333333";
+const CELL: &str = "66666666-aaaa-4aaa-8aaa-666666666666";
+const FILE: &str = "77777777-aaaa-4aaa-8aaa-777777777777";
+const PAGE: &str = "88888888-aaaa-4aaa-8aaa-888888888888";
 const TERM: &str = "44444444-aaaa-4aaa-8aaa-444444444444";
 
 // ---- the host's computer ----
@@ -58,6 +61,9 @@ impl Desk for Pc {
     fn name(&self) -> String { "PC da sala".into() }
     fn version(&self) -> String { "0.0.0".into() }
     fn addresses(&self) -> Vec<String> { vec![] }
+    fn picture(&self, _: &Value, card: &str, index: usize) -> Option<Vec<u8>> { Some(format!("{card}#{index}").into_bytes()) }
+    fn act(&self, _: &Value, card: &str, what: &Value) { self.calls.lock().unwrap().push(format!("{card} {what}")); }
+    fn cells(&self, _: &Value) -> Value { let n = *self.n.lock().unwrap(); if n == 0 { json!({}) } else { json!({ CELL: { "running": true, "n": n } }) } }
     fn keep(&self, book: &Book) { *self.kept.lock().unwrap() = Some(book.clone()); }
 }
 impl Pc {
@@ -329,6 +335,30 @@ fn the_connection_goes_and_comes_back_and_both_end_the_same() {
     assert!(slowest < Duration::from_millis(20), "{slowest:?}");
     let plain = |v: &Value| { let mut n = v["nodes"].clone(); for n in n.as_array_mut().unwrap() { n["id"] = json!(n["id"].as_str().unwrap().rsplit_once("coop-").map_or(n["id"].as_str().unwrap().to_owned(), |(_, r)| r[9..].to_owned())); n["content"]["stickyNote"]["id"] = json!(0); n["content"]["terminal"] = json!(0); } n };
     until("the same on both", || plain(&seen(&g, &w["id"])) == plain(&pc.workspaces()[0]) && pc.workspaces()[0]["nodes"].as_array().unwrap().len() == 22);
+    g.stop();
+}
+
+#[test]
+fn cells_run_there_pictures_come_and_a_page_is_only_for_full_control() {
+    let (pc, host, road) = pc();
+    for (id, kind) in [(CELL, "notebookCell"), (FILE, "file"), (PAGE, "portal")] { pc.does("node.create", json!([W, { "id": id, "frame": {}, "content": { "kind": kind, kind: { "id": id, "name": "x", "sourcePath": "SEGREDO" } } }])); }
+    let seat = laptop();
+    let g = online(&seat, &host, &road, only(Caps { notebooks: true, ..Caps::SEE }));
+    let w = opened(&g, "Formify");
+    let id = w["id"].as_str().unwrap();
+    let named = |kind: &str| card(&w, kind)["id"].as_str().unwrap().to_owned();
+    let (cell, file, page) = (named("notebookCell"), named("file"), named("portal"));
+    until("what the cell prints", || g.cell(&cell).is_some_and(|c| c["running"] == true));
+    until("the picture", || g.picture(id, &file, None).is_some_and(|p| **p == *format!("{FILE}#0").as_bytes()));
+    assert!(g.picture(id, &page, None).is_none());
+    g.act(id, &page, json!({ "text": "senha" }));
+    g.act(id, &cell, json!({ "run": [cell] }));
+    until("it ran", || pc.calls.lock().unwrap().iter().any(|c| *c == format!("{CELL} {}", json!({ "run": [CELL] }))));
+    std::thread::sleep(Duration::from_millis(200));
+    assert!(g.picture(id, &page, None).is_none() && !pc.calls.lock().unwrap().iter().any(|c| c.contains("senha")));
+    let member = host.present()[0].member.clone();
+    host.permit(&member, W, Some(Caps::TOTAL));
+    until("the page, with full control", || g.picture(id, &page, Some(Duration::from_millis(20))).is_some());
     g.stop();
 }
 

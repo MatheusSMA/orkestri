@@ -86,7 +86,11 @@ struct State {
     answers: HashMap<u64, Sender<Result<Value, String>>>,
     feeds: HashMap<String, Feed>,
     pointers: HashMap<String, Pointer>,
-    pictures: HashMap<(String, String), Option<Vec<u8>>>,
+    pictures: HashMap<(String, String), Arc<Vec<u8>>>,
+    /// When each picture was asked for, and whether it came.
+    asked: HashMap<(String, String), (Instant, bool)>,
+    /// What running cells print, by card (as it is named here).
+    cells: HashMap<String, Value>,
     /// The files of the notes whose words changed since the window was last told.
     words: Vec<(String, String)>,
 }
@@ -281,6 +285,10 @@ impl Guest {
             crate::policy::Place::Terminal => self.state.lock().unwrap().active.clone().unwrap_or_default(),
         };
         let ask = self.next.fetch_add(1, SeqCst);
+        // A folder or a file opened in a tree of the host is the one thing the window waits for, a moment.
+        let file = matches!(method, "file.list" | "file.read" | "file.search" | "file.write" | "file.delete");
+        let most = Duration::from_millis(if wait { 30_000 } else { 2_500 });
+        let wait = wait || file;
         let told = {
             let mut s = self.state.lock().unwrap();
             if s.status != Some(Status::Online) { return Err("coop: offline".into()); }
@@ -302,7 +310,7 @@ impl Guest {
         };
         match told {
             Some(told) => {
-                let answer = told.recv_timeout(Duration::from_secs(30)).unwrap_or_else(|_| Err("coop: no answer".into()))?;
+                let answer = told.recv_timeout(most).unwrap_or_else(|_| Err("coop: no answer".into()))?;
                 if answer.get("generation").is_some() { self.one(&workspace) } else { Ok(answer) }
             }
             None => self.one(&workspace),
@@ -339,13 +347,23 @@ impl Guest {
         self.say(&ToHost::Pointer { workspace: self.plain(id), at });
     }
 
-    /// Picture `name` of workspace `id`: asked for once; None until it came, Some(None) when the host has none.
-    pub fn picture(&self, id: &str, name: &str) -> Option<Option<Vec<u8>>> {
-        let key = (self.plain(id), name.to_owned());
-        if let Some(p) = self.state.lock().unwrap().pictures.get(&key) { return Some(p.clone()); }
-        self.say(&ToHost::Picture { workspace: key.0, name: key.1 });
-        None
+    /// Picture `name` (a card, or `<card>/<n>`) of workspace `id`, the last that came. Asked for once, or again `every`
+    /// so long after the one before came (a page as it is now).
+    pub fn picture(&self, id: &str, name: &str, every: Option<Duration>) -> Option<Arc<Vec<u8>>> {
+        let key = (self.plain(id), self.plain(name));
+        let (last, ask) = {
+            let mut s = self.state.lock().unwrap();
+            let ask = s.status == Some(Status::Online) && s.asked.get(&key).is_none_or(|(at, came)| every.is_some_and(|e| at.elapsed() >= if *came { e } else { Duration::from_secs(10) }));
+            if ask { s.asked.insert(key.clone(), (Instant::now(), false)); }
+            (s.pictures.get(&key).cloned(), ask)
+        };
+        if ask { self.say(&ToHost::Picture { workspace: key.0, name: key.1 }); }
+        last
     }
+    /// `what` done to card `card` of workspace `id`.
+    pub fn act(&self, id: &str, card: &str, what: Value) { self.say(&ToHost::Act { workspace: self.plain(id), card: self.plain(card), what: self.outward(what) }); }
+    /// What cell `card` prints while it runs there.
+    pub fn cell(&self, card: &str) -> Option<Value> { self.state.lock().unwrap().cells.get(card).cloned() }
 
     // ---- the copy ----
 
@@ -468,6 +486,8 @@ impl Guest {
             let mut s = self.state.lock().unwrap();
             s.out = None;
             s.pointers.clear();
+            s.asked.clear();
+            s.cells.clear();
             for (_, tell) in s.answers.drain() { let _ = tell.send(Err("coop: offline".into())); }
             if s.status == Some(Status::Online) { s.status = Some(Status::Offline); }
             let ids: Vec<String> = s.copies.iter().filter(|(_, c)| !c.ahead.is_empty()).map(|(id, _)| id.clone()).collect();
@@ -544,7 +564,20 @@ impl Guest {
                 self.seat.moved();
             }
             ToGuest::Picture { workspace, name, data } => {
-                self.state.lock().unwrap().pictures.insert((workspace, name), data.and_then(|d| B64.decode(d).ok()));
+                {
+                    let mut s = self.state.lock().unwrap();
+                    let key = (workspace, name);
+                    if let Some(a) = s.asked.get_mut(&key) { a.1 = true; }
+                    match data.and_then(|d| B64.decode(d).ok()) { Some(p) => drop(s.pictures.insert(key, Arc::new(p))), None => drop(s.pictures.remove(&key)) }
+                }
+                self.seat.moved();
+            }
+            ToGuest::Event { name, payload } if name == "cells" => {
+                {
+                    let mut s = self.state.lock().unwrap();
+                    let cells = payload["cells"].as_object().into_iter().flatten().map(|(id, v)| (self.named(id, &s.native), v.clone())).collect();
+                    s.cells = cells;
+                }
                 self.seat.moved();
             }
             ToGuest::Event { .. } | ToGuest::Pong => {}
