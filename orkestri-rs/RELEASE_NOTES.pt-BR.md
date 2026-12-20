@@ -6,7 +6,7 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
-## 0.1.179 (2026-12-18)
+## 0.1.179 (2026-12-20)
 
 ### New
 - Coop: abra em outro computador um workspace que roda neste, ao lado dos workspaces de lá. Terminais, agentes, notebooks, arquivos e páginas continuam rodando aqui; lá você vê tudo ao vivo, digita e trabalha. Configurações › Wire › Coop pareia outro computador seu; botão direito em um workspace › Compartilhar convida alguém.
