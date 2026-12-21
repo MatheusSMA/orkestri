@@ -13,7 +13,9 @@ $env:CARGO_TARGET_DIR = $Target
 # The paths of this machine (user name, folders) stay out of the binaries: rustc writes source paths into panic messages.
 $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE '.cargo' }
 $rustup = if ($env:RUSTUP_HOME) { $env:RUSTUP_HOME } else { Join-Path $env:USERPROFILE '.rustup' }
-$env:RUSTFLAGS = "--remap-path-prefix=$cargoHome=cargo --remap-path-prefix=$rustup=rustup --remap-path-prefix=$(Split-Path $rs)=src"
+# Own (BUGS #628): the C runtime is linked in (crt-static), so a fresh Windows without the Visual C++ Redistributable
+# runs the app, the command and the installer (it said "VCRUNTIME140.dll was not found").
+$env:RUSTFLAGS = "-C target-feature=+crt-static --remap-path-prefix=$cargoHome=cargo --remap-path-prefix=$rustup=rustup --remap-path-prefix=$(Split-Path $rs)=src"
 cargo build --release -p orkestri @(if ($Features) { '--features', $Features })
 if ($LASTEXITCODE) { throw 'Orkestri.exe not built' }
 $env:CARGO_TARGET_DIR = "$Target-core"

@@ -20,6 +20,11 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.180 (2026-12-21)
+
+### Fixes
+- Orkestri opens on a freshly installed Windows: it no longer asks for VCRUNTIME140.dll (the Visual C++ runtime now comes inside the app).
+
 ## 0.1.179 (2026-12-20)
 
 ### New
