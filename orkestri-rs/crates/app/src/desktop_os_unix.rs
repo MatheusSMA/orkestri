@@ -159,7 +159,8 @@ pub fn raise(_window: isize) {
     crate::bridge::repaint();
 }
 
-/// The quit question in zenity's box (its "don't ask again" box is not offered: answered as unchecked).
+/// The quit question in zenity's box. It has no check box: "don't ask again" is a third button, which ends the app too
+/// (Own, BUGS #632).
 pub fn confirm(question: &Value, _owner: isize) -> (bool, bool) {
     let text = |key: &str| question[key].as_str().unwrap_or_default().to_owned();
     let buttons: Vec<String> = question["buttons"].as_array().into_iter().flatten().filter_map(|b| b.as_str().map(str::to_owned)).collect();
@@ -167,7 +168,10 @@ pub fn confirm(question: &Value, _owner: isize) -> (bool, bool) {
     let yes = (0..buttons.len()).find(|&i| i != cancel).and_then(|i| buttons.get(i)).cloned().unwrap_or_else(|| "OK".into());
     let no = buttons.get(cancel).cloned().unwrap_or_else(|| "Cancel".into());
     let message = [text("message"), text("detail")].into_iter().filter(|s| !s.is_empty()).collect::<Vec<_>>().join("\n\n");
-    match run("zenity", &["--question", &format!("--title={}", text("title")), &format!("--text={message}"), &format!("--ok-label={yes}"), &format!("--cancel-label={no}")]) {
+    let again = format!("{yes} ({})", text("checkboxLabel").to_lowercase());
+    match run("zenity", &["--question", &format!("--extra-button={again}"), &format!("--title={}", text("title")), &format!("--text={message}"), &format!("--ok-label={yes}"), &format!("--cancel-label={no}")]) {
+        // An extra button answers its own text, with the code of a cancel.
+        Ok(out) if String::from_utf8_lossy(&out.stdout).trim() == again => (true, true),
         Ok(out) => (out.status.success(), false),
         // No box to ask in: the app ends as asked.
         Err(_) => (true, false),

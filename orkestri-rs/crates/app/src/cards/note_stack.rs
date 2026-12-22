@@ -13,7 +13,7 @@
 use super::tools::{self, Bar, pick};
 use super::{Ask, Card, sticky_note};
 use crate::menu::Item;
-use crate::{App, dialog, draw};
+use crate::{App, draw};
 use crate::draw::sans;
 use eframe::egui::{self, Align2, Color32, Id, Pos2, Rect, Sense, Stroke, Ui, Vec2};
 use serde_json::{Value, json};
@@ -311,9 +311,8 @@ fn tab_menu(app: &mut App, ui: &mut Ui, card: &Card, node_id: &str, page: &Value
 fn ask_delete(app: &mut App, ui: &mut Ui, workspace: &str, node_id: &str) {
     let id = Id::NULL.with(("stack-ask-delete", node_id));
     let Some(page) = ui.data(|d| d.get_temp::<String>(id)) else { return };
-    let title = pick(app, "Excluir este item?", "Delete this item?");
-    let (body, go, cancel) = (app.texts.get("deleteItemsBody"), app.texts.get("delete"), app.texts.get("cancel"));
-    if let Some(answer) = dialog::confirm(app, ui, id.with("box"), title, body, go, cancel) {
+    // Own (BUGS #632): as any card's: "Confirmar antes de excluir" off deletes at once.
+    if let Some(answer) = crate::canvas::confirm_delete(app, ui, id.with("box"), 1) {
         ui.data_mut(|d| d.remove::<String>(id));
         if answer {
             let _ = app.store.change("node.deleteMany", workspace, vec![json!([page])]);

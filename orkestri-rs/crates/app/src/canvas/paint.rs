@@ -1692,7 +1692,7 @@ pub(crate) fn confirm_delete(app: &mut App, ui: &egui::Ui, id: Id, count: usize)
     }
     let x = app.texts;
     let title = delete_title(x.get("deleteItemsTitle"), count);
-    crate::dialog::confirm(app, ui, id, &title, x.get("deleteItemsBody"), x.get("delete"), x.get("cancel"))
+    crate::dialog::ask(app, ui, id, &title, x.get("deleteItemsBody"), x.get("delete"), x.get("cancel"), Some("confirmFileDelete"))
 }
 
 #[cfg(test)]

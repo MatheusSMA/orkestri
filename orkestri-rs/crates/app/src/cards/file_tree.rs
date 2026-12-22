@@ -407,7 +407,7 @@ fn delete_question(app: &mut App, ui: &mut Ui, card: &Card, node: &str, f: &Valu
     let Some(path) = ui.data(|d| d.get_temp::<Option<String>>(asking_id)).flatten() else { return };
     let body = app.texts.call("deleteFileBody", &[base_name(&path)]);
     let (title, go, cancel) = (app.texts.get("deleteFileTitle"), app.texts.get("moveToBin"), app.texts.get("cancel"));
-    if let Some(answer) = dialog::confirm(app, ui, asking_id.with("box"), title, &body, go, cancel) {
+    if let Some(answer) = dialog::ask(app, ui, asking_id.with("box"), title, &body, go, cancel, Some("confirmFileDelete")) {
         ui.data_mut(|d| d.remove::<Option<String>>(asking_id));
         if answer {
             erase(app, ui, card, node, f, &path);

@@ -68,6 +68,15 @@ pub fn paper(ui: &egui::Ui, rect: Rect, color: Color32) {
 
 /// ConfirmDialog: `.ork-dialog`, the title, the body, Cancel and the button that goes ahead.
 pub fn confirm(app: &mut App, ui: &egui::Ui, id: Id, title: &str, body: &str, go: &str, cancel: &str) -> Option<bool> {
+    ask(app, ui, id, title, body, go, cancel, None)
+}
+
+/// The same with "Não perguntar novamente" under the body: going ahead with it ticked turns the preference `off` off.
+#[allow(clippy::too_many_arguments)]
+pub fn ask(app: &mut App, ui: &egui::Ui, id: Id, title: &str, body: &str, go: &str, cancel: &str, off: Option<&str>) -> Option<bool> {
+    let ticked = id.with("again");
+    let mut again = ui.data(|d| d.get_temp::<bool>(ticked)).unwrap_or(false);
+    let again_text = if app.texts.english { "Don't ask again" } else { "Não perguntar novamente" };
     let t = app.theme;
     // Its width is what its content needs, between 320 and 480 (min-width, max-width), with 16 of padding and a border.
     let wide = |text: &str| draw::width(ui, text, sans(11.5, 400.0)) + 22.0;
@@ -86,6 +95,12 @@ pub fn confirm(app: &mut App, ui: &egui::Ui, id: Id, title: &str, body: &str, go
         y += lines(ui, left, y, inner, 19.6, title, sans(14.0, 600.0), t.fg) + 10.0;
         // The body's 12 below and the actions' 4 above collapse to 12.
         y += lines(ui, left, y, inner, 18.2, body, sans(13.0, 400.0), t.fg_muted) + 12.0;
+        if off.is_some() {
+            let hit = Rect::from_min_size(Pos2::new(left, y), Vec2::new(19.0 + draw::width(ui, again_text, sans(12.0, 400.0)), 18.0));
+            checkbox(&t, ui, ticked.with("box"), Pos2::new(left, y + 2.5), hit, &mut again, true);
+            lines(ui, left + 19.0, y, inner - 19.0, 18.0, again_text, sans(12.0, 400.0), t.fg_muted);
+            y += 18.0 + 14.0;
+        }
         let go_rect = Rect::from_min_size(Pos2::new(rect.right() - 17.0 - wide(go), y), Vec2::new(wide(go), 28.1));
         let cancel_rect = Rect::from_min_size(Pos2::new(go_rect.left() - 8.0 - wide(cancel), y), Vec2::new(wide(cancel), 28.1));
         for (r, text, ink, value) in [(cancel_rect, cancel, t.fg, false), (go_rect, go, t.destructive, true)] {
@@ -95,7 +110,12 @@ pub fn confirm(app: &mut App, ui: &egui::Ui, id: Id, title: &str, body: &str, go
         }
         y + 28.1 + 17.0 - rect.top()
     });
-    if closed { Some(false) } else { answer }
+    let answer = if closed { Some(false) } else { answer };
+    ui.data_mut(|d| if answer.is_some() { d.remove::<bool>(ticked); } else { d.insert_temp(ticked, again); });
+    if answer == Some(true) && again && let Some(key) = off {
+        let _ = app.store.set_preferences(serde_json::json!({ key: false }));
+    }
+    answer
 }
 
 /// The head of a sheet (`.ork-terminal-dialog header`): Cancel at the left, the title in the middle, the action at the right.
