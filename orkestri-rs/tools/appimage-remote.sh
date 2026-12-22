@@ -8,7 +8,7 @@
 set -euo pipefail
 src="$(cd "$(dirname "$0")/.." && pwd)"
 host="${ORK_LINUX_HOST:-orkestri-build}"
-tar -C "$src" --exclude=./target --exclude='./target-*' --exclude=./dist --exclude=./android/build --exclude=./android/libs --exclude=./.git --exclude=./relay -czf - . \
+tar -C "$src" --exclude=./target --exclude='./target-*' --exclude=./dist --exclude='./dist-*' --exclude=./android/build --exclude=./android/libs --exclude=./.git --exclude=./relay -czf - . \
     | ssh "$host" 'rm -rf ~/11docker/containers/orkestri-build/src && mkdir -p ~/11docker/containers/orkestri-build/src && tar -C ~/11docker/containers/orkestri-build/src -xzf -'
 ssh "$host" 'cd ~/11docker/containers/orkestri-build/src && docker build -q -t orkestri-linux-build -f tools/linux-build.Dockerfile tools >/dev/null \
     && docker run --rm -v orkestri-root:/root -v "$HOME/11docker/containers/orkestri-build/src:/src" orkestri-linux-build \
