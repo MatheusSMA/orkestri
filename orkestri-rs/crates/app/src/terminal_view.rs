@@ -338,6 +338,9 @@ pub fn key_bytes(key: Key, m: Modifiers, app_cursor: bool) -> Option<String> {
     })
 }
 
+/// A path as a shell and the agents read one.
+pub fn quoted(path: &str) -> String { format!("'{}'", path.replace('\'', r"'\''")) }
+
 /// What a paste sends (xterm `prepareTextForTerminal` + `bracketTextForPaste`): line ends as carriage returns, wrapped
 /// in the paste brackets when the program asked for them.
 pub fn paste_bytes(text: &str, bracketed: bool) -> String {
@@ -642,6 +645,10 @@ impl View {
                         // shell as a paste: Claude Code got nothing).
                         Event::Paste(text) => typed.push_str(&paste_bytes(text, mode.contains(TermMode::BRACKETED_PASTE))),
                         // Own (BUGS #164): Ctrl+V of a picture: the program reads the clipboard on its paste-image key.
+                        // Own (BUGS #634): of another computer's terminal: that clipboard is not this one; the picture goes there.
+                        Event::PasteImage(image) if crate::coop::of(id).is_some() => {
+                            if let Some(file) = crate::cards::terminal::composer::png_in(&crate::coop::waiting_room(), image) { crate::coop::paste_files(id, manager, vec![file]); }
+                        }
                         Event::PasteImage(_) => typed.push_str(if look.alt_image_paste { "\x1bv" } else { "\x16" }),
                         _ => {}
                     }
@@ -653,8 +660,9 @@ impl View {
                 let pasted = events.iter().any(|e| matches!(e, Event::Paste(_) | Event::PasteImage(_)));
                 if ((down && !self.paste_down) || injected) && !pasted {
                     let files = self.files.unwrap_or(crate::desktop_host::os::clipboard_files)();
-                    if !files.is_empty() {
-                        let quoted: Vec<String> = files.iter().map(|f| format!("'{}'", f.replace('\'', r"'\''"))).collect();
+                    if !files.is_empty() && crate::coop::of(id).is_some() { crate::coop::paste_files(id, manager, files); }
+                    else if !files.is_empty() {
+                        let quoted: Vec<String> = files.iter().map(|f| quoted(f)).collect();
                         typed.push_str(&paste_bytes(&quoted.join(" "), mode.contains(TermMode::BRACKETED_PASTE)));
                     }
                 }

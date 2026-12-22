@@ -519,6 +519,7 @@ impl eframe::App for App {
         // Own (BUGS #188): the portals of every workspace kept open in the background.
         let kept = self.store.state.workspaces.iter().flat_map(|w| w["nodes"].as_array().into_iter().flatten())
             .filter(|n| n["content"]["portal"]["keepInBackground"] == true).filter_map(|n| n["id"].as_str().map(str::to_owned)).collect();
+        cards::portal::behind(self, ui);
         crashlog::at("webview::frame");
         webview::frame(ui, _frame, &kept);
         crashlog::at("servo_view::pump");

@@ -28,6 +28,15 @@ outside a bullet list, or an extension bullet without its id.
 - Select text for a bar with bold, italic, underline, strikethrough, code, link and colours.
 - Beside each block, `+` makes a new one and the grip moves it by dragging or opens its options. Tab nests a block.
 - A new note is ready to type in, without a click.
+- Portals show in a shared workspace: a new "Portals" permission lets someone see and use the pages, even while you are in another workspace or minimised. Update both computers.
+- The question before deleting a card has "Don't ask again".
+
+### Fixes
+- Shared workspace: pictures and files pasted from your computer reach the other one (terminal, chat and canvas), and copy, cut and paste work in its portals. Update both computers.
+- Linux: Claude's usage shows again beside Codex's.
+- Linux: the question before quitting can be turned off in the question itself.
+- Deleting a note of a binder no longer asks when the confirmation is off.
+- Linux: the plain terminal is called "Terminal" instead of "Shell".
 
 ## 0.1.180 (2026-12-21)
 

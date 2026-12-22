@@ -59,6 +59,9 @@ pub struct Want {
     pub keep: bool,
     /// Own (owner request 2026-11-24): the page's own zoom (its card's `pageZoom`).
     pub page_zoom: f64,
+    /// Own (BUGS #630): someone on another computer looks at it: it is made and runs even while nothing of it shows here
+    /// (its card off the screen or covered; with an empty `clip`, no card at all).
+    pub behind: bool,
 }
 
 pub enum Act {
@@ -622,6 +625,11 @@ pub fn want(w: Want) {
     VIEWS.with_borrow_mut(|v| v.wanted.push(w));
 }
 
+/// Whether a card asked for its page this frame.
+pub fn wanted(node: &str) -> bool {
+    VIEWS.with_borrow(|v| v.wanted.iter().any(|w| w.node == node))
+}
+
 pub(crate) fn webview_of(node: &str) -> Option<ICoreWebView2> {
     VIEWS.with_borrow(|v| v.live.get(node).and_then(|view| view.live.borrow().webview.clone()))
 }
@@ -942,7 +950,7 @@ pub fn frame(ui: &egui::Ui, frame: &mut eframe::Frame, kept: &std::collections::
             let open = ctx.graphics(|g| uncovered(g, &order, w.layer, w.fill, w.page, w.clip)).map(|(visible, shapes)| (visible, ctx.tessellate(shapes, scale)));
             if !views.live.contains_key(&w.node) {
                 // Nothing is made for a page that is not on screen.
-                let Some(env) = open.as_ref().and_then(|_| environment(views, &ctx)) else { continue };
+                let Some(env) = (open.is_some() || w.behind).then(|| environment(views, &ctx)).flatten() else { continue };
                 views.next += 1;
                 match View::new(&env, parent, w, views.next, &ctx) {
                     Ok(view) => drop(views.live.insert(w.node.clone(), view)),
@@ -956,7 +964,7 @@ pub fn frame(ui: &egui::Ui, frame: &mut eframe::Frame, kept: &std::collections::
         if !views.live.is_empty() {
             at_present(&ctx, "ork-webview-present", present);
         }
-        *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = wanted.iter().map(|w| w.node.clone()).collect();
+        *SHOWN.lock().unwrap_or_else(|e| e.into_inner()) = wanted.iter().filter(|w| w.clip.is_positive()).map(|w| w.node.clone()).collect();
         // Own (owner item 128): while pages that keep their logins are open, their session cookies each minute.
         if views.live.values().any(|view| view.live.borrow().keep) {
             if views.kept.is_none_or(|at| at.elapsed() >= KEEP_EVERY) {
@@ -1744,7 +1752,7 @@ impl View {
         if self.live.borrow().controller.is_none() {
             return;
         }
-        let shown = open.is_some();
+        let shown = open.is_some() || w.behind;
         let at = place(w.page, None, scale, masks).0;
         // The page is laid out at zoom 1 whatever the camera's: its size in px is the card's at zoom 1 (rounded to 1/64 px
         // first, so that a float's error never changes it).

@@ -30,7 +30,16 @@ pub struct Coop {
 }
 
 /// This Orkestri, as the host and the guest need it.
-struct Side { w: Arc<Wiring>, pages: Mutex<std::collections::HashMap<String, (f64, f64)>>, kept: Mutex<Kept>, log: Mutex<()>, notices: Mutex<Vec<(String, String)>> }
+struct Side { w: Arc<Wiring>, landed: Mutex<Vec<Landed>>, looked: Mutex<std::collections::HashMap<String, std::time::Instant>>, pages: Mutex<std::collections::HashMap<String, (f64, f64)>>, kept: Mutex<Kept>, log: Mutex<()>, notices: Mutex<Vec<(String, String)>> }
+
+/// The portals someone on another computer looks at: seen in the last minute (so a look at another workspace and back
+/// does not load the page again).
+pub fn looked_at() -> Vec<String> {
+    let Some(c) = get() else { return vec![] };
+    let mut looked = c.side.looked.lock().unwrap();
+    looked.retain(|_, at| at.elapsed().as_secs() < 60);
+    looked.keys().cloned().collect()
+}
 
 static COOP: OnceLock<Coop> = OnceLock::new();
 pub fn get() -> Option<&'static Coop> { COOP.get() }
@@ -69,9 +78,11 @@ fn small(bytes: &[u8]) -> Option<Vec<u8>> {
 }
 
 impl Side {
-    /// The page of portal `card` as it is now, when it is open here; its size is what a press on it is measured by.
+    /// The page of portal `card` as it is now; its size is what a press on it is measured by. None while it opens: it is
+    /// marked as looked at, and the window opens it behind (`looked_at`) when its card is not on this screen.
     fn page(&self, card: &str) -> Option<Vec<u8>> {
         use base64::Engine;
+        self.looked.lock().unwrap().insert(card.into(), std::time::Instant::now());
         let step = |s| self.w.page_step(card, s).ok();
         let size = step(crate::portal_ops::Step::Eval("[innerWidth, innerHeight]".into()))?;
         self.pages.lock().unwrap().insert(card.into(), (size[0].as_f64()?, size[1].as_f64()?));
@@ -92,6 +103,79 @@ impl Side {
     fn version(&self) -> String {
         include_str!("../../../../version.json").split("\"version\"").nth(1).and_then(|r| r.split('"').nth(1)).unwrap_or_default().to_owned()
     }
+}
+
+/// What is selected on a page, a password never.
+const SELECTED: &str = "(()=>{const a=document.activeElement;if(a&&/^(INPUT|TEXTAREA)$/.test(a.tagName)){if(a.type==='password')return '';return a.selectionStart==null?'':a.value.slice(a.selectionStart,a.selectionEnd)}return String(getSelection())})()";
+
+/// The name a file of another computer takes here: a new one, with what is harmless of its own.
+fn put_name(name: &str) -> String {
+    let last = name.rsplit(['/', '\\']).next().unwrap_or_default();
+    let kept: String = last.chars().map(|c| if c.is_alphanumeric() || matches!(c, '-' | '_' | '.') { c } else { '-' }).collect();
+    let kept = kept.trim_matches(['.', '-']);
+    let from = kept.char_indices().rev().nth(79).map_or(0, |(i, _)| i); // its end, which has the extension
+    format!("{}-{}", &ork_core::random_uuid()[..8], if kept.is_empty() { "arquivo" } else { &kept[from..] })
+}
+
+/// A file handed over to the other computer: for what (`to`: a composer's terminal, or a workspace's canvas), its place
+/// there, its place on the canvas and the file here.
+pub struct Landed { pub to: String, pub path: String, pub at: (f64, f64), pub from: String }
+
+/// The largest file handed over (a message holds 32 MB, a third of it lost to base64).
+const MOST: u64 = 20 << 20;
+
+/// Hands `files` of this computer over to the computer of `id` (a terminal or a workspace), on a thread; `then` gets the
+/// paths they have there.
+fn hand(id: &str, card: &str, files: Vec<String>, then: impl FnOnce(Vec<(String, String)>) + Send + 'static) {
+    use base64::Engine;
+    let (Some(guest), Some((workspace, _)), Some(c)) = (of(id), place(""), get()) else { return };
+    let (side, card) = (c.side.clone(), card.to_owned());
+    std::thread::spawn(move || {
+        let mut there = vec![];
+        for f in files {
+            let size = std::fs::metadata(&f).ok().filter(|m| m.is_file()).map(|m| m.len());
+            let name = std::path::Path::new(&f).file_name().unwrap_or_default().to_string_lossy().into_owned();
+            if size.is_none_or(|s| s > MOST) { Seat::notice(&*side, "not-sent", &name); continue; }
+            let Ok(bytes) = std::fs::read(&f) else { continue };
+            // A refusal is said by the guest as any other.
+            if let Ok(path) = guest.ask(&workspace, &card, json!({ "put": [name, base64::engine::general_purpose::STANDARD.encode(bytes)] })) && let Some(path) = path.as_str() { there.push((f, path.to_owned())); }
+        }
+        if !there.is_empty() { then(there); side.wake(); }
+    });
+}
+
+/// Files of this computer pasted in terminal `id` of another: handed over, then their paths there typed as a paste.
+pub fn paste_files(id: &str, manager: &Manager, files: Vec<String>) {
+    let (to, manager) = (id.to_owned(), manager.clone());
+    hand(id, id, files, move |there| {
+        let quoted: Vec<String> = there.iter().map(|(_, p)| crate::terminal_view::quoted(p)).collect();
+        let bracketed = manager.with_screen(&to, |term| term.mode().contains(ork_pty::alacritty_terminal::term::TermMode::BRACKETED_PASTE)).unwrap_or(false);
+        let _ = manager.write(&to, &crate::terminal_view::paste_bytes(&quoted.join(" "), bracketed));
+    });
+}
+/// The same for a composer (`to` its terminal) or the canvas (`to` its workspace, each file 24 lower): `landed` has them.
+pub fn hand_to(to: &str, canvas: bool, files: Vec<String>, at: (f64, f64)) {
+    let (Some(c), name) = (get(), to.to_owned()) else { return };
+    let side = c.side.clone();
+    hand(to, if canvas { "" } else { to }, files, move |there| side.landed.lock().unwrap().extend(there.into_iter().enumerate()
+        .map(|(i, (from, path))| Landed { to: name.clone(), path, at: (at.0 + i as f64 * 24.0, at.1 + i as f64 * 24.0), from })));
+}
+pub fn landed(to: &str) -> Vec<Landed> {
+    let Some(c) = get() else { return vec![] };
+    let mut all = c.side.landed.lock().unwrap();
+    let (mine, rest) = std::mem::take(&mut *all).into_iter().partition(|l| l.to == to);
+    *all = rest;
+    mine
+}
+/// Where a pasted picture is written before it is handed over.
+pub fn waiting_room() -> PathBuf { std::env::temp_dir().join("orkestri-coop") }
+
+/// What is selected on page `card` goes to this computer's clipboard.
+pub fn copy(ctx: &eframe::egui::Context, workspace: &str, card: &str, cut: bool) {
+    let Some(guest) = of(workspace) else { return };
+    let (ctx, workspace, card) = (ctx.clone(), workspace.to_owned(), card.to_owned());
+    std::thread::spawn(move || if let Ok(text) = guest.ask(&workspace, &card, json!({ if cut { "cut" } else { "copy" }: true }))
+        && let Some(text) = text.as_str().filter(|t| !t.is_empty()) { ctx.copy_text(text.to_owned()); ctx.request_repaint(); });
 }
 
 impl Desk for Side {
@@ -136,6 +220,11 @@ impl Desk for Side {
             drop(crate::notebook::run(crate::notebook::run_of(document, chain, &ids, |_, f| f["code"].as_str().unwrap_or_default().to_owned())));
         } else if what.get("interrupt").is_some() { crate::notebook::interrupt(&chain()); }
         else if what.get("restart").is_some() { crate::notebook::restart(&chain()); }
+        else if what["wake"] == true {
+            let awake = json!({ "content": { "kind": "portal", "patch": { "isUnloaded": false, "status": "idle" } } });
+            let _ = self.w.call("node.patch", vec![document["id"].clone(), json!(card), awake], document["generation"].as_str().map(str::to_owned));
+            self.wake();
+        }
         else if let Some(text) = what["text"].as_str() { let _ = self.w.page_step(card, Cdp("Input.insertText", json!({ "text": text }))); }
         else if let Some(key) = what["key"].as_str() {
             // The same keys an agent may press on a page.
@@ -153,6 +242,20 @@ impl Desk for Side {
                 _ => {}
             }
         }
+    }
+    fn ask(&self, document: &Value, card: &str, what: &Value) -> Result<Value, String> {
+        use base64::Engine;
+        if let Some([name, data]) = what["put"].as_array().and_then(|p| <&[Value; 2]>::try_from(p.as_slice()).ok()) {
+            let bytes = base64::engine::general_purpose::STANDARD.decode(data.as_str().unwrap_or_default()).map_err(|e| e.to_string())?;
+            let dir = PathBuf::from(self.w.call("note.mediaDir", vec![document["id"].clone()], None)?.as_str().ok_or("no folder")?);
+            std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+            let file = dir.join(put_name(name.as_str().unwrap_or_default()));
+            std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
+            return Ok(json!(file.to_string_lossy()));
+        }
+        let text = self.w.page_step(card, crate::portal_ops::Step::Eval(SELECTED.into()))?;
+        if what.get("cut").is_some() && text.as_str().is_some_and(|t| !t.is_empty()) { let _ = crate::portal_ops::run("key", &[json!("Delete")], &|step| self.w.page_step(card, step)); }
+        Ok(text)
     }
     fn cells(&self, document: &Value) -> Value {
         document["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] == "notebookCell" && !ork_coop::policy::hidden(n)).filter_map(|n| {
@@ -204,7 +307,7 @@ fn addresses() -> Vec<String> {
 pub fn open(w: &Arc<Wiring>) {
     let kept: Kept = read_sealed(&folder(w).join("coop.sealed")).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let (book, hosts) = (kept.book.clone(), kept.hosts.clone());
-    let side = Arc::new(Side { w: w.clone(), pages: Mutex::default(), kept: Mutex::new(kept), log: Mutex::default(), notices: Mutex::default() });
+    let side = Arc::new(Side { w: w.clone(), landed: Mutex::default(), looked: Mutex::default(), pages: Mutex::default(), kept: Mutex::new(kept), log: Mutex::default(), notices: Mutex::default() });
     let host = Host::new(side.clone(), book);
     let guests = hosts.into_iter().map(|h| Guest::start(side.clone(), h)).collect();
     let _ = COOP.set(Coop { side, host, guests: Mutex::new(guests), active: Mutex::default(), window: std::thread::current().id() });
@@ -330,3 +433,16 @@ pub fn cell(id: &str) -> Option<crate::notebook::Live> {
 
 /// Whether workspace `w` (as the window has it) runs on another computer, and that computer's name.
 pub fn remote(w: &Value) -> Option<&str> { w["coop"]["host"].as_str() }
+
+#[cfg(test)]
+mod tests {
+    /// A file handed over never leaves its folder: only a plain name is kept of what the guest calls it.
+    #[test]
+    fn a_file_of_another_computer_takes_a_plain_name() {
+        for (name, end) in [("foto da praça.png", "foto-da-praça.png"), (r"..\..\Startup\a.bat", "a.bat"), ("../../x:y.txt", "x-y.txt"), ("..", "arquivo"), ("", "arquivo")] {
+            let got = super::put_name(name);
+            assert_eq!(&got[9..], end, "{name}");
+        }
+        assert!(super::put_name(&format!("{}.png", "é".repeat(300))).ends_with("é.png") && super::put_name(&"a".repeat(300)).len() == 89);
+    }
+}

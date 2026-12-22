@@ -22,7 +22,8 @@ guest) shows it beside its own workspaces and works in it. Nothing of it runs on
 | Terminais | Type, open and close terminals: **any command on the host** |
 | Notebooks | Edit and run cells: **any Python on the host** |
 | Arquivos | Read and write inside the workspace's folder |
-| Controle total | All of it, and the pages (they may be signed in as the host's owner) |
+| Portais | See and use the pages, **signed in with the host's accounts** |
+| Controle total | All of it, and what has no permission of its own |
 
 A blurred card stays closed to everyone but full control. A card with a path outside the app (an external note, a file in
 a checklist) is made only by full control.
@@ -30,8 +31,13 @@ a checklist) is made only by full control.
 ## What is shown how
 
 - Drawn by the guest: terminals, notes, texts, lists, notebooks, file trees, drawings, connections.
-- As a picture: files that are images, albums, and pages (live, with mouse and keyboard; full control only, and only while
-  the page is open on the host).
+- As a picture: files that are images, albums, and pages (live, with mouse and keyboard, with "Portais" or full control).
+  A page opens on the host when someone looks at it, even with its card off the screen, another workspace open or the
+  window minimised, and closes a minute after nobody does. A resting one shows "Acordar". On a Linux host, and with the
+  Servo engine, a page shows only while its card is on the host's screen.
+- Copy and paste use the guest's own clipboard. A picture or file (up to 20 MB) pasted in a terminal, its chat or the
+  canvas is handed over to the workspace's folder on the host and its path there is used: "Terminais" for a terminal,
+  full control for the canvas. Both computers need 0.1.181. A picture pasted inside a note is not handed over yet.
 - As a name only: extension windows, bots and any other kind.
 
 ## How it travels

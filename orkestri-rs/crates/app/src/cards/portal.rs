@@ -165,10 +165,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
 
     let url = portal["url"].as_str().unwrap_or_default();
     let empty = url.trim().is_empty();
-    // Own (BUGS #368, #396): a web page of this computer (`file:///….html`, a pasted page or a page app's) is served by
-    // its https name (webview.rs `local_page`).
-    let page = url.strip_prefix("file:///").map(|p| p.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase()).is_some_and(|p| p.ends_with(".html") || p.ends_with(".htm"));
-    let first = portal_address(url).or_else(|| page.then(|| url.to_owned()));
+    let first = page_url(url);
     if first.is_none() && !empty {
         let p = at.p(8.0, HEADER + 2.0);
         tools::text(ui, p.x, p.y, 18.2 * z, app.texts.get("portalRefused"), sans(11.0 * z, 400.0), t.warning, Align2::LEFT_TOP, Some(card.rect.width() - 16.0 * z));
@@ -396,7 +393,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         if let Some(zoom) = crate::webview::page_zoom(&node).filter(|z| (z - page_zoom).abs() > 1e-3) {
             patch(app, card.workspace_id, &node, json!({ "pageZoom": zoom }));
         }
-        let want = crate::webview::Want { node: node.clone(), partition, agent, url: first, page, clip, zoom: z, muted, layer, fill, input, keep, page_zoom };
+        let want = crate::webview::Want { node: node.clone(), partition, agent, url: first, page, clip, zoom: z, muted, layer, fill, input, keep, page_zoom, behind: crate::coop::looked_at().contains(&node) };
         // Own (owner request 2026-12-09, BUGS #537): a portal of the Servo engine is drawn by it while its extension is
         // ready; else, and once switched back, by Chromium.
         if servo_engine(app, &portal) {
@@ -415,6 +412,45 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         }
     }
     forget_box(app, ui, &node);
+}
+
+/// Own (BUGS #630): the portals someone on another computer looks at whose cards are not on this screen (another
+/// workspace, or far on the canvas): their pages open behind, as big as on their cards.
+pub fn behind(app: &mut App, ui: &Ui) {
+    let looked = crate::coop::looked_at();
+    if looked.is_empty() { return }
+    // One more frame closes them once nobody looks.
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(61));
+    let found: Vec<(String, Value)> = app.store.state.workspaces.iter().filter(|w| !w["id"].as_str().unwrap_or_default().starts_with("coop-"))
+        .flat_map(|w| w["nodes"].as_array().into_iter().flatten().map(move |n| (w["id"].as_str().unwrap_or_default().to_owned(), n)))
+        .filter(|(_, n)| n["content"]["kind"] == "portal" && looked.iter().any(|l| n["id"] == l.as_str())).map(|(w, n)| (w, n.clone())).collect();
+    for (workspace, n) in found {
+        let (node, portal) = (n["id"].as_str().unwrap_or_default().to_owned(), &n["content"]["portal"]);
+        if portal["isUnloaded"] == true || crate::webview::wanted(&node) || servo_engine(app, portal) { continue }
+        let Some(url) = page_url(portal["url"].as_str().unwrap_or_default()) else { continue };
+        let ours = url.contains("?card=") || url.contains("&card=");
+        let bar = if portal["chromeHidden"] != true && crate::extensions::page_app(app, &url).is_none() { 32.5 } else { 0.0 };
+        let device = DEVICES.iter().find(|d| !d.0.is_empty() && portal["device"] == d.0 && portal["deviceTesting"] == true);
+        let side = |k: &str| n["frame"][k].as_f64().unwrap_or(400.0) as f32;
+        let size = device.map_or(Vec2::new(side("width"), side("height") - HEADER - bar), |d| Vec2::new(d.2, d.3)).max(Vec2::splat(50.0));
+        let page = Rect::from_min_size(Pos2::ZERO, size);
+        crate::webview::want(crate::webview::Want {
+            partition: partition_of(portal["storageScope"].as_str(), &node, &workspace),
+            agent: portal["customUserAgent"].as_str().filter(|a| !a.is_empty()).map(str::to_owned),
+            url, page, clip: Rect::NOTHING, zoom: 1.0, muted: true, layer: ui.layer_id(), fill: egui::layers::ShapeIdx(0), input: false,
+            keep: app.store.state.preferences["portalKeepLogin"] != false,
+            page_zoom: portal["pageZoom"].as_f64().filter(|z| (0.25..=5.0).contains(z)).unwrap_or(1.0),
+            behind: true, node: node.clone(),
+        });
+        if ours { crate::webview::theme_page(&node, &page_css(&app.theme)); }
+    }
+}
+
+/// The address a portal's page opens at: a web one, or a page of this computer (BUGS #368, #396: `file:///….html`, served
+/// by its https name: webview.rs `local_page`).
+fn page_url(url: &str) -> Option<String> {
+    let page = url.strip_prefix("file:///").map(|p| p.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase()).is_some_and(|p| p.ends_with(".html") || p.ends_with(".htm"));
+    portal_address(url).or_else(|| page.then(|| url.to_owned()))
 }
 
 /// Own (BUGS #131, 2026-11-20): what the page waits on (webview::Asked) in a strip over it, the page being a window the

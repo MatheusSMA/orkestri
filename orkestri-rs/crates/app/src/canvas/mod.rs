@@ -807,6 +807,11 @@ impl Canvas {
         if !modal && !typing {
             self.paste(app, &ctx, scene, &events);
         }
+        for l in crate::coop::landed(&scene.id) {
+            let (width, height) = png_size(&l.from).unwrap_or((200.0, 160.0));
+            let name = std::path::Path::new(&l.from).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            self.add(app, scene, "file", &json!({ "displayName": name, "storageMode": { "kind": "referenced", "originalPath": l.path }, "size": { "width": width, "height": height } }), Some(l.at), None);
+        }
         // BUGS #283: while Space is held (nothing typing) the open hand is up; a press and drag anywhere moves the view
         // (closed hand), as in Figma (owner 2026-11-25: the pointer alone must not move it).
         // Windows draws egui's grab cursors as the four arrows: the hand is its pointing hand, set at the frame's end
@@ -1748,6 +1753,11 @@ impl Canvas {
                 self.attach_note(app, scene, path, &name, point);
                 continue;
             }
+            // Own (BUGS #634): on another computer's canvas it is handed over first (`landed` makes its card).
+            if crate::coop::of(&scene.id).is_some() {
+                crate::coop::hand_to(&scene.id, true, vec![path.clone()], point);
+                continue;
+            }
             // Own (owner request 2026-11-27, BUGS #368): a web page (.html) opens in a portal at its place on this computer.
             if lower.ends_with(".html") || lower.ends_with(".htm") {
                 let url = format!("file:///{}", path.replace('\\', "/").trim_start_matches('/'));
@@ -1961,17 +1971,9 @@ fn web_address(text: &str) -> Option<String> {
         .then(|| t.to_owned())
 }
 
-/// The size of a PNG picture from its header (IHDR), at least 40 by 40 (`pictureSize`).
-/// A pasted picture as a PNG of the workspace's media folder (`note.mediaDir`), under a new id. Answers its path.
-pub(crate) fn save_png(app: &mut App, workspace: &str, image: &egui::ColorImage) -> Option<String> {
-    let dir = std::path::PathBuf::from(app.store.call("note.mediaDir", vec![json!(workspace)]).ok()?.as_str()?);
-    std::fs::create_dir_all(&dir).ok()?;
-    let path = dir.join(format!("{}.png", ork_core::random_uuid()));
-    let bytes: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
-    image::RgbaImage::from_raw(image.size[0] as u32, image.size[1] as u32, bytes)?.save_with_format(&path, image::ImageFormat::Png).ok()?;
-    Some(path.to_string_lossy().into_owned())
-}
+pub(crate) use crate::cards::terminal::composer::save_picture as save_png;
 
+/// The size of a PNG picture from its header (IHDR), at least 40 by 40 (`pictureSize`).
 fn png_size(path: &str) -> Option<(f64, f64)> {
     use std::io::Read;
     let mut head = [0u8; 24];

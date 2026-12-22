@@ -35,6 +35,8 @@ pub trait Desk: Send + Sync + 'static {
     fn picture(&self, _document: &Value, _card: &str, _index: usize) -> Option<Vec<u8>> { None }
     /// `what` (allowed already, `policy::act`) done to a card.
     fn act(&self, _document: &Value, _card: &str, _what: &Value) {}
+    /// `what` (allowed already, `policy::ask`; `card` empty: the canvas) and its answer.
+    fn ask(&self, _document: &Value, _card: &str, _what: &Value) -> Result<Value, String> { Err("not-here".into()) }
     /// What the notebook cells of a workspace print while they run, by card.
     fn cells(&self, _document: &Value) -> Value { json!({}) }
     /// One line of the log: who, and what.
@@ -452,6 +454,17 @@ impl Host {
                 if let Some(k) = what.as_object().and_then(|o| o.keys().next()).filter(|k| !matches!(k.as_str(), "mouse" | "key" | "text")) { self.desk.log(&name, &format!("{k} {card}")); }
                 self.desk.act(&w, &card, &what);
             }
+            ToHost::Ask { id, workspace, card, what } => {
+                let w = if card.is_empty() { self.caps(&g.member, &workspace).filter(|c| policy::allows(*c, policy::ask("", &what))).and_then(|_| self.desk.workspace(&workspace)) }
+                    else { self.card_of(g, &workspace, &card, |kind| policy::ask(kind, &what)) };
+                let answer = w.ok_or_else(|| "not-allowed".to_owned()).and_then(|w| {
+                    let name = self.book.lock().unwrap().members.get(&g.member).map(|m| m.name.clone()).unwrap_or_default();
+                    if let Some(k) = what.as_object().and_then(|o| o.keys().next()) { self.desk.log(&name, &format!("{k} {card}")); }
+                    self.desk.ask(&w, &card, &what)
+                });
+                let (ok, error) = match answer { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
+                g.out.send(&ToGuest::Answer { id, ok, error });
+            }
             ToHost::Watch { terminal } => {
                 if !self.place(&terminal).is_some_and(|w| self.caps(&g.member, w["id"].as_str().unwrap_or("")).is_some()) { return; }
                 let t: Arc<Mutex<Terminal>> = g.watched.lock().unwrap().entry(terminal.clone()).or_default().clone();
@@ -470,7 +483,7 @@ impl Host {
     fn card_of(&self, g: &Guest, workspace: &str, card: &str, need: impl Fn(&str) -> Option<policy::Need>) -> Option<Value> {
         let caps = self.caps(&g.member, workspace)?;
         let w = self.desk.workspace(workspace)?;
-        let node = w["nodes"].as_array()?.iter().find(|n| n["id"] == card && n["isRedacted"] != true)?;
+        let node = w["nodes"].as_array()?.iter().find(|n| (n["id"] == card || n["content"]["terminal"]["id"] == card) && n["isRedacted"] != true)?;
         policy::allows(caps, need(node["content"]["kind"].as_str()?)).then_some(w)
     }
 

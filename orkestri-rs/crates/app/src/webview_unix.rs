@@ -24,6 +24,7 @@ pub struct Want {
     pub input: bool,
     pub keep: bool,
     pub page_zoom: f64,
+    pub behind: bool,
 }
 
 pub enum Act {
@@ -120,8 +121,13 @@ pub fn forget(node: &str) -> bool {
 }
 pub fn hold(_on: bool) {}
 pub fn mask(_texture: TextureId, _image: &egui::ColorImage) {}
+/// ponytail: a page behind (BUGS #630) is a child window here, so it opens only with its card on the screen; an off-screen
+/// GTK window when a Linux host needs it.
 pub fn want(w: Want) {
-    WANTED.with_borrow_mut(|list| list.push(w));
+    if !w.behind { WANTED.with_borrow_mut(|list| list.push(w)); }
+}
+pub fn wanted(node: &str) -> bool {
+    WANTED.with_borrow(|list| list.iter().any(|w| w.node == node))
 }
 pub fn history(node: &str) -> (bool, bool) {
     (PAGES.with_borrow(|p| p.contains_key(node)), false)

@@ -839,16 +839,30 @@ pub fn take_pastes(app: &mut App, ui: &egui::Ui, workspace: &str, id: &str, focu
     if !dropped.is_empty() && over {
         added.extend(dropped.iter().map(|p| attachment_of(p)));
     }
-    if !added.is_empty() {
-        app.terminals.composer.attachments.entry(id.to_owned()).or_default().extend(added);
+    attach(app, id, added);
+    let came: Vec<Attachment> = crate::coop::landed(id).iter().map(|l| attachment_of(&l.path)).collect();
+    if !came.is_empty() { app.terminals.composer.attachments.entry(id.to_owned()).or_default().extend(came); }
+}
+
+/// `added` put in the composer of terminal `id`; the files for one of another computer are handed over first (BUGS #634).
+fn attach(app: &mut App, id: &str, mut added: Vec<Attachment>) {
+    if crate::coop::of(id).is_some() {
+        let (texts, files): (Vec<_>, Vec<_>) = added.into_iter().partition(|a| a.kind == "text");
+        if !files.is_empty() { crate::coop::hand_to(id, false, files.into_iter().map(|f| f.value).collect(), (0.0, 0.0)); }
+        added = texts;
     }
+    if !added.is_empty() { app.terminals.composer.attachments.entry(id.to_owned()).or_default().extend(added); }
 }
 
 /// A pasted picture written as a PNG into the workspace's media folder (note.mediaDir); its path.
 pub(crate) fn save_picture(app: &mut App, workspace: &str, image: &egui::ColorImage) -> Option<String> {
+    if crate::coop::of(workspace).is_some() { return png_in(&crate::coop::waiting_room(), image); }
     let dir = app.store.call("note.mediaDir", vec![json!(workspace)]).ok()?;
-    let dir = std::path::PathBuf::from(dir.as_str()?);
-    std::fs::create_dir_all(&dir).ok()?;
+    png_in(std::path::Path::new(dir.as_str()?), image)
+}
+/// `image` as a new PNG of folder `dir`.
+pub(crate) fn png_in(dir: &std::path::Path, image: &egui::ColorImage) -> Option<String> {
+    std::fs::create_dir_all(dir).ok()?;
     let path = dir.join(format!("{}.png", ork_core::random_uuid()));
     let bytes: Vec<u8> = image.pixels.iter().flat_map(|c| c.to_srgba_unmultiplied()).collect();
     image::RgbaImage::from_raw(image.size[0] as u32, image.size[1] as u32, bytes)?.save_with_format(&path, image::ImageFormat::Png).ok()?;
@@ -871,8 +885,8 @@ pub fn clip(app: &mut App, ui: &egui::Ui, id: &str, rect: Rect, k: f32, label: &
     // Only a pick of the composer's: a terminal's `@` picker asks the same dialog for its program (mention.rs).
     if app.terminals.composer.picking.is_some() && let Some(Ok(files)) = app.store.answer("composer.pickFiles")
         && let Some(to) = app.terminals.composer.picking.take() {
-            let picked = files.as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(attachment_of);
-            app.terminals.composer.attachments.entry(to).or_default().extend(picked);
+            let picked = files.as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(attachment_of).collect();
+            attach(app, &to, picked);
         }
 }
 

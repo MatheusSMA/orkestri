@@ -24,6 +24,8 @@ pub enum ToHost {
     Picture { workspace: String, name: String },
     /// Something done to a card that is no change of the document: a cell run, a press or a key on a page (`policy::act`).
     Act { workspace: String, card: String, what: Value },
+    /// The same, answered: a file handed over (its path there), what is selected on a page. `card` empty: the canvas.
+    Ask { id: u64, workspace: String, card: String, what: Value },
     /// Where the guest's pointer is on the canvas of a workspace; None when it left.
     Pointer { workspace: String, at: Option<(f32, f32)> },
     Ping,

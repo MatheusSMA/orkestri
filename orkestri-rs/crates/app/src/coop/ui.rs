@@ -47,7 +47,7 @@ fn what(app: &App, c: Caps) -> String {
     if c.total { return pick(app, "Controle total", "Full control").into(); }
     if c == Caps::SEE { return pick(app, "Só ver", "See only").into(); }
     let mut out = vec![pick(app, "Ver", "See")];
-    for (on, pt, en) in [(c.canvas, "canvas e notas", "canvas and notes"), (c.terminals, "terminais", "terminals"), (c.notebooks, "notebooks", "notebooks"), (c.files, "arquivos", "files")] {
+    for (on, pt, en) in [(c.canvas, "canvas e notas", "canvas and notes"), (c.terminals, "terminais", "terminals"), (c.notebooks, "notebooks", "notebooks"), (c.files, "arquivos", "files"), (c.pages, "portais", "portals")] {
         if on { out.push(pick(app, pt, en)); }
     }
     out.join(", ")
@@ -59,6 +59,7 @@ pub fn frame(app: &mut App, ui: &mut egui::Ui) {
     for (code, detail) in c.notices() {
         let text = match code.as_str() {
             "dropped" => pick(app, "A conexão caiu: a última mudança não foi para o outro computador.", "The connection dropped: the last change did not reach the other computer.").to_owned(),
+            "not-sent" => format!("{} {detail}", pick(app, "Não foi para o outro computador (só arquivos de até 20 MB):", "Not sent to the other computer (only files up to 20 MB):")),
             _ if detail.contains("not-allowed") => pick(app, "Você não tem permissão para isso neste workspace.", "You are not allowed to do that in this workspace.").to_owned(),
             _ => format!("{} {detail}", pick(app, "O outro computador recusou:", "The other computer refused:")),
         };
@@ -115,7 +116,7 @@ fn join_box(app: &mut App, ui: &mut egui::Ui, c: &Coop) {
     if !closed && !cancel { app.coop.join = Some((link, false, wrong || go)); }
 }
 
-/// The rows of permissions: three presets, and the four of Escolher. True when something changed.
+/// The rows of permissions: three presets, and the five of Escolher. True when something changed.
 fn permissions(app: &App, ui: &egui::Ui, id: Id, left: f32, width: f32, y: &mut f32, caps: &mut Caps) -> bool {
     let t = app.theme;
     let before = *caps;
@@ -132,7 +133,8 @@ fn permissions(app: &App, ui: &egui::Ui, id: Id, left: f32, width: f32, y: &mut 
     *y += 28.0 + 10.0;
     if !caps.total && *caps != Caps::SEE {
         for (i, (on, pt, en)) in [(&mut caps.canvas, "Canvas e notas", "Canvas and notes"), (&mut caps.terminals, "Terminais: digitar, abrir e fechar", "Terminals: type, open and close"),
-            (&mut caps.notebooks, "Notebooks: editar e rodar células", "Notebooks: edit and run cells"), (&mut caps.files, "Arquivos da pasta do workspace", "Files of the workspace's folder")].into_iter().enumerate() {
+            (&mut caps.notebooks, "Notebooks: editar e rodar células", "Notebooks: edit and run cells"), (&mut caps.files, "Arquivos da pasta do workspace", "Files of the workspace's folder"),
+            (&mut caps.pages, "Portais: ver e usar as páginas", "Portals: see and use the pages")].into_iter().enumerate() {
             let line = Rect::from_min_size(Pos2::new(left, *y), Vec2::new(width, 24.0));
             crate::ui::native_checkbox(&t, ui, id.with(("cap", i)), Pos2::new(left + 2.0, *y + 5.0), line, on, true);
             draw::text(ui, left + 24.0, *y + 3.0, 18.0, pick(app, pt, en), sans(12.5, 400.0), t.fg, Align2::LEFT_TOP, None);
@@ -142,10 +144,12 @@ fn permissions(app: &App, ui: &egui::Ui, id: Id, left: f32, width: f32, y: &mut 
     }
     let text = if caps.runs_commands() {
         pick(app, "Cuidado: quem tem isso consegue rodar qualquer comando neste computador inteiro, não só neste workspace. Dê só a quem você confiaria o PC.", "Careful: who has this can run any command on this whole computer, not only in this workspace. Give it only to someone you would trust with the PC.")
+    } else if caps.pages {
+        pick(app, "Cuidado: a pessoa usa os portais deste workspace com as suas contas, já logadas neste computador.", "Careful: the person uses this workspace's portals with your accounts, signed in on this computer.")
     } else {
         pick(app, "A pessoa vê o canvas e a tela dos terminais, inclusive alguma senha ou chave que apareça nela.", "The person sees the canvas and the terminals' screens, including any password or key shown there.")
     };
-    *y += crate::ui::lines(ui, left, *y, width, 16.0, text, sans(11.5, 400.0), if caps.runs_commands() { t.warning } else { t.fg_muted }) + 12.0;
+    *y += crate::ui::lines(ui, left, *y, width, 16.0, text, sans(11.5, 400.0), if caps.runs_commands() || caps.pages { t.warning } else { t.fg_muted }) + 12.0;
     *caps != before
 }
 
@@ -300,8 +304,18 @@ pub fn card(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
     crate::ui::glyph(app, ui, "monitor", Pos2::new(c - 9.0 * z, top), 18.0 * z, t.fg_muted);
     let wide = Some((r.width() - 16.0 * z).max(0.0));
     draw::text(ui, c, top + 26.0 * z, 18.2 * z, &name, sans(13.0 * z, 500.0), t.fg, Align2::CENTER_TOP, wide);
-    draw::text(ui, c, top + 46.0 * z, 15.4 * z, &format!("{} {host}", pick(app, "Aberto no computador", "Open on the computer")), sans(11.0 * z, 400.0), t.fg_muted, Align2::CENTER_TOP, wide);
+    let line = match kind {
+        "portal" if !pages(app, card.workspace_id) => pick(app, "Portal não liberado: peça a permissão Portais", "Portal not shared: ask for the Portals permission").to_owned(),
+        "portal" => format!("{} {host}…", pick(app, "Abrindo a página em", "Opening the page on")),
+        _ => format!("{} {host}", pick(app, "Aberto no computador", "Open on the computer")),
+    };
+    draw::text(ui, c, top + 46.0 * z, 15.4 * z, &line, sans(11.0 * z, 400.0), t.fg_muted, Align2::CENTER_TOP, wide);
     true
+}
+
+/// Whether the pages of remote workspace `id` are shown to this person.
+fn pages(app: &App, id: &str) -> bool {
+    app.store.state.workspaces.iter().find(|w| w["id"] == id).is_some_and(|w| w["coop"]["caps"]["total"] == true || w["coop"]["caps"]["pages"] == true)
 }
 
 /// The texture of picture `name` of a remote workspace, made again when another came.
@@ -317,7 +331,7 @@ fn texture(app: &mut App, ctx: &egui::Context, workspace: &str, name: &str, ever
 }
 
 /// A file's picture, an album's, or a page as it is now on its computer, which takes presses, the wheel and keys (only
-/// with full control: without it no picture comes). True when there was one to draw.
+/// with its permission: without it no picture comes). True when there was one to draw.
 fn pictured(app: &mut App, ui: &mut egui::Ui, card: &Card, kind: &str) -> bool {
     let (ws, id) = (card.workspace_id.to_owned(), card.node["id"].as_str().unwrap_or_default().to_owned());
     let inner = card.rect.shrink(card.zoom);
@@ -343,13 +357,25 @@ fn pictured(app: &mut App, ui: &mut egui::Ui, card: &Card, kind: &str) -> bool {
             any
         }
         "portal" => {
-            let total = app.store.state.workspaces.iter().find(|w| w["id"] == ws.as_str()).is_some_and(|w| w["coop"]["caps"]["total"] == true);
-            if !total { return false; }
+            if !pages(app, &ws) { return false; }
+            let name = card.node["content"]["portal"]["name"].as_str().filter(|n| !n.is_empty()).unwrap_or(pick(app, "Portal", "Portal")).to_owned();
+            if card.node["content"]["portal"]["isUnloaded"] == true {
+                let t = app.theme;
+                if crate::rest::screen(app, ui, inner, card.zoom, Some(t.bg), Some(&name), pick(app, "Acordar", "Wake"), Id::new(("coop-rest", id.as_str())))
+                    && let Some(host) = super::of(&ws) { host.act(&ws, &id, serde_json::json!({ "wake": true })); }
+                return true;
+            }
             let every = Duration::from_millis(350);
             ui.ctx().request_repaint_after(every);
             let Some(t) = texture(app, ui.ctx(), &ws, &id, Some(every)) else { return false };
-            let page = fit(t.size_vec2(), inner);
+            // The page at the foot of its card, as there; its name in the room over it (what drags the card).
+            let size = t.size_vec2();
+            let scale = (inner.width() / size.x).min((inner.height() - 24.0 * card.zoom).max(1.0) / size.y);
+            let page = Rect::from_min_size(Pos2::new(inner.center().x - size.x * scale / 2.0, inner.bottom() - size.y * scale), size * scale);
             ui.painter().image(t.id(), page, whole, Color32::WHITE);
+            let (z, colors, mid) = (card.zoom, app.theme, (inner.top() + page.top()) / 2.0);
+            app.glyphs.paint(ui, "globe", Pos2::new(inner.left() + 9.0 * z, mid - 7.0 * z), 14.0 * z, 2.0, colors.fg_muted);
+            draw::text(ui, inner.left() + 30.0 * z, mid - 9.0 * z, 18.0 * z, &name, sans(12.5 * z, 600.0), colors.fg, Align2::LEFT_TOP, Some((inner.width() - 40.0 * z).max(0.0)));
             page_input(ui, card, &ws, &id, page);
             true
         }
@@ -361,6 +387,9 @@ fn pictured(app: &mut App, ui: &mut egui::Ui, card: &Card, kind: &str) -> bool {
 fn page_input(ui: &mut egui::Ui, card: &Card, ws: &str, id: &str, page: Rect) {
     let Some(host) = super::of(ws) else { return };
     let focus = Id::new(("coop-page", id));
+    // A click on the page of a card not selected yet is the page's too, and it takes the keyboard: a paste after it is
+    // the page's, not a note on the canvas (BUGS #634).
+    let down = focus.with("down");
     // Its edge still drags the card: only the page itself takes the pointer, of the selected card.
     if !card.selected { return; }
     let hit = ui.interact(page, focus, Sense::click_and_drag());
@@ -370,7 +399,12 @@ fn page_input(ui: &mut egui::Ui, card: &Card, ws: &str, id: &str, page: Rect) {
     if let Some(p) = pointer.filter(|p| page.contains(*p) && hit.contains_pointer()) {
         let (pressed, released, wheel) = ui.input(|i| (i.pointer.primary_pressed(), i.pointer.primary_released(), i.smooth_scroll_delta));
         if pressed { ui.memory_mut(|m| m.request_focus(focus)); mouse("down", p, Vec2::ZERO); }
-        if released { mouse("up", p, Vec2::ZERO); }
+        if pressed { ui.data_mut(|d| d.insert_temp(down, true)); }
+        if released {
+            let held = ui.data_mut(|d| d.remove_temp::<bool>(down)).unwrap_or(false);
+            if !held && ui.input(|i| i.pointer.primary_clicked()) { ui.memory_mut(|m| m.request_focus(focus)); mouse("down", p, Vec2::ZERO); }
+            mouse("up", p, Vec2::ZERO);
+        }
         if wheel != Vec2::ZERO { mouse("wheel", p, -wheel); }
         let last = Id::new("coop-page-moved");
         let now = ui.input(|i| i.time);
@@ -384,8 +418,11 @@ fn page_input(ui: &mut egui::Ui, card: &Card, ws: &str, id: &str, page: Rect) {
         for e in ui.input(|i| i.events.clone()) {
             match e {
                 egui::Event::Text(text) | egui::Event::Paste(text) => host.act(ws, id, serde_json::json!({ "text": text })),
-                egui::Event::Key { key, pressed: true, .. } if matches!(key, egui::Key::Enter | egui::Key::Tab | egui::Key::Backspace | egui::Key::Delete | egui::Key::ArrowUp | egui::Key::ArrowDown | egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::Home | egui::Key::End | egui::Key::PageUp | egui::Key::PageDown) =>
-                    host.act(ws, id, serde_json::json!({ "key": format!("{key:?}") })),
+                egui::Event::Copy | egui::Event::Cut => super::copy(ui.ctx(), ws, id, e == egui::Event::Cut),
+                egui::Event::Key { key: key @ (egui::Key::A | egui::Key::Z | egui::Key::Y), pressed: true, modifiers, .. } if modifiers.command && !modifiers.alt =>
+                    host.act(ws, id, serde_json::json!({ "key": format!("ctrl+{}", key.name().to_lowercase()) })),
+                egui::Event::Key { key, pressed: true, modifiers, .. } if matches!(key, egui::Key::Enter | egui::Key::Tab | egui::Key::Backspace | egui::Key::Delete | egui::Key::ArrowUp | egui::Key::ArrowDown | egui::Key::ArrowLeft | egui::Key::ArrowRight | egui::Key::Home | egui::Key::End | egui::Key::PageUp | egui::Key::PageDown) =>
+                    host.act(ws, id, serde_json::json!({ "key": format!("{}{}{key:?}", if modifiers.command { "ctrl+" } else { "" }, if modifiers.shift { "shift+" } else { "" }) })),
                 _ => {}
             }
         }

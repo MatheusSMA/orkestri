@@ -362,6 +362,19 @@ impl Guest {
     }
     /// `what` done to card `card` of workspace `id`.
     pub fn act(&self, id: &str, card: &str, what: Value) { self.say(&ToHost::Act { workspace: self.plain(id), card: self.plain(card), what: self.outward(what) }); }
+    /// The same, and its answer: waits for it, so never on the window's thread.
+    pub fn ask(&self, id: &str, card: &str, what: Value) -> Result<Value, String> {
+        let ask = self.next.fetch_add(1, SeqCst);
+        let (tell, told) = channel();
+        self.state.lock().unwrap().answers.insert(ask, tell);
+        if !self.say(&ToHost::Ask { id: ask, workspace: self.plain(id), card: self.plain(card), what }) {
+            self.state.lock().unwrap().answers.remove(&ask);
+            return Err("coop: offline".into());
+        }
+        let answer = told.recv_timeout(Duration::from_secs(120)).unwrap_or_else(|_| Err("coop: no answer".into()));
+        self.state.lock().unwrap().answers.remove(&ask);
+        answer
+    }
     /// What cell `card` prints while it runs there.
     pub fn cell(&self, card: &str) -> Option<Value> { self.state.lock().unwrap().cells.get(card).cloned() }
 

@@ -7,11 +7,11 @@ use serde_json::{Map, Value, json};
 /// What a member may do in a workspace, beyond seeing it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
-pub struct Caps { pub canvas: bool, pub terminals: bool, pub notebooks: bool, pub files: bool, pub total: bool }
+pub struct Caps { pub canvas: bool, pub terminals: bool, pub notebooks: bool, pub files: bool, pub pages: bool, pub total: bool }
 
 impl Caps {
-    pub const SEE: Caps = Caps { canvas: false, terminals: false, notebooks: false, files: false, total: false };
-    pub const TOTAL: Caps = Caps { canvas: true, terminals: true, notebooks: true, files: true, total: true };
+    pub const SEE: Caps = Caps { canvas: false, terminals: false, notebooks: false, files: false, pages: false, total: false };
+    pub const TOTAL: Caps = Caps { canvas: true, terminals: true, notebooks: true, files: true, pages: true, total: true };
     /// With any of these a person can make the computer run a command of theirs, so the box warns.
     pub fn runs_commands(self) -> bool { self.total || self.terminals || self.notebooks || self.files }
     fn has(self, need: Need) -> bool {
@@ -21,13 +21,14 @@ impl Caps {
             Need::Terminals => self.terminals,
             Need::Notebooks => self.notebooks,
             Need::Files => self.files,
+            Need::Pages => self.pages,
             Need::Total => false,
         }
     }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub enum Need { See, Canvas, Terminals, Notebooks, Files, Total }
+pub enum Need { See, Canvas, Terminals, Notebooks, Files, Pages, Total }
 
 /// What the first argument of a method names.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -124,14 +125,26 @@ pub fn act(kind: &str, what: &Value) -> Option<Need> {
     let name = what.as_object().filter(|o| o.len() == 1)?.keys().next()?.as_str();
     match (kind, name) {
         ("notebookCell", "run" | "interrupt" | "restart") => Some(Notebooks),
-        ("portal", "mouse" | "key" | "text") => Some(Total),
+        ("portal", "mouse" | "key" | "text" | "wake") => Some(Pages),
         _ => None,
     }
 }
 
-/// What seeing the picture of a card of `kind` takes. A page may be signed in as the person: only full control sees it.
+/// The same for a `ToHost::Ask`. A file is put beside the workspace's own, under a name the host makes: for a terminal it
+/// is less than what one can type; on the canvas ("") it becomes a file card, which only full control makes.
+pub fn ask(kind: &str, what: &Value) -> Option<Need> {
+    let name = what.as_object().filter(|o| o.len() == 1)?.keys().next()?.as_str();
+    match (kind, name) {
+        ("terminal", "put") => Some(Terminals),
+        ("", "put") => Some(Total),
+        ("portal", "copy" | "cut") => Some(Pages),
+        _ => None,
+    }
+}
+
+/// What seeing the picture of a card of `kind` takes. A page may be signed in as the person: seeing it is given apart.
 pub fn picture(kind: &str) -> Option<Need> {
-    match kind { "file" | "album" => Some(See), "portal" => Some(Total), _ => None }
+    match kind { "file" | "album" => Some(See), "portal" => Some(Pages), _ => None }
 }
 
 /// Whether a member with `caps` may do what takes `need`.
@@ -284,6 +297,7 @@ pub fn shown(document: &Value, caps: Caps) -> Value {
             "album" => json!({ "name": c["name"], "count": c["images"].as_array().map_or(0, Vec::len) }),
             "fileTree" if caps.files || caps.total => c.clone(),
             "notebookCell" | "noteStack" | "band" | "textBlock" | "tasks" | "checklist" => c.clone(),
+            "portal" if c["isUnloaded"] == true => json!({ "id": c["id"], "name": c["name"], "isUnloaded": true }),
             _ => json!({ "id": c["id"], "name": c["name"] }),
         };
         card.insert("content".into(), json!({ "kind": kind, kind: fields }));
@@ -308,6 +322,7 @@ pub fn harmless(document: &Value) -> Value {
         let mut fields = match kind {
             "terminal" => { let mut t = only(c, &TERMINAL); t.extend(only(c, &["command", "workingDirectory"])); t }
             k if DRAWN.contains(&k) => c.as_object().cloned().unwrap_or_default(),
+            "portal" => only(c, &["id", "name", "isUnloaded"]),
             _ => only(c, &["id", "name", "count"]),
         };
         near(&mut fields, &["workingDirectory", "rootPath", "currentPath", "icon"]);
@@ -453,6 +468,15 @@ mod tests {
     fn what_is_done_to_a_card_takes_its_own_permission() {
         let run = json!({ "run": ["c"] });
         assert!(allows(Caps { notebooks: true, ..Caps::SEE }, act("notebookCell", &run)) && !allows(TERM, act("notebookCell", &run)));
+        let pages = Caps { pages: true, ..Caps::SEE };
+        assert!(allows(pages, act("portal", &json!({ "wake": true }))) && allows(pages, picture("portal")) && !pages.runs_commands() && !allows(Caps { files: true, notebooks: true, ..TERM }, picture("portal")));
+        assert!(check("node.patch", &[json!("w"), json!("p"), json!({ "content": { "kind": "portal", "patch": { "url": "x" } } })], &doc(), pages).is_err());
+        // A file handed over and a page's selection.
+        let put = json!({ "put": ["a.png", "AA=="] });
+        assert!(allows(TERM, ask("terminal", &put)) && !allows(TERM, ask("", &put)) && allows(Caps::TOTAL, ask("", &put)));
+        assert!(!allows(Caps { files: true, canvas: true, ..Caps::SEE }, ask("terminal", &put)) && !allows(Caps::TOTAL, ask("stickyNote", &put)));
+        assert!(allows(pages, ask("portal", &json!({ "copy": true }))) && !allows(TERM, ask("portal", &json!({ "copy": true }))));
+        assert!(!allows(Caps::TOTAL, act("terminal", &put)), "only as one that is answered");
         assert!(allows(Caps::TOTAL, act("portal", &json!({ "text": "x" }))) && !allows(TERM, act("portal", &json!({ "text": "x" }))));
         for (kind, what) in [("portal", run.clone()), ("terminal", json!({ "text": "x" })), ("notebookCell", json!({ "run": [], "text": "x" })), ("notebookCell", json!("run"))] { assert!(!allows(Caps::TOTAL, act(kind, &what)), "{kind} {what}"); }
         assert!(allows(Caps::SEE, picture("file")) && !allows(TERM, picture("portal")) && !allows(Caps::TOTAL, picture("bot")));

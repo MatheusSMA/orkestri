@@ -14,6 +14,15 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 - Selecione um texto para abrir a barra com negrito, itálico, sublinhado, riscado, código, link e cores.
 - Ao lado de cada bloco, o `+` cria outro e a alça move o bloco ao arrastar ou abre as opções. Tab coloca um bloco dentro do outro.
 - Uma nota nova já abre pronta para digitar, sem clicar.
+- Os portais aparecem no espaço compartilhado: a nova permissão "Portais" deixa a pessoa ver e usar as páginas, mesmo com você em outro espaço ou com a janela minimizada. Atualize os dois computadores.
+- A pergunta antes de excluir um card tem "Não perguntar novamente".
+
+### Fixes
+- Espaço compartilhado: imagens e arquivos colados do seu computador chegam no outro (terminal, chat e canvas), e copiar, recortar e colar funcionam nos portais. Atualize os dois computadores.
+- Linux: o uso do Claude volta a aparecer ao lado do uso do Codex.
+- Linux: a pergunta antes de encerrar pode ser desligada na própria pergunta.
+- Apagar uma nota de um fichário não pergunta mais quando a confirmação está desligada.
+- Linux: o terminal comum se chama "Terminal" em vez de "Shell".
 
 ## 0.1.180 (2026-12-21)
 
