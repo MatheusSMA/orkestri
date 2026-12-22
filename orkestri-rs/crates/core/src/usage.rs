@@ -138,7 +138,9 @@ pub fn limits_of_app_server(result: &Value) -> Option<Value> {
 /// stdio (initialize, initialized, account/rateLimits/read), 20 s at most; the process is ended after it.
 pub fn codex_rate_limits(codex_home: &Path) -> Option<Value> {
     use std::io::{BufRead, BufReader, Write};
-    let mut child = std::process::Command::new("cmd").args(["/C", "codex", "app-server"]).env("CODEX_HOME", codex_home)
+    // Windows: through cmd, which finds npm's codex.cmd.
+    let (program, args): (&str, &[&str]) = if cfg!(windows) { ("cmd", &["/C", "codex", "app-server"]) } else { ("codex", &["app-server"]) };
+    let mut child = std::process::Command::new(program).args(args).env("CODEX_HOME", codex_home)
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
         .no_window().spawn().ok()?; // CREATE_NO_WINDOW
     let (tx, rx) = channel::<Value>();
@@ -174,8 +176,7 @@ pub fn claude_usage(claude_dir: &Path) -> Option<Value> {
     let oauth = &credentials["claudeAiOauth"];
     let token = oauth["accessToken"].as_str().filter(|t| !t.is_empty() && !t.contains(['\r', '\n']))?;
     if finite(oauth.get("expiresAt")).is_some_and(|e| e <= crate::now_ms()) { return None; }
-    let curl = Path::new(&std::env::var("SystemRoot").unwrap_or("C:\\Windows".into())).join("System32").join("curl.exe");
-    let mut child = std::process::Command::new(curl).args(["-s", "-f", "--max-time", "20", "-H", "@-", "https://api.anthropic.com/api/oauth/usage"])
+    let mut child = std::process::Command::new(ork_os::system_tool("curl")).args(["-s", "-f", "--max-time", "20", "-H", "@-", "https://api.anthropic.com/api/oauth/usage"])
         .stdin(std::process::Stdio::piped()).stdout(std::process::Stdio::piped()).stderr(std::process::Stdio::null())
         .no_window().spawn().ok()?; // CREATE_NO_WINDOW
     let mut stdin = child.stdin.take()?;

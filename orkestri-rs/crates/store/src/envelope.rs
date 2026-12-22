@@ -399,11 +399,13 @@ impl Root {
     pub fn preferences_get(&self) -> Result<Map<String, Value>> {
         let mut all = self.preference_defaults.clone();
         all.extend(self.preferences.get()?);
+        crate::preference_defaults::name_plain(&mut all);
         Ok(all)
     }
     pub fn preferences_set(&self, patch: Value) -> Result<Map<String, Value>> {
         let mut all = self.preference_defaults.clone();
         all.extend(self.preferences.set(patch)?);
+        crate::preference_defaults::name_plain(&mut all);
         Ok(all)
     }
 }

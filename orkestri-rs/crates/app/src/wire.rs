@@ -1222,7 +1222,7 @@ fn presets(app: &App) -> Vec<Value> {
     let mut list: Vec<Value> = app.store.state.preferences["agentPresets"].as_array().into_iter().flatten()
         .filter(|p| p["isActive"] != false && p["name"].is_string() && p["id"].is_string()).cloned().collect();
     if !list.iter().any(|p| p["agentType"] == "genericShell" || p["command"].as_str().is_some_and(|c| c.trim().is_empty())) {
-        list.push(json!({ "id": "shell", "name": "Shell", "command": "", "icon": "terminal", "agentType": "genericShell" }));
+        list.push(json!({ "id": "shell", "name": ork_store::preference_defaults::PLAIN, "command": "", "icon": "terminal", "agentType": "genericShell" }));
     }
     list
 }

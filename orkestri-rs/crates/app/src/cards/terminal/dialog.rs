@@ -362,14 +362,12 @@ pub struct TerminalDialog {
     listing: Option<std::sync::mpsc::Receiver<Vec<String>>>,
 }
 
-const SHELL_PRESET: &str = r#"{ "id": "shell", "name": "Shell", "command": "", "icon": "terminal", "agentType": "genericShell" }"#;
-
 impl TerminalDialog {
     fn new(app: &App, workspace: &Value, node: Option<&Value>) -> Self {
         let preferences = &app.store.state.preferences;
         let creating = node.is_none();
         let stored: Vec<Value> = preferences["agentPresets"].as_array().into_iter().flatten().filter(|p| p["isActive"] != false && p["name"].is_string()).cloned().collect();
-        let presets = if creating && stored.is_empty() { vec![serde_json::from_str(SHELL_PRESET).unwrap()] } else { stored };
+        let presets = if creating && stored.is_empty() { vec![json!({ "id": "shell", "name": ork_store::preference_defaults::PLAIN, "command": "", "icon": "terminal", "agentType": "genericShell" })] } else { stored };
         let terminal = match node {
             Some(node) => node["content"]["terminal"].clone(),
             None => {

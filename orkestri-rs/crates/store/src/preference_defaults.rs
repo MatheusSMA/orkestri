@@ -2,6 +2,16 @@
 //! sparse: these are merged when they are read and never written by themselves.
 use serde_json::{json, Map, Value};
 
+/// The plain terminal's preset name. Own (owner request 2026-12-22, BUGS #633): Linux calls it a terminal.
+pub const PLAIN: &str = if cfg!(windows) { "Shell" } else { "Terminal" };
+
+/// The plain preset stored under its old name shows the system's (a list saved before #633, or from another system).
+pub fn name_plain(preferences: &mut Map<String, Value>) {
+    for p in preferences.get_mut("agentPresets").and_then(Value::as_array_mut).into_iter().flatten() {
+        if p["id"] == "preset-shell" && p["name"] == "Shell" { p["name"] = json!(PLAIN); }
+    }
+}
+
 pub fn preference_defaults() -> Map<String, Value> {
     let preset = |id: &str, name: &str, command: &str, icon: &str, agent: &str| json!({ "id": id, "name": name, "command": command, "icon": icon, "agentType": agent,
         "isActive": true, "maestroMode": false, "startInChatMode": false, "codexDaemonMigration": "untouched" });
@@ -52,7 +62,7 @@ pub fn preference_defaults() -> Map<String, Value> {
             preset("preset-codex", "Codex", "codex", "brain", "codex"),
             preset("preset-antigravity", "Antigravity", "agy", "sparkle", "antigravityCLI"),
             preset("preset-opencode", "OpenCode", "opencode", "rectangle.portrait", "openCode"),
-            preset("preset-shell", "Shell", "", "terminal", "genericShell"),
+            preset("preset-shell", PLAIN, "", "terminal", "genericShell"),
         ],
         "copyOnSelect": false,
         "defaultNoteSize": { "width": 260, "height": 220 },

@@ -99,11 +99,12 @@ fn install_in(directory: &Path, cli: &Path, extra: Value) -> Result<Value, Strin
     }
     // Own (owner request 2026-11-19, BUGS #91): the bridge of another install (a profile carried to a new build) is
     // pointed at this one; it wrote its limits into the old profile, so the app showed old numbers.
-    let ours = settings["statusLine"]["command"].as_str().is_some_and(|c| c.contains("orkestri.exe\" usage-statusline \""));
+    // By its command, not the program's name (BUGS #631: Linux has no `.exe`, so its bridge was never moved).
+    let ours = settings["statusLine"]["command"].as_str().is_some_and(|c| c.contains("\" usage-statusline \""));
     if !settings["statusLine"].is_null() && (!ours || settings["statusLine"]["command"] == command.as_str()) {
         return Ok(if settings["statusLine"]["command"] == command.as_str() { json!({ "installed": true, "output": output }) } else { json!({ "installed": false, "reason": "existing-status-line-preserved" }) });
     }
-    if file.exists() {
+    if file.exists() && !ours {
         fs::copy(&file, format!("{}.before-orkestri-usage-{}", file.display(), crate::now_ms() as u64)).map_err(|e| e.to_string())?;
     }
     settings["statusLine"] = json!({ "type": "command", "command": command });
@@ -153,6 +154,13 @@ mod tests {
         assert_eq!(install(&home, Path::new(r"C:\Orkestri\dist-13\orkestri\bin\orkestri.exe")).unwrap()["installed"], true, "the bridge of another install is moved to this one");
         let moved: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
         assert!(moved["statusLine"]["command"].as_str().unwrap().starts_with("\"C:/Orkestri/dist-13/orkestri/bin/orkestri.exe\" usage-statusline \""));
+        // BUGS #631: on Linux the program has no `.exe` and an AppImage's folder changes at each start.
+        for cli in ["/tmp/.mount_a/usr/bin/orkestri", "/tmp/.mount_b/usr/bin/orkestri"] {
+            assert_eq!(install(&home, Path::new(cli)).unwrap()["installed"], true);
+            let moved: Value = serde_json::from_slice(&fs::read(&settings).unwrap()).unwrap();
+            assert!(moved["statusLine"]["command"].as_str().unwrap().starts_with(&format!("\"{cli}\" usage-statusline \"")));
+        }
+        assert_eq!(fs::read_dir(settings.parent().unwrap()).unwrap().count(), 2, "one copy of the settings, from before the first change");
         let mut own = saved.clone();
         own["statusLine"] = json!({ "type": "command", "command": "my-own-statusline" });
         fs::write(&settings, own.to_string()).unwrap();
