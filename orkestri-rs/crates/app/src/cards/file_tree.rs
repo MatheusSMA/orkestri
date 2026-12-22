@@ -284,7 +284,6 @@ fn editor_body(app: &mut App, ui: &mut Ui, card: &Card, key: &str, path: &str, a
         padding: 10.0,
         line: 1.4,
         base: Default::default(),
-        live: None,
         code: None,
     };
     let response = editor::show(app, ui, key, area, card.zoom, &look);

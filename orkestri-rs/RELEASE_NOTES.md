@@ -20,6 +20,15 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.181 (2026-12-22)
+
+### New
+- Notes are now written in blocks: the first line is a large title and no Markdown signs show.
+- Type `/` in a note to pick a block: title, list, task, toggle, quote, callout, code, divider, picture or file.
+- Select text for a bar with bold, italic, underline, strikethrough, code, link and colours.
+- Beside each block, `+` makes a new one and the grip moves it by dragging or opens its options. Tab nests a block.
+- A new note is ready to type in, without a click.
+
 ## 0.1.180 (2026-12-21)
 
 ### Fixes

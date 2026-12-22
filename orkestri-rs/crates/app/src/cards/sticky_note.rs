@@ -87,25 +87,14 @@ pub fn title(node: &Value) -> String {
     if note["hasCustomName"] == true || external(note) { name_of(note["fileName"].as_str().unwrap_or_default()).to_owned() } else { note["autoName"].as_str().unwrap_or_default().to_owned() }
 }
 
-/// The name a note takes from its text: its first line with words, without the marks that start a line (heading,
-/// quote, list, task) or the emphasis and code marks, at most 60 characters.
+/// The name a note takes from its text: its first block with words, as they read (no marks), at most 60 characters.
 pub fn auto_name(text: &str) -> String {
-    let Some(line) = text.lines().map(str::trim).find(|l| l.chars().any(char::is_alphanumeric)) else { return String::new() };
-    let mut rest = line.trim_start_matches(['#', '>', ' ', '\t']);
-    loop {
-        let digits = rest.chars().take_while(char::is_ascii_digit).count();
-        let next = if let Some(r) = rest.strip_prefix(['-', '*', '+']).filter(|r| r.starts_with(' ')) {
-            r
-        } else if let Some(r) = rest.strip_prefix("[ ]").or_else(|| rest.strip_prefix("[x]")).or_else(|| rest.strip_prefix("[X]")) {
-            r
-        } else if digits > 0 && rest[digits..].starts_with(['.', ')']) {
-            &rest[digits + 1..]
-        } else {
-            break;
-        };
-        rest = next.trim_start();
-    }
-    rest.chars().filter(|c| !matches!(c, '*' | '_' | '~' | '`')).collect::<String>().trim().chars().take(60).collect()
+    use crate::note_doc::{Doc, Kind};
+    let named = |b: &crate::note_doc::Block| b.kind != Kind::Picture && b.text.chars().any(char::is_alphanumeric);
+    // A long note is not read whole for its first line.
+    let head: String = text.split_inclusive('\n').take(40).collect();
+    let first = Doc::read(&head).blocks.into_iter().find(named).map(|b| b.text).unwrap_or_default();
+    first.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(60).collect()
 }
 
 /// noteCard.create: the fields of a stored note card, as the current data has them (the desktop gives the file name).
@@ -177,8 +166,7 @@ fn header_tools(app: &mut App, ui: &mut Ui, card: &Card, at: At, node: &str) {
         export_pdf(app, node, &title(card.node));
     }
     if button(app, ui, "paperclip", pick(app, "Anexar imagem, PDF ou arquivo", "Attach an image, PDF or file")).clicked() {
-        ui.data_mut(|d| d.insert_temp(Id::NULL.with("note-picking"), node.to_owned()));
-        app.store.post("composer.pickFiles", vec![]);
+        pick_files(app, ui, node);
     }
     let style = Id::NULL.with(("note-style", node));
     let tip = pick(app, "Papel, fonte e tamanho", "Paper, font and size");
@@ -328,10 +316,16 @@ fn paste_files(app: &mut App, ui: &mut Ui, workspace: &str, node: &str) {
         return;
     }
     ui.ctx().input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::PasteImage(_))));
-    editor::surround(app, ui, node, &format!("\n{}\n", lines.join("\n")), "");
+    crate::note_view::insert(app, node, &lines.join("\n"), ui.input(|i| i.time));
 }
 
-/// The files picked with the clip, written at the end of the text: a picture as an image, the rest as links.
+/// Asks for files to put in the note (the clip of its bar, the `/` menu).
+fn pick_files(app: &mut App, ui: &Ui, node: &str) {
+    ui.data_mut(|d| d.insert_temp(Id::NULL.with("note-picking"), node.to_owned()));
+    app.store.post("composer.pickFiles", vec![]);
+}
+
+/// The files picked, put where the caret of the note is: a picture as an image, the rest as links.
 fn take_files(app: &mut App, ui: &mut Ui, node: &str) {
     let key = Id::NULL.with("note-picking");
     if ui.data(|d| d.get_temp::<String>(key)).as_deref() != Some(node) {
@@ -341,12 +335,9 @@ fn take_files(app: &mut App, ui: &mut Ui, node: &str) {
     ui.data_mut(|d| d.remove::<String>(key));
     let Ok(files) = answer else { return };
     let lines: Vec<String> = files.as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(file_line).collect();
-    let Some(e) = app.editors.open.get_mut(node).filter(|_| !lines.is_empty()) else { return };
-    if !e.text.is_empty() && !e.text.ends_with('\n') {
-        e.text.push('\n');
+    if !lines.is_empty() {
+        crate::note_view::insert(app, node, &lines.join("\n"), ui.input(|i| i.time));
     }
-    e.text.push_str(&lines.join("\n"));
-    e.unsaved = Some(ui.input(|i| i.time));
 }
 
 /// "Exportar como PDF": the note as a page (Markdown to HTML) opened in the browser, whose print box saves it as PDF
@@ -355,7 +346,9 @@ fn export_pdf(app: &App, node: &str, title: &str) {
     let text = app.editors.open.get(node).map(|e| e.text.clone()).unwrap_or_default();
     let mut body = String::new();
     let options = pulldown_cmark::Options::ENABLE_TASKLISTS | pulldown_cmark::Options::ENABLE_STRIKETHROUGH | pulldown_cmark::Options::ENABLE_TABLES;
-    pulldown_cmark::html::push_html(&mut body, pulldown_cmark::Parser::new_ext(&text, options));
+    // Each line of a note is a line of the page.
+    let lines = pulldown_cmark::Parser::new_ext(&text, options).map(|e| if e == pulldown_cmark::Event::SoftBreak { pulldown_cmark::Event::HardBreak } else { e });
+    pulldown_cmark::html::push_html(&mut body, lines);
     let title = if title.is_empty() { "Nota" } else { title };
     let escaped = title.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
     let style = "@page { margin: 18mm 16mm } body { font: 13px/1.55 'Segoe UI', sans-serif; color: #1d1d1f; max-width: 720px; margin: 0 auto; } \
@@ -432,31 +425,14 @@ pub fn body(app: &mut App, ui: &mut Ui, workspace: &str, node: &Value, rect: Rec
     }
     let (_, ink, _) = colors(note);
     let (face, own, size) = face_of(note);
-    let previewing = note["isPreviewing"] == true;
-    let locked = note["isContentLocked"] == true;
-    // Own (BUGS #193): the Markdown bar while the note is edited: B, I, H2 | list, tasks | link, code.
-    let rect = if previewing || locked { rect } else { markdown_bar(app, ui, &id, rect, zoom, ink) };
-    let look = editor::Look {
-        font: face.or(own.as_deref()),
-        size,
-        wrap: true,
-        markdown: previewing,
-        read_only: locked,
-        ink,
-        padding: 10.0,
-        line: 1.4,
-        base: Default::default(),
-        // BUGS #567: edited, its Markdown styled and its marks shown only on the cursor's line.
-        live: (!previewing && !locked).then(|| app.editors.open.get(&id).filter(|e| e.focused).and_then(|e| e.kept.as_ref().map(|r| e.text.chars().take(r.start).filter(|c| *c == '\n').count())).unwrap_or(usize::MAX)),
-        code: None,
-    };
-    if !locked {
+    // Own (BUGS #629): the note is blocks (note_view.rs); reading, it only shows them (and ticks its tasks).
+    let (reading, locked) = (note["isPreviewing"] == true, note["isContentLocked"] == true);
+    if !locked && !reading {
         paste_files(app, ui, workspace, &id);
     }
-    editor::show(app, ui, &id, rect, zoom, &look);
-    if app.editors.open.get(&id).is_some_and(|e| e.loaded && e.text.is_empty()) && !locked {
-        let p = rect.min + Vec2::splat(10.0 * zoom);
-        tools::text(ui, p.x, p.y, size * 1.4 * zoom, pick(app, "Escreva em Markdown...", "Write in Markdown..."), sans(size * zoom, 400.0), ink.gamma_multiply(0.45), Align2::LEFT_TOP, None);
+    let look = crate::note_view::Look { font: face.or(own.as_deref()), size, ink, light: crate::theme::light_ink(ink), reading, locked };
+    if crate::note_view::show(app, ui, &id, rect, zoom, &look) {
+        pick_files(app, ui, &id);
     }
     // The name it takes from its text is kept with the note once the text is stored (the strip shows it as it is typed).
     if note["hasCustomName"] != true
@@ -467,41 +443,6 @@ pub fn body(app: &mut App, ui: &mut Ui, workspace: &str, node: &Value, rect: Rec
             patch(app, workspace, &id, json!({ "autoName": name }));
         }
     }
-}
-
-/// The Markdown bar over the text of note `id`: its tools put their marks around the selection or before its lines; the
-/// text goes under it.
-fn markdown_bar(app: &mut App, ui: &mut Ui, id: &str, rect: Rect, zoom: f32, ink: Color32) -> Rect {
-    let bar = Rect::from_min_size(rect.min + Vec2::new(10.0, 8.0) * zoom, Vec2::new(214.0, 30.0) * zoom);
-    draw::fill(ui, bar, 9.0 * zoom, ink.gamma_multiply(0.07));
-    let mut x = bar.left() + 4.0 * zoom;
-    let tools = [("bold", "Negrito", "Bold"), ("italic", "Itálico", "Italic"), ("heading-2", "Título", "Heading"), ("list", "Lista", "List"),
-        ("list-checks", "Lista de tarefas", "Task list"), ("link", "Link", "Link"), ("code", "Código", "Code")];
-    for (i, (glyph, pt, en)) in tools.into_iter().enumerate() {
-        if i == 3 || i == 5 {
-            ui.painter().vline(x + 2.0 * zoom, bar.y_range().shrink(8.0 * zoom), egui::Stroke::new(zoom, ink.gamma_multiply(0.2)));
-            x += 5.0 * zoom;
-        }
-        let b = Rect::from_min_size(Pos2::new(x, bar.top() + 3.0 * zoom), Vec2::splat(24.0 * zoom));
-        x += 27.0 * zoom;
-        let response = ui.interact(b, Id::NULL.with(("note-md", id, i)), Sense::click()).on_hover_text(pick(app, pt, en));
-        if response.hovered() {
-            draw::fill(ui, b, 6.0 * zoom, ink.gamma_multiply(0.1));
-        }
-        app.glyphs.paint(ui, glyph, b.center() - Vec2::splat(7.0 * zoom), 14.0 * zoom, 2.0, ink.gamma_multiply(0.75));
-        if response.clicked() {
-            match i {
-                0 => editor::surround(app, ui, id, "**", "**"),
-                1 => editor::surround(app, ui, id, "_", "_"),
-                2 => editor::start_lines(app, ui, id, "## "),
-                3 => editor::start_lines(app, ui, id, "- "),
-                4 => editor::start_lines(app, ui, id, "- [ ] "),
-                5 => editor::surround(app, ui, id, "[", "](https://)"),
-                _ => editor::surround(app, ui, id, "`", "`"),
-            }
-        }
-    }
-    Rect::from_min_max(Pos2::new(rect.left(), bar.bottom()), rect.max)
 }
 
 fn patch(app: &mut App, workspace: &str, node: &str, fields: Value) {

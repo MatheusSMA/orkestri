@@ -1647,6 +1647,7 @@ impl Canvas {
         if fields.get("id").is_some() {
             fields["id"] = json!(id); // a note made without a context takes the node's id too
         }
+        let empty_note = kind == "stickyNote" && ["text", "fileName"].iter().all(|k| fields[k].as_str().unwrap_or_default().is_empty());
         let stamp = ork_store::iso_now();
         // The workspace as it is now: several cards may be made in one frame.
         let now = app.store.state.workspaces.iter().find(|w| w["id"] == scene.id.as_str()).unwrap_or(&scene.ws);
@@ -1657,6 +1658,10 @@ impl Canvas {
         self.selected = vec![id.clone()];
         if kind == "textBlock" {
             self.editing = Some(id.clone());
+        }
+        // Own (BUGS #629): an empty note is there to be written in.
+        if empty_note {
+            app.editors.focus = Some(id.clone());
         }
         Some(id)
     }

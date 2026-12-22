@@ -45,6 +45,8 @@ pub struct Editor {
     /// Own (BUGS #601): where its caret's line ends on the screen (left, bottom) the last time it held the keyboard: a
     /// cell's completion list opens there.
     pub caret_at: Option<egui::Pos2>,
+    /// Own (BUGS #629): a note's text as blocks (note_view.rs), read again when `text` is no longer what they say.
+    pub note: Option<Box<crate::note_view::NoteView>>,
 }
 
 /// `App::editors`: the open editors by key (the node id of a note, `file:<node>` of a file tree), and the menus the
@@ -75,9 +77,6 @@ pub struct Look<'a> {
     pub line: f32,
     /// Bold, italic and underline of the whole text (a text block's own, owner request 2026-11-18).
     pub base: Style,
-    /// Own (owner request 2026-12-16, BUGS #567): Markdown styled while it is edited (no pictures, no task boxes), its
-    /// marks hidden but on this line (the cursor's; `usize::MAX` none). The preview (`markdown`) hides them all.
-    pub live: Option<usize>,
     /// Own (owner report 2026-12-17, BUGS #599): code coloured by kind of word (`rich::tokens`), in the colours of
     /// keywords, strings, comments and numbers; the language with them.
     pub code: Option<(&'a str, [Color32; 4])>,
@@ -499,7 +498,7 @@ fn picture_size(path: &str) -> Option<[u32; 2]> {
 
 /// The room a picture line keeps under it: the picture at the width asked (else its own size, 420 px tall at most),
 /// narrower to fit `wrap`.
-fn picture_room(path: &str, asked: Option<f32>, wrap: f32, zoom: f32) -> Vec2 {
+pub fn picture_room(path: &str, asked: Option<f32>, wrap: f32, zoom: f32) -> Vec2 {
     let Some([w, h]) = picture_size(path).filter(|[w, h]| *w > 0 && *h > 0) else { return Vec2::ZERO };
     let width = (asked.unwrap_or(w as f32) * zoom).min(if wrap.is_finite() { wrap } else { f32::INFINITY }).max(1.0);
     let height = width * h as f32 / w as f32;
@@ -515,15 +514,13 @@ fn picture_lines(text: &str) -> Vec<(usize, String, Option<f32>)> {
 /// The galley of `text` drawn with `look` at `zoom`, its rows placed as Chromium places the lines.
 pub fn galley(ui: &Ui, text: &str, look: &Look, zoom: f32, wrap: f32) -> Arc<egui::Galley> {
     let font = look.font.unwrap_or(NOTE_FONT);
-    let mut styles = if look.markdown || look.live.is_some() { styles(text) } else { vec![Style::default(); text.len()] };
+    let mut styles = if look.markdown { styles(text) } else { vec![Style::default(); text.len()] };
     // BUGS #567: "aparece **teste** em vez de ficar só negrito": the marks of bold, italic, struck text and headings.
-    if look.markdown || look.live.is_some() {
+    if look.markdown {
         let mut at = 0;
-        for (i, line) in text.split('\n').enumerate() {
-            if look.live != Some(i) {
-                for s in styles[at..at + line.len()].iter_mut().filter(|s| s.mark && (s.strong || s.em || s.strike || s.heading > 0)) {
-                    s.hidden = true;
-                }
+        for line in text.split('\n') {
+            for s in styles[at..at + line.len()].iter_mut().filter(|s| s.mark && (s.strong || s.em || s.strike || s.heading > 0)) {
+                s.hidden = true;
             }
             at += line.len() + 1;
         }
@@ -605,7 +602,7 @@ pub fn galley(ui: &Ui, text: &str, look: &Look, zoom: f32, wrap: f32) -> Arc<egu
 /// its middle; CSS draws them by the font: the underline a tenth of the size under the baseline, the line-through .3 of
 /// it above. ponytail: those fractions, not the font's own underline and strikeout positions. The lines are the
 /// vertices egui adds after a row's glyphs; each goes with the nearer of the two places egui gave.
-fn lines_by_the_font(galley: &mut egui::Galley, factor: f32) {
+pub fn lines_by_the_font(galley: &mut egui::Galley, factor: f32) {
     for placed in &mut galley.rows {
         let row = Arc::make_mut(&mut placed.row);
         let Some(g) = row.glyphs.iter().max_by(|a, b| a.line_height.total_cmp(&b.line_height)).copied() else { continue };
@@ -777,17 +774,7 @@ pub fn show(app: &mut App, ui: &mut Ui, key: &str, rect: Rect, zoom: f32, look: 
                 let size = picture_room(&path, asked, wrap, zoom);
                 let Some(&(_, next)) = bottoms.iter().find(|(l, _)| *l == n) else { continue };
                 let top = if bottoms.last().is_some_and(|(l, _)| *l == n) { out.galley.rect.max.y - size.y - 8.0 * zoom } else { next - size.y - 8.0 * zoom };
-                let key = format!("note-picture:{path}");
-                let texture = app_images().lock().unwrap().get(&key).cloned();
-                let texture = texture.unwrap_or_else(|| {
-                    let made = image::open(&path).ok().map(|i| {
-                        let i = i.thumbnail(1600, 1600).to_rgba8();
-                        let pixels = egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i);
-                        ui.ctx().load_texture(key.clone(), pixels, egui::TextureOptions::LINEAR)
-                    });
-                    app_images().lock().unwrap().insert(key.clone(), made.clone());
-                    made
-                });
+                let texture = picture(ui, &path);
                 if let Some(t) = texture {
                     let r = Rect::from_min_size(egui::pos2(at.x, top + at.y + 4.0 * zoom), size);
                     ui.painter().image(t.id(), r, Rect::from_min_max(egui::pos2(0.0, 0.0), egui::pos2(1.0, 1.0)), Color32::WHITE);
@@ -842,17 +829,29 @@ fn app_images() -> &'static Mutex<HashMap<String, Option<egui::TextureHandle>>> 
     IMAGES.get_or_init(Default::default)
 }
 
+/// The picture at `path`, decoded once.
+pub fn picture(ui: &Ui, path: &str) -> Option<egui::TextureHandle> {
+    let key = format!("note-picture:{path}");
+    if let Some(known) = app_images().lock().unwrap().get(&key) {
+        return known.clone();
+    }
+    let made = image::open(path).ok().map(|i| {
+        let i = i.thumbnail(1600, 1600).to_rgba8();
+        let pixels = egui::ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], &i);
+        ui.ctx().load_texture(key.clone(), pixels, egui::TextureOptions::LINEAR)
+    });
+    app_images().lock().unwrap().insert(key, made.clone());
+    made
+}
+
+/// The editor is painted this frame by another than `show` (a note's blocks).
+pub fn seen(editor: &mut Editor) {
+    editor.seen = true;
+}
+
 /// The editor of `key`, made empty when it is not open yet.
 pub fn open<'a>(app: &'a mut App, key: &str) -> &'a mut Editor {
     app.editors.open.entry(key.to_owned()).or_default()
-}
-
-/// The selected range of the editor in chars: the one a tool left (while `show` has not given it yet), else the last
-/// one the field had while it held the keyboard, else the end of the text. Not the field's stored state: egui folds a
-/// selection to its caret as soon as the field has lost the keyboard, which a press on a tool does.
-fn selection(editor: &Editor) -> Range<usize> {
-    let end = editor.text.chars().count();
-    editor.caret.clone().or_else(|| editor.kept.clone()).map(|r| r.start.min(end)..r.end.min(end)).unwrap_or(end..end)
 }
 
 /// Own (BUGS #601): `with` in place of chars `range` (a completion taken), the caret after it.
@@ -873,74 +872,6 @@ fn set_selection(ui: &Ui, editor: &mut Editor, range: Range<usize>) {
 
 fn byte(text: &str, char_index: usize) -> usize {
     text.char_indices().nth(char_index).map_or(text.len(), |(b, _)| b)
-}
-
-/// editor.js `surround`: `before` and `after` go around the selection; around text that already has them they are
-/// taken away. Changes the text as typing does (so it is stored) and keeps the keyboard in the text.
-pub fn surround(app: &mut App, ui: &Ui, key: &str, before: &str, after: &str) {
-    let Some(editor) = app.editors.open.get_mut(key) else { return };
-    let chars = selection(editor);
-    let (text, range) = surrounded(&editor.text, byte(&editor.text, chars.start)..byte(&editor.text, chars.end), before, after);
-    let start = text[..range.start].chars().count();
-    let end = start + text[range].chars().count();
-    editor.text = text;
-    editor.unsaved = Some(ui.input(|i| i.time));
-    editor.dirty = true;
-    set_selection(ui, editor, start..end);
-}
-
-/// The text and the selection (bytes) after `surround`.
-pub fn surrounded(text: &str, r: Range<usize>, before: &str, after: &str) -> (String, Range<usize>) {
-    let inner = &text[r.clone()];
-    if inner.len() >= before.len() + after.len() && inner.starts_with(before) && inner.ends_with(after) {
-        let kept = &inner[before.len()..inner.len() - after.len()];
-        return (format!("{}{kept}{}", &text[..r.start], &text[r.end..]), r.start..r.start + kept.len());
-    }
-    if text[..r.start].ends_with(before) && text[r.end..].starts_with(after) {
-        let s = r.start - before.len();
-        return (format!("{}{inner}{}", &text[..s], &text[r.end + after.len()..]), s..s + inner.len());
-    }
-    (format!("{}{before}{inner}{after}{}", &text[..r.start], &text[r.end..]), r.start + before.len()..r.end + before.len())
-}
-
-/// editor.js `startLines`: every selected line starts with `prefix`; a heading or list start it has is replaced.
-pub fn start_lines(app: &mut App, ui: &Ui, key: &str, prefix: &str) {
-    let Some(editor) = app.editors.open.get_mut(key) else { return };
-    let chars = selection(editor);
-    let r = byte(&editor.text, chars.start)..byte(&editor.text, chars.end);
-    let text = started(&editor.text, r, prefix);
-    // Every change is at the start of a line up to the cursor's: the cursor moves by what they added.
-    let end = (chars.end + text.chars().count()).saturating_sub(editor.text.chars().count());
-    editor.text = text;
-    editor.unsaved = Some(ui.input(|i| i.time));
-    editor.dirty = true;
-    set_selection(ui, editor, end..end);
-}
-
-pub fn started(text: &str, r: Range<usize>, prefix: &str) -> String {
-    // The lines from the one holding the selection's start to the one holding its end (a cursor at the end of the last
-    // line included), as editor.js walks them with `lineAt`.
-    let mut at = 0;
-    text.split('\n').map(|line| {
-        let (from, to) = (at, at + line.len());
-        at = to + 1;
-        if to >= r.start && from <= r.end { format!("{prefix}{}", &line[start_len(line)..]) } else { line.to_owned() }
-    }).collect::<Vec<_>>().join("\n")
-}
-
-/// The heading or list start of a line: `#{1,6}\s+`, `[-*+] \[[ xX]\] ` or `[-*+] `.
-fn start_len(line: &str) -> usize {
-    let b = line.as_bytes();
-    let hashes = b.iter().take_while(|c| **c == b'#').count();
-    if (1..=6).contains(&hashes) {
-        let spaces = b[hashes..].iter().take_while(|c| c.is_ascii_whitespace()).count();
-        if spaces > 0 { return hashes + spaces }
-    }
-    if b.len() >= 2 && matches!(b[0], b'-' | b'*' | b'+') && b[1] == b' ' {
-        if b.len() >= 6 && b[2] == b'[' && matches!(b[3], b' ' | b'x' | b'X') && b[4] == b']' && b[5] == b' ' { return 6 }
-        return 2;
-    }
-    0
 }
 
 /// The call of `App::ui`, after everything is painted: a note typed and quiet for 400 ms is stored, an editor whose card
@@ -1018,26 +949,6 @@ mod tests {
         assert_eq!(marked("```\n*a*\n```", |s| s.mark), "```.....```");
         assert_eq!(marked("snake_case_name", |s| s.em), "...............");
         assert_eq!(marked("---", |s| s.mark), "...");
-    }
-
-    #[test]
-    fn surround_adds_and_takes_away() {
-        assert_eq!(surrounded("a b c", 2..3, "**", "**"), ("a **b** c".into(), 4..5));
-        assert_eq!(surrounded("a **b** c", 4..5, "**", "**"), ("a b c".into(), 2..3));
-        assert_eq!(surrounded("a **b** c", 2..7, "**", "**"), ("a b c".into(), 2..3));
-        assert_eq!(surrounded("x", 1..1, "```\n", "\n```"), ("x```\n\n```".into(), 5..5));
-    }
-
-    #[test]
-    fn start_lines_replaces_a_heading_or_list_start() {
-        assert_eq!(started("# a\nb", 0..5, "- "), "- a\n- b");
-        assert_eq!(started("- [ ] a", 0..0, "## "), "## a");
-        assert_eq!(started("a\nb\nc", 2..3, ""), "a\nb\nc");
-        assert_eq!(started("", 0..0, "- "), "- ");
-        // The cursor at the end of the last line (the task tool on a line just typed).
-        assert_eq!(started("abc", 3..3, "- [ ] "), "- [ ] abc");
-        assert_eq!(started("a\nb", 1..1, "- [ ] "), "- [ ] a\nb");
-        assert_eq!(started("a\n", 2..2, "- "), "a\n- ");
     }
 
     #[test]

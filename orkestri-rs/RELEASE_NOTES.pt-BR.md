@@ -6,6 +6,15 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.181 (2026-12-22)
+
+### New
+- As notas agora são escritas em blocos: a primeira linha é um título grande e os sinais de Markdown não aparecem.
+- Digite `/` na nota para escolher um bloco: título, lista, tarefa, recolhível, citação, destaque, código, divisor, imagem ou arquivo.
+- Selecione um texto para abrir a barra com negrito, itálico, sublinhado, riscado, código, link e cores.
+- Ao lado de cada bloco, o `+` cria outro e a alça move o bloco ao arrastar ou abre as opções. Tab coloca um bloco dentro do outro.
+- Uma nota nova já abre pronta para digitar, sem clicar.
+
 ## 0.1.180 (2026-12-21)
 
 ### Fixes

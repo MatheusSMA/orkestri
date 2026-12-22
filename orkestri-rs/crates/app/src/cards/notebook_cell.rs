@@ -694,7 +694,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
     }
     // Own (BUGS #90): Alt+Enter runs it and adds the next cell, as in Jupyter.
     let add = focused && ui.input_mut(|i| i.consume_key(Modifiers::ALT, Key::Enter));
-    let look = editor::Look { font: Some("Cascadia Mono"), size, wrap: false, markdown: false, read_only: card.node["isLocked"] == true, ink: t.fg, padding: PAD, line: CODE_LINE, base: Default::default(), live: None, code: Some(("python", [t.accent_text(), t.success, t.fg_muted, t.warning])) };
+    let look = editor::Look { font: Some("Cascadia Mono"), size, wrap: false, markdown: false, read_only: card.node["isLocked"] == true, ink: t.fg, padding: PAD, line: CODE_LINE, base: Default::default(), code: Some(("python", [t.accent_text(), t.success, t.fg_muted, t.warning])) };
     let typed_before = app.editors.open.get(&k).map(|e| e.text.clone());
     if !hidden && focused && !look.read_only {
         complete_keys(app, ui, &ws, &chain, &id, &k);

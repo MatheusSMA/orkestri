@@ -213,12 +213,7 @@ pub fn paint(app: &mut App, ui: &mut Ui, card: &Card) {
         Some(f) => {
             let (paper, _, _) = sticky_note::colors(&f["content"]["stickyNote"]);
             ui.painter().rect_filled(page, egui::CornerRadius { sw: radius.sw, se: radius.se, ..Default::default() }, paper);
-            let id = f["id"].as_str().unwrap_or_default().to_owned();
             sticky_note::body(app, ui, card.workspace_id, f, page, z);
-            if app.editors.focus.as_deref() == Some(id.as_str()) {
-                ui.ctx().memory_mut(|m| m.request_focus(Id::NULL.with(("editor", id.as_str()))));
-                app.editors.focus = None;
-            }
         }
         None => {
             ui.painter().rect_filled(page, egui::CornerRadius { sw: radius.sw, se: radius.se, ..Default::default() }, t.note_paper);
@@ -340,7 +335,7 @@ fn pages_popover(app: &mut App, ui: &mut Ui, card: &Card, node_id: &str, all: &[
     let lines: Vec<String> = all.iter().map(|p| {
         let id = p["id"].as_str().unwrap_or_default();
         let text = app.editors.open.get(id).map(|e| e.text.clone()).or_else(|| app.store.call("note.read", vec![card.workspace_id.into(), id.into()]).ok().and_then(|v| v.as_str().map(str::to_owned))).unwrap_or_default();
-        text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or_default().to_owned()
+        sticky_note::auto_name(&text)
     }).collect();
     let english = app.texts.english;
     let picked = tools::floating(app, ui, pop, rect, anchor, |app, ui, r| {

@@ -60,6 +60,8 @@ mod native_window;
 mod native_window; // Own (owner request 2026-11-19, item 59): an app extension's program window in its card
 mod app_bridge; // Own (owner request 2026-11-19, BUGS #66/#67): Orkestri's side of a window app's bridge (VSCodium)
 mod themes; // Own (owner request 2026-11-19, BUGS #71): the theme center
+mod note_doc; // Own (owner request 2026-12-22, BUGS #629): the text of a note as blocks
+mod note_view; // the same: the blocks on the screen
 mod notebook; // Own (owner request 2026-11-19, BUGS #75): the Jupyter kernels of the notebook cells
 mod blocks; // Own (owner request 2026-11-20, BUGS #110): the blocks of an extension's service (n8n's nodes)
 mod lead; // Own (owner request 2026-11-25, BUGS #302): the Lead bar, a message to every Maestro
