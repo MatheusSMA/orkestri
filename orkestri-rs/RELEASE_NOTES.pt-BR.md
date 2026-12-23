@@ -6,6 +6,11 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.185 (2026-12-23)
+
+### Fixes
+- A atualização não fica mais presa em "Instalando" quando um programa da versão anterior ainda está aberto.
+
 ## 0.1.184 (2026-12-23)
 
 ### Fixes

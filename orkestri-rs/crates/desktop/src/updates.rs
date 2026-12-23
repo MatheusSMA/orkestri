@@ -292,8 +292,7 @@ pub fn staged_version(install: &Path) -> Option<String> {
 /// as <install>.prev. `wait_ms`: how long to wait for a closing app to release the folder.
 pub fn apply_staged_raw(install: &Path, wait_ms: u64) -> U<Option<String>> {
     let Some(version) = staged_version(install) else { return Ok(None) };
-    let (next, prev) = (with_suffix(install, ".next"), with_suffix(install, ".prev"));
-    let _ = std::fs::remove_dir_all(&prev);
+    let (next, prev) = (with_suffix(install, ".next"), room_for_the_previous(install));
     let deadline = std::time::Instant::now() + std::time::Duration::from_millis(wait_ms);
     while std::fs::rename(install, &prev).is_err() {
         if std::time::Instant::now() >= deadline {
@@ -308,6 +307,14 @@ pub fn apply_staged_raw(install: &Path, wait_ms: u64) -> U<Option<String>> {
         return Err(e.into());
     }
     Ok(Some(version))
+}
+
+/// The folder the install goes to: <install>.prev, or the next number when it cannot be emptied (BUGS #644: a program of
+/// the release before still runs from it, and no update went in until the computer restarted). Those let go are deleted.
+fn room_for_the_previous(install: &Path) -> PathBuf {
+    let all: Vec<PathBuf> = std::iter::once(".prev".to_owned()).chain((2..10).map(|n| format!(".prev{n}"))).map(|s| with_suffix(install, &s)).collect();
+    for dir in &all { let _ = std::fs::remove_dir_all(dir); }
+    all.iter().find(|dir| !dir.exists()).unwrap_or(&all[0]).clone()
 }
 
 /// BUGS #573: the install's entries moved into `prev` and `next`'s into the install; false (all put back) when one is
@@ -811,6 +818,24 @@ mod tests {
         stage(&json!(FEED), &w.manifest, &w.install, &mut |_, _| {}, &feed_of(&w.feed)).unwrap();
         let mut holder = std::process::Command::new("ping.exe").args(["-n", "30", "127.0.0.1"]).current_dir(&w.install)
             .stdout(std::process::Stdio::null()).spawn().unwrap();
+        let applied = apply_staged_raw(&w.install, 300);
+        holder.kill().unwrap();
+        let _ = holder.wait();
+        assert_eq!(applied.unwrap().as_deref(), Some("0.2.0"));
+        assert_eq!(read(w.install.join("resources/app/main.cjs")), "new");
+        assert_eq!(staged_version(&w.install), None);
+    }
+
+    #[test]
+    fn apply_goes_in_while_a_program_of_the_release_before_still_runs() {
+        // BUGS #644: it runs from <install>.prev, which cannot be emptied, so nothing could take its place.
+        let w = world("0.2.0");
+        stage(&json!(FEED), &w.manifest, &w.install, &mut |_, _| {}, &feed_of(&w.feed)).unwrap();
+        let old = w.tmp.join("install.prev/bin");
+        std::fs::create_dir_all(&old).unwrap();
+        write(w.install.join("bin/cli.txt"), "cli");
+        std::fs::copy(r"C:\Windows\System32\PING.EXE", old.join("orkestri.exe")).unwrap();
+        let mut holder = std::process::Command::new(old.join("orkestri.exe")).args(["-n", "30", "127.0.0.1"]).stdout(std::process::Stdio::null()).spawn().unwrap();
         let applied = apply_staged_raw(&w.install, 300);
         holder.kill().unwrap();
         let _ = holder.wait();
