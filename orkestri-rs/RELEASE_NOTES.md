@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.184 (2026-12-23)
+
+### Fixes
+- Shared workspaces: a link works from a computer whose port 7787 is taken or set aside by Windows; Orkestri uses another one by itself.
+- Shared workspaces: when no port opens, the invite box says so instead of giving a link nobody can use.
+
 ## 0.1.183 (2026-12-23)
 
 ### New

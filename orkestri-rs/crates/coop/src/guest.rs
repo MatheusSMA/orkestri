@@ -483,7 +483,9 @@ impl Guest {
                 // None of those it knew: the tunnel may have another address now.
                 if found { break; }
                 found = true;
-                match self.seat.find(&known.beacon).filter(|a| !ways.contains(a)) { Some(a) => ways.push(a), None => break }
+                let near: Vec<String> = known.addresses.iter().filter(home).cloned().collect();
+                ways.extend(crate::link::elsewhere(&near).into_iter().chain(self.seat.find(&known.beacon)));
+                if i == ways.len() { break; }
             }
             let way = ways[i].clone();
             i += 1;

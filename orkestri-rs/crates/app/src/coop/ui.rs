@@ -1,6 +1,6 @@
 //! Coop on screen: Compartilhar, Entrar em um workspace, the part of Settings › Remoto, the mark of a remote workspace,
 //! the card that cannot be drawn far from its computer and each person's pointer.
-use super::{Coop, get, remote};
+use super::{Coop, get};
 use crate::App;
 use crate::cards::Card;
 use crate::cards::tools::pick;
@@ -231,6 +231,10 @@ fn made(app: &App, ui: &egui::Ui, id: Id, left: f32, width: f32, mut y: f32, lin
     draw::text(ui, field.left() + 8.0, field.center().y - 8.0, 16.0, link, crate::draw::mono(11.0), t.fg_muted, Align2::LEFT_TOP, Some(field.width() - 16.0));
     if crate::ui::button(app, ui, id.with("copy"), Rect::from_min_size(Pos2::new(field.right() + 8.0, y), size), again, Kind::Secondary, true).clicked() { copy(ui, link); }
     y += 28.1 + 6.0;
+    if let Some(why) = crate::wire::start_error() {
+        let line = format!("{} ({why})", pick(app, "Ninguém consegue entrar por este link: o Orkestri não abriu a porta neste computador. Reinicie o computador e crie outro.", "Nobody can come in by this link: Orkestri could not open its port on this computer. Restart it and make another."));
+        return y + crate::ui::lines(ui, left, y, width, 16.0, &line, sans(11.5, 400.0), t.destructive) + 12.0;
+    }
     let away = match crate::wire::external() {
         Ok(Some(_)) => pick(app, "Funciona em casa e fora.", "Works at home and away."),
         Ok(None) => { ui.ctx().request_repaint_after(Duration::from_millis(500)); pick(app, "Por enquanto só na rede de casa: o acesso de fora está conectando. Crie outro link em alguns segundos para usar fora.", "Home network only for now: the access from away is connecting. Make another link in a few seconds to use it away.") }

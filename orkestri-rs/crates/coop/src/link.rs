@@ -109,6 +109,21 @@ pub fn upgrade(key: &str) -> String {
     format!("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {}\r\n\r\n", tungstenite::handshake::derive_accept_key(key.as_bytes()))
 }
 
+/// The ports a host answers on, in the order it tries them (BUGS #643): Windows sets ranges of ports aside for WSL,
+/// Docker and Hyper-V, other ones at each start, and another program may have the first.
+pub const PORTS: [u16; 4] = [7787, 17787, 27787, 37787];
+
+/// `addresses` with the host's other ports, those where something answers: it may have changed its port since.
+pub fn elsewhere(addresses: &[String]) -> Vec<String> {
+    let others: Vec<String> = addresses.iter().filter_map(|a| a.rsplit_once(':')).filter_map(|(host, port)| Some((host, port.parse::<u16>().ok().filter(|p| PORTS.contains(p))?)))
+        .flat_map(|(host, port)| PORTS.into_iter().filter(move |p| *p != port).map(move |p| format!("{host}:{p}"))).collect();
+    // All at once: a computer that is off takes the whole wait to say nothing.
+    std::thread::scope(|s| {
+        let asked: Vec<_> = others.iter().map(|a| s.spawn(move || a.parse().is_ok_and(|at| TcpStream::connect_timeout(&at, Duration::from_secs(3)).is_ok()))).collect();
+        asked.into_iter().zip(&others).filter_map(|(t, a)| t.join().unwrap_or(false).then(|| a.clone())).collect()
+    })
+}
+
 /// The guest's side: `address` is `host:port` on a network of its own, or the `https://` address of the tunnel.
 pub fn enter(address: &str, id: &str, secret: &Secret) -> Result<(WebSocket<MaybeTlsStream<TcpStream>>, Sealed), Ending> {
     let url = match address.strip_prefix("https://") {
@@ -156,5 +171,17 @@ pub fn run<S: Carrier>(mut ws: WebSocket<S>, mut sealed: Sealed, outbox: &Outbox
             let _ = (ws.close(None), ws.flush());
             return Ending::Closed;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// BUGS #643: a host that had to take another port is found there; a port that was never one of its own is left alone.
+    #[test]
+    fn a_host_is_found_on_its_other_ports() {
+        let _there = std::net::TcpListener::bind(("127.0.0.1", super::PORTS[2]));
+        let found = super::elsewhere(&["127.0.0.1:7787".into(), "127.0.0.1:9".into()]);
+        assert!(found.contains(&format!("127.0.0.1:{}", super::PORTS[2])), "{found:?}");
+        assert!(super::elsewhere(&["127.0.0.1:9".into()]).is_empty());
     }
 }

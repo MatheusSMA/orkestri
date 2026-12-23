@@ -26,9 +26,32 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-/// The port: 7787 (ORK_WIRE_PORT for a second Orkestri, as a test one).
+/// The ports to answer on, the first that opens (0: any the system gives); ORK_WIRE_PORT says those of a
+/// second Orkestri, as a test one, with commas between.
+fn ports() -> Vec<u16> {
+    match std::env::var("ORK_WIRE_PORT").ok().map(|p| p.split(',').filter_map(|p| p.trim().parse().ok()).collect::<Vec<u16>>()).filter(|p| !p.is_empty()) {
+        Some(p) => p,
+        None => ork_coop::link::PORTS.into_iter().chain([0]).collect(),
+    }
+}
+/// The port it answers on; while closed, the first it would try.
 pub fn port() -> u16 {
-    std::env::var("ORK_WIRE_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(7787)
+    match OPENED.load(Relaxed) { 0 => ports()[0], p => p }
+}
+static OPENED: std::sync::atomic::AtomicU16 = std::sync::atomic::AtomicU16::new(0);
+
+/// The first of `ports` that opens, or why the first one did not.
+fn listen(host: &str, ports: &[u16]) -> Result<TcpListener, String> {
+    let mut why = None;
+    for port in ports {
+        match TcpListener::bind((host, *port)) { Ok(l) => return Ok(l), Err(e) => { why.get_or_insert(format!("port {port}: {e}")); } }
+    }
+    Err(why.unwrap_or_default())
+}
+
+/// Opens the port now, not at the next frame: a link says which one it is (BUGS #643).
+pub fn ready() {
+    if RUNNING.lock().unwrap().is_none() { start(); }
 }
 
 /// Why the server could not start, and when (tried again 5 s later).
@@ -425,7 +448,6 @@ pub fn frame(app: &mut App, ui: &egui::Ui) {
         d["hashes"].as_array().cloned().unwrap_or_else(|| vec![d["hash"].clone()]).into_iter()
             .filter_map(move |h| Some((id.to_owned(), h.as_str()?.to_owned())))
     }).collect();
-    tunnel(on);
     let running = RUNNING.lock().unwrap().is_some();
     if on && !running {
         start();
@@ -433,6 +455,8 @@ pub fn frame(app: &mut App, ui: &egui::Ui) {
         && let Some(stop) = RUNNING.lock().unwrap().take() {
             stop.store(true, Relaxed);
         }
+    // After the port: the tunnel is told which one.
+    tunnel(on && RUNNING.lock().unwrap().is_some());
     let jobs = std::mem::take(&mut *JOBS.lock().unwrap());
     for job in jobs {
         let answer = answer(app, ui, &job);
@@ -1377,18 +1401,22 @@ fn start() {
     if START_ERROR.lock().unwrap().as_ref().is_some_and(|(at, _)| at.elapsed() < Duration::from_secs(5)) {
         return;
     }
-    let listener = match TcpListener::bind((if local_only() { "127.0.0.1" } else { "0.0.0.0" }, port())) {
+    // Own (owner report 2026-12-23, BUGS #643): a computer whose 7787 did not open gave links nobody could enter by, and
+    // said nothing.
+    let listener = match listen(if local_only() { "127.0.0.1" } else { "0.0.0.0" }, &ports()) {
         Ok(l) => l,
         Err(e) => {
-            *START_ERROR.lock().unwrap() = Some((Instant::now(), format!("port {}: {e}", port())));
+            *START_ERROR.lock().unwrap() = Some((Instant::now(), e));
             return;
         }
     };
+    OPENED.store(listener.local_addr().map_or(0, |a| a.port()), Relaxed);
     *START_ERROR.lock().unwrap() = None;
     let _ = listener.set_nonblocking(true);
     let stop = Arc::new(AtomicBool::new(false));
     *RUNNING.lock().unwrap() = Some(stop.clone());
     std::thread::spawn(move || {
+        let mut broken = 0;
         while !stop.load(Relaxed) {
             match listener.accept() {
                 Ok((stream, peer)) if allowed(peer.ip()) => {
@@ -1404,7 +1432,16 @@ fn start() {
                     });
                 }
                 Ok(_) => {}
-                Err(_) => std::thread::sleep(Duration::from_millis(100)),
+                Err(e) => {
+                    // A port that broke (the network's driver went) is let go, and the next frame opens one again.
+                    broken = if e.kind() == std::io::ErrorKind::WouldBlock { 0 } else { broken + 1 };
+                    if broken >= 50 {
+                        let mut running = RUNNING.lock().unwrap();
+                        if running.as_ref().is_some_and(|r| Arc::ptr_eq(r, &stop)) { *running = None; }
+                        return;
+                    }
+                    std::thread::sleep(Duration::from_millis(100));
+                }
             }
         }
     });
@@ -1601,6 +1638,16 @@ fn agent_of(t: &Value) -> &'static str {
 
 #[cfg(test)]
 mod tests {
+    /// BUGS #643: a port that does not open gives its place to the next; none, and the first one's reason is told.
+    #[test]
+    fn a_port_that_is_taken_gives_way_to_the_next() {
+        let taken = super::listen("127.0.0.1", &[0]).unwrap();
+        let port = taken.local_addr().unwrap().port();
+        let next = super::listen("127.0.0.1", &[port, 0]).unwrap();
+        assert_ne!(next.local_addr().unwrap().port(), port);
+        assert!(super::listen("127.0.0.1", &[port]).unwrap_err().starts_with(&format!("port {port}: ")));
+    }
+
     use serde_json::json;
     // BUGS #417: the sealed address opens with the code's key (as the phone app opens it) and the topic is the code's;
     // the vectors are the ones Wire.java is checked against.

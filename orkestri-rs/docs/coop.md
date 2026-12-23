@@ -55,7 +55,8 @@ a checklist) is made only by full control.
 
 ## How it travels
 
-Port 7787, path `/coop`: a WebSocket with a Noise channel inside (`NNpsk0_25519_ChaChaPoly_BLAKE2s`), so the tunnel never
+Port 7787 (or 17787, 27787, 37787 when it does not open: Windows sets ports aside for WSL, Docker and Hyper-V; the link says
+which, and a guest looks on the others by itself), path `/coop`: a WebSocket with a Noise channel inside (`NNpsk0_25519_ChaChaPoly_BLAKE2s`), so the tunnel never
 reads it. Addresses tried: the local network, the last one that worked, Cloudflare's quick tunnel, an overlay network. With
 phone access (Wire) off, every other path of the port answers 404.
 

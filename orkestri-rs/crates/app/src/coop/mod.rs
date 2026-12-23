@@ -442,6 +442,7 @@ impl Coop {
     pub fn invite(&self, scope: Scope) -> String {
         if self.side.kept.lock().unwrap().beacon.is_empty() { self.side.edit(|k| k.beacon = ork_core::hex(&ork_core::random_bytes(16))); }
         let (id, secret): (String, Secret) = self.host.invite(scope);
+        crate::wire::ready();
         let link = Door { id, secret, host: self.side.computer(), addresses: addresses(), beacon: beacon_key() }.link();
         #[cfg(feature = "inspection")]
         if let Some(file) = std::env::var_os("ORK_COOP_INVITE") { let _ = std::fs::write(file, &link); }

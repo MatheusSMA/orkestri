@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.184 (2026-12-23)
+
+### Fixes
+- Espaços compartilhados: o link funciona também quando a porta 7787 do computador está ocupada ou reservada pelo Windows; o Orkestri usa outra sozinho.
+- Espaços compartilhados: se nenhuma porta abrir, a janela do convite avisa em vez de dar um link que ninguém consegue usar.
+
 ## 0.1.183 (2026-12-23)
 
 ### New
