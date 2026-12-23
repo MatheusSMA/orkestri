@@ -111,6 +111,8 @@ struct Section {
     id: String,
     name: String,
     read_only: bool,
+    /// Own (BUGS #638): the other computer it runs on.
+    computer: Option<String>,
     rows: Vec<Row>,
     /// Own (BUGS #458): some card stands under a terminal.
     nested: bool,
@@ -180,8 +182,11 @@ impl State {
             }).collect();
             let name = ws["name"].as_str().unwrap_or_default().to_owned();
             let nested = lines.iter().any(|l| matches!(l, Line::Under(..)));
-            (!rows.is_empty()).then(|| Section { id: ws["id"].as_str().unwrap_or_default().to_owned(), name, read_only: ws["readOnly"] == true, rows, nested })
+            (!rows.is_empty()).then(|| Section { id: ws["id"].as_str().unwrap_or_default().to_owned(), name, read_only: ws["readOnly"] == true, computer: crate::coop::remote(ws).map(str::to_owned), rows, nested })
         }).collect();
+        // Own (BUGS #638): this computer's first, then each other's together, in the order they came.
+        let hosts: Vec<Option<String>> = std::iter::once(None).chain(all.iter().map(|w| crate::coop::remote(w).map(str::to_owned)).filter(Option::is_some)).collect();
+        self.sections.sort_by_key(|s| hosts.iter().position(|h| *h == s.computer));
     }
 }
 
@@ -447,7 +452,13 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     let mut wake = f64::INFINITY;
     let mut pressed = None;
     let (mut fold, mut dragged, mut nest) = (None, None, None);
+    let mut open = true;
     for (n, section) in s.sections.iter().enumerate() {
+        if let Some(host) = &section.computer && (n == 0 || s.sections[n - 1].computer != section.computer) {
+            let count = s.sections.iter().filter(|x| x.computer == section.computer).count();
+            (y, open) = crate::coop::ui::computer_row(app, lui, list.left(), list.width(), y + if n > 0 { space::S } else { 0.0 }, host, count);
+        }
+        if !open { continue; }
         if n > 0 {
             y += space::S;
         }

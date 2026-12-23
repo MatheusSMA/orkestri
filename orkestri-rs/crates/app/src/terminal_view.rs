@@ -410,6 +410,9 @@ fn ordered(a: Point, b: Point) -> (Point, Point) {
     if (a.line, a.column) <= (b.line, b.column) { (a, b) } else { (b, a) }
 }
 
+/// How much smaller a terminal of `whole` points is drawn to fit in `place`: 1 when it does.
+fn whole_in(place: Vec2, whole: Vec2) -> f32 { (place.x / whole.x).min(place.y / whole.y).min(1.0) }
+
 impl View {
     /// Draws the screen of terminal `id` in `rect` (on screen; `zoom` points per css px), fits the terminal to it, and
     /// while it has the keyboard sends what is typed. Nothing is drawn but the paper when the terminal does not run.
@@ -448,8 +451,7 @@ impl View {
             } else { ui.ctx().request_repaint_after(std::time::Duration::from_millis(160)); }
         }
         let whole = Vec2::new(now.0 as f32, now.1 as f32) * cell + look.padding * 2.0;
-        let k = (rect.width() / zoom / whole.x).min(rect.height() / zoom / whole.y);
-        if k < 0.98 { zoom * k } else { zoom }
+        zoom * whole_in(rect.size() / zoom, whole)
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, rect: Rect, zoom: f32, id: &str, manager: &Manager, look: &Look) -> egui::Response {
@@ -965,6 +967,17 @@ fn mouse_report(sgr: bool, button: u8, release: bool, col: usize, row: usize) ->
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// BUGS #639: two computers' letters differ by a hair; the last columns of the other's size were cut off.
+    #[test]
+    fn the_other_computers_size_is_never_cut() {
+        let place = Vec2::new(1000.0, 600.0);
+        for whole in [Vec2::new(1010.0, 500.0), Vec2::new(990.0, 603.0), Vec2::new(2000.0, 1500.0)] {
+            let drawn = whole * whole_in(place, whole);
+            assert!(drawn.x <= place.x + 0.01 && drawn.y <= place.y + 0.01, "{whole:?} drawn {drawn:?}");
+        }
+        assert_eq!(whole_in(place, Vec2::new(990.0, 590.0)), 1.0, "what fits keeps its size");
+    }
 
     // BUGS #222: the agents' own input box is found at the bottom, the lines under it left; a menu is not covered.
     #[test]

@@ -275,6 +275,33 @@ pub fn settings(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     }
 }
 
+/// Own (BUGS #638): the row of a computer this one is connected to, over its workspaces in the sidebar; a press folds
+/// them away and back, kept in the preference `coopFolded`. Answers where it ends and whether they show.
+// ponytail: a computer is known by its name; two of the same name share a row.
+pub fn computer_row(app: &mut App, ui: &egui::Ui, left: f32, width: f32, y: f32, host: &str, count: usize) -> (f32, bool) {
+    let t = app.theme;
+    let folded: Vec<Value> = app.store.state.preferences["coopFolded"].as_array().cloned().unwrap_or_default();
+    let open = !folded.iter().any(|h| h == host);
+    let online = app.store.state.workspaces.iter().any(|w| remote(w) == Some(host) && w["coop"]["online"] == true);
+    let row = Rect::from_min_size(Pos2::new(left, y + 3.25), Vec2::new(width, 26.0));
+    let tip = if online { pick(app, "Conectado", "Connected") } else { pick(app, "Fora do ar, reconectando…", "Offline, reconnecting…") };
+    let r = ui.interact(row, Id::new(("coop-computer", host)), Sense::click()).on_hover_text(tip);
+    if r.hovered() { draw::fill(ui, row, 6.125, t.sidebar_hover); }
+    let mid = row.center().y;
+    app.glyphs.paint(ui, if open { "chevron-down" } else { "chevron-right" }, Pos2::new(row.left() + 8.0, mid - 4.875), 9.75, 2.0, t.fg_muted);
+    app.glyphs.paint(ui, "monitor", Pos2::new(row.left() + 24.5, mid - 6.5), 13.0, 2.0, if online { t.accent } else { t.fg_muted.gamma_multiply(0.6) });
+    let mut right = row.right() - 8.0;
+    if !open { right -= draw::text(ui, right, mid - 7.0, 14.0, &count.to_string(), sans(10.0, 500.0), t.fg_muted, Align2::RIGHT_TOP, None) + 6.5; }
+    let name = row.left() + 24.5 + 13.0 + 6.5;
+    draw::text(ui, name, mid - 7.7, 15.4, host, sans(12.0, 600.0), if online { t.sidebar_fg } else { t.fg_muted }, Align2::LEFT_TOP, Some((right - name).max(0.0)));
+    if r.clicked() {
+        let mut next: Vec<Value> = folded.into_iter().filter(|h| h != host).collect();
+        if open { next.push(host.into()); }
+        let _ = app.store.set_preferences(serde_json::json!({ "coopFolded": next }));
+    }
+    (row.bottom(), open)
+}
+
 /// The mark of a remote workspace at the right of its row: the computer it runs on. How much room it took.
 pub fn row_mark(app: &mut App, ui: &egui::Ui, w: &Value, right: f32, mid: f32) -> f32 {
     let Some(host) = remote(w) else { return 0.0 };

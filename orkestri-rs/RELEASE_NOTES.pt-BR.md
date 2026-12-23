@@ -10,9 +10,11 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### New
 - O canvas se move e dá zoom com suavidade no trackpad; no Linux ele também continua deslizando depois que você solta os dedos.
+- A barra lateral junta os espaços de cada computador conectado sob o nome dele; clique no nome para recolher.
 
 ### Fixes
 - Espaço compartilhado: no modo simples os terminais se ajustam ao painel, e o modo fica guardado ao reabrir o Orkestri. Atualize os dois computadores.
+- Espaço compartilhado: o terminal não fica mais cortado à direita no outro computador.
 - Espaço compartilhado: o `@` do terminal lista as conexões. Atualize os dois computadores.
 - Linux: a pinça no trackpad dá zoom no canvas.
 

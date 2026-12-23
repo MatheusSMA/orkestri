@@ -378,6 +378,14 @@ fn workspaces(app: &mut App, ui: &mut egui::Ui, rect: Rect, bottom: f32) {
         dialog::centred(ui, rect.center().x, top, rect.width() - 21.0, 18.2, message, sans(13.0, 400.0), t.fg_muted);
     } else {
         let flat = !needle.is_empty();
+        // Own (owner request 2026-12-22, BUGS #638: "os espaços de trabalho ficar com cada pc q ele ta conectado"): the
+        // workspaces of another computer stand under it, after this one's; a filter lists them all together.
+        let mut computers: Vec<(String, Vec<Workspace>)> = vec![];
+        let shown: Vec<Workspace> = shown.into_iter().filter(|w| {
+            let Some(host) = app.store.state.workspaces.iter().find(|s| s["id"] == w.id.as_str()).and_then(crate::coop::remote).filter(|_| !flat) else { return true };
+            match computers.iter_mut().find(|(h, _)| h == host) { Some((_, held)) => held.push(w.clone()), None => computers.push((host.to_owned(), vec![w.clone()])) }
+            false
+        }).collect();
         let (pinned, rest) = pinned_first(&app.store.state.workspaces, &shown);
         let ids: Vec<String> = rest.iter().map(|w| w.id.clone()).collect();
         let (top, groups) = entries(&app.shell.layout, &ids, flat);
@@ -393,6 +401,13 @@ fn workspaces(app: &mut App, ui: &mut egui::Ui, rect: Rect, bottom: f32) {
         if !flat {
             for (group, held) in &groups {
                 y = group_row(app, lui, list.left(), list.width(), y, group, held, &rest) + 1.625;
+            }
+        }
+        for (host, held) in &computers {
+            let (end, open) = crate::coop::ui::computer_row(app, lui, list.left(), list.width(), y, host, held.len());
+            y = end + 1.625;
+            for w in held.iter().filter(|_| open) {
+                y = workspace_row(app, lui, list.left() + 13.0, list.width() - 13.0, y, w, false) + 1.625;
             }
         }
         // The list scrolls under the pointer when it is longer than its box.
@@ -576,7 +591,8 @@ fn workspace_row(app: &mut App, ui: &mut egui::Ui, left: f32, width: f32, y: f32
     }
     let sense = if workspace.read_only { Sense::hover() } else { Sense::click_and_drag() };
     let response = ui.interact(row, ui.scope_id().with(("workspace", &workspace.id)), sense);
-    response.dnd_set_drag_payload(Carried(workspace.id.clone()));
+    let far = workspace.id.starts_with("coop-");
+    if !far { response.dnd_set_drag_payload(Carried(workspace.id.clone())); } // it stays under its computer
     let active = app.active_id() == Some(workspace.id.as_str());
     let hover = ui.ctx().animate_bool_with_time_and_easing(response.id, response.hovered() && !workspace.read_only, 0.15, ease);
     if active {
@@ -620,8 +636,8 @@ fn workspace_row(app: &mut App, ui: &mut egui::Ui, left: f32, width: f32, y: f32
         draw::text(ui, left + 4.875 + 14.0 + 3.25, mid - 7.0, 14.0, &count, sans(10.0, 500.0), t.fg_muted.gamma_multiply(a), Align2::LEFT_TOP, None);
         right = left - 6.5;
     }
-    // Own (BUGS #627): it runs on another computer.
-    if workspace.id.starts_with("coop-") && let Some(w) = app.store.state.workspaces.iter().find(|w| w["id"] == workspace.id.as_str()).cloned() {
+    // Own (BUGS #627): it runs on another computer, whose row it stands under but in a filtered list.
+    if far && !app.filter.trim().is_empty() && let Some(w) = app.store.state.workspaces.iter().find(|w| w["id"] == workspace.id.as_str()).cloned() {
         right -= crate::coop::ui::row_mark(app, ui, &w, right, mid);
     }
     if workspace.floors > 0 && app.modules.on("floors") { // modules:
@@ -645,7 +661,7 @@ fn workspace_row(app: &mut App, ui: &mut egui::Ui, left: f32, width: f32, y: f32
     let unloaded = app.store.state.workspaces.iter().any(|w| w["id"] == workspace.id.as_str() && w["isUnloaded"] == true);
     let ink = if unloaded { t.fg_muted } else { t.sidebar_fg };
     draw::text(ui, name_left, mid - 9.1, 18.2, &workspace.name, sans(13.0, 400.0), ink.gamma_multiply(a), Align2::LEFT_TOP, Some(right - name_left));
-    if response.double_clicked() && !workspace.id.starts_with("coop-") {
+    if response.double_clicked() && !far {
         app.shell.renaming = Some((workspace.id.clone(), workspace.name.clone(), true));
     } else if response.clicked() {
         app.switch_to(&workspace.id);
