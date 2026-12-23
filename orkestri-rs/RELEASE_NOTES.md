@@ -22,6 +22,10 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.185 (2026-12-23)
 
+### New
+- Computers: a new screen shows which computer opens whose workspaces, and finds other Orkestris on the same network. Open it on both, check that the number is the same and confirm: no link needed.
+- Shared workspaces: every time the box opens there is a new link, with a button to make another.
+
 ### Fixes
 - Shared workspaces: a link that was already used, or a computer that does not answer, is now told on screen. Each link lets one computer in.
 - An update no longer gets stuck on "Installing" while a program of the version before is still running.

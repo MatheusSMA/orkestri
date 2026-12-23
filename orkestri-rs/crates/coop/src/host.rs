@@ -3,6 +3,7 @@
 use crate::channel::Secret;
 use crate::link::{Ending, Outbox, run, welcome};
 use crate::members::{Book, Scope};
+use crate::near::{self, Near};
 use crate::policy::{self, Caps};
 use crate::protocol::{PROTOCOL, ToGuest, ToHost, unpack};
 use crate::{diff, now_ms};
@@ -29,6 +30,11 @@ pub trait Desk: Send + Sync + 'static {
     fn name(&self) -> String;
     fn version(&self) -> String;
     fn addresses(&self) -> Vec<String>;
+    /// Which computer this is (`Known::computer`), and a new link to all of it for a computer paired by hand (near.rs).
+    fn computer(&self) -> String { String::new() }
+    fn link(&self) -> String { String::new() }
+    /// The computers this one is connected to, either way, by name: told to the owner's other computers.
+    fn linked(&self) -> Vec<String> { vec![] }
     /// The book changed: it is kept.
     fn keep(&self, book: &Book);
     /// The picture of card `card` of workspace `document` (JPEG or PNG), `index` the n-th of an album. May take a while.
@@ -39,6 +45,8 @@ pub trait Desk: Send + Sync + 'static {
     fn ask(&self, _document: &Value, _card: &str, _what: &Value) -> Result<Value, String> { Err("not-here".into()) }
     /// What the notebook cells of a workspace print while they run, by card.
     fn cells(&self, _document: &Value) -> Value { json!({}) }
+    /// Whether an address of a connection is on this computer's own network, not the tunnel's.
+    fn beside(&self, from: &str) -> bool { from.parse::<std::net::Ipv4Addr>().is_ok_and(|v| v.is_private() || v.is_loopback()) }
     /// One line of the log: who, and what.
     fn log(&self, _member: &str, _what: &str) {}
     /// Who is connected, or where a pointer is, changed: the window draws again.
@@ -66,6 +74,8 @@ struct Guest {
     pictures: AtomicUsize,
     /// One look at a time: two at once would each leave a watcher, and everything be said twice.
     looking: Mutex<()>,
+    /// The computers it was last told this one is connected to.
+    linked: Mutex<Option<Vec<String>>>,
     /// Where its pointer is: the workspace and the place.
     pointer: Mutex<Option<(String, (f32, f32))>>,
 }
@@ -76,6 +86,7 @@ pub struct Present { pub member: String, pub name: String, pub workspaces: Vec<S
 
 pub struct Host {
     me: Weak<Host>,
+    pub near: Near,
     desk: Arc<dyn Desk>,
     book: Mutex<Book>,
     keeping: Mutex<()>,
@@ -91,7 +102,7 @@ pub struct Host {
 impl Host {
     pub fn new(desk: Arc<dyn Desk>, book: Book) -> Arc<Host> {
         let (changed, changes) = channel::<String>();
-        let host = Arc::new_cyclic(|me| Host { me: me.clone(), desk, book: Mutex::new(book), keeping: Mutex::default(), guests: Mutex::default(), seen: Mutex::default(), changed: Mutex::new(changed), failed: Mutex::default(), knocking: Mutex::default() });
+        let host = Arc::new_cyclic(|me| Host { me: me.clone(), near: Near::default(), desk, book: Mutex::new(book), keeping: Mutex::default(), guests: Mutex::default(), seen: Mutex::default(), changed: Mutex::new(changed), failed: Mutex::default(), knocking: Mutex::default() });
         let me = host.me.clone();
         std::thread::Builder::new().name("coop-changes".into()).spawn(move || {
             while let Ok(first) = changes.recv() {
@@ -103,12 +114,25 @@ impl Host {
             }
         }).expect("a thread");
         let me = host.me.clone();
-        std::thread::Builder::new().name("coop-cells".into()).spawn(move || loop {
+        std::thread::Builder::new().name("coop-cells".into()).spawn(move || { let mut turn = 0u32; loop {
             std::thread::sleep(Duration::from_millis(250));
             let Some(host) = me.upgrade() else { return };
             host.say_cells();
-        }).expect("a thread");
+            turn += 1;
+            if turn % 8 == 0 { host.say_linked(); }
+        } }).expect("a thread");
         host
+    }
+
+    /// Which computers this one is connected to, to the owner's other ones, when it changed.
+    fn say_linked(&self) {
+        let own: Vec<Arc<Guest>> = { let b = self.book.lock().unwrap(); self.of(None).into_iter().filter(|g| b.members.get(&g.member).is_some_and(|m| m.scope == Scope::Computer)).collect() };
+        if own.is_empty() { return; }
+        let now = self.desk.linked();
+        for g in own {
+            if g.linked.lock().unwrap().replace(now.clone()).as_ref() == Some(&now) { continue; }
+            g.out.send(&ToGuest::Event { name: "linked".into(), payload: json!(now) });
+        }
     }
 
     /// What running cells print, to who has their workspace open, when it changed.
@@ -130,11 +154,30 @@ impl Host {
 
     pub fn book(&self) -> Book { self.book.lock().unwrap().clone() }
     /// Someone may come in, so the port is open.
-    pub fn is_open(&self) -> bool { !self.book.lock().unwrap().is_empty(now_ms()) }
+    pub fn is_open(&self) -> bool { self.near.is_open() || !self.book.lock().unwrap().is_empty(now_ms()) }
 
     pub fn invite(&self, scope: Scope) -> (String, Secret) {
         self.edit(|b| b.invite(now_ms(), scope))
     }
+    /// Asks the Orkestri at `address` to pair, on a thread; `near` says how it goes. False: another pairing is on its way.
+    pub fn pair(self: &Arc<Self>, address: &str, name: &str) -> bool {
+        if !self.near.begin(name, false) { return false; }
+        let (host, address) = (self.clone(), address.to_owned());
+        std::thread::spawn(move || {
+            match crate::link::enter(&address, near::ID, &near::OPEN) {
+                Ok((ws, sealed)) => host.meet(ws, sealed, true),
+                Err(_) => host.near.finish(near::End::Gone),
+            }
+            host.desk.changed();
+        });
+        true
+    }
+    fn meet<S: crate::link::Carrier>(&self, ws: tungstenite::WebSocket<S>, sealed: crate::channel::Sealed, asker: bool) {
+        let me = near::Me { name: self.desk.name(), computer: self.desk.computer(), link: &|| self.desk.link() };
+        self.near.talk(ws, sealed, asker, me, &|| self.desk.changed());
+    }
+    /// An invite nobody was given is over.
+    pub fn revoke(&self, invite: &str) { self.edit(|b| b.revoke(invite)); }
     fn edit<T>(&self, change: impl FnOnce(&mut Book) -> T) -> T {
         let _one = self.keeping.lock().unwrap(); // kept in the order they were made
         let (out, book) = { let mut b = self.book.lock().unwrap(); let out = change(&mut b); (out, b.clone()) };
@@ -321,7 +364,9 @@ impl Host {
             let _ = stream.shutdown(std::net::Shutdown::Both);
             return Ending::Gone;
         }
-        let entered = welcome(stream, early, |id| self.book.lock().unwrap().secret_of(id, now_ms()));
+        // Who is only near is let in to be paired, while the person here has the box open, and never through the tunnel.
+        let near = self.near.is_open() && self.desk.beside(from);
+        let entered = welcome(stream, early, |id| if id == near::ID { near.then_some(near::OPEN) } else { self.book.lock().unwrap().secret_of(id, now_ms()) });
         { let mut k = self.knocking.lock().unwrap(); if let Some(i) = k.iter().position(|who| who == from) { k.swap_remove(i); } }
         let (ws, sealed, id) = match entered {
             Ok(it) => it,
@@ -330,6 +375,10 @@ impl Host {
                 return e;
             }
         };
+        if id == near::ID {
+            if self.near.begin("", true) { self.meet(ws, sealed, false); }
+            return Ending::Closed;
+        }
         let out = Outbox::default();
         let guest: Mutex<Option<(Arc<Guest>, Sender<ToHost>)>> = Mutex::new(None);
         let mut flushed = Instant::now();
@@ -337,7 +386,7 @@ impl Host {
             let Some(message) = unpack::<ToHost>(&bytes) else { return };
             let mut guest = guest.lock().unwrap();
             match (&*guest, message) {
-                (None, ToHost::Hello { protocol, name, .. }) => *guest = self.enter(&id, protocol, &name, &out),
+                (None, ToHost::Hello { protocol, name, computer, .. }) => *guest = self.enter(&id, protocol, &name, &computer, &out),
                 (None, _) => out.close(), // nothing before its name
                 (Some((g, _)), ToHost::Type { terminal, data }) => self.typed(g, &terminal, data),
                 (Some(_), ToHost::Ping) => out.send(&ToGuest::Pong),
@@ -352,22 +401,24 @@ impl Host {
         ending
     }
 
-    fn enter(self: &Arc<Self>, id: &str, protocol: u32, name: &str, out: &Outbox) -> Option<(Arc<Guest>, Sender<ToHost>)> {
+    fn enter(self: &Arc<Self>, id: &str, protocol: u32, name: &str, computer: &str, out: &Outbox) -> Option<(Arc<Guest>, Sender<ToHost>)> {
         if protocol != PROTOCOL {
             out.send(&ToGuest::Outdated { older: if protocol < PROTOCOL { "guest" } else { "host" }.into() });
             out.close();
             return None;
         }
-        let Some((member, secret)) = self.edit(|b| b.enter(id, name, now_ms())) else {
+        let Some((member, secret)) = self.edit(|b| b.enter(id, name, computer, now_ms())) else {
             out.send(&ToGuest::Removed);
             out.close();
             return None;
         };
-        let g = Arc::new(Guest { member: member.clone(), out: out.clone(), open: Mutex::default(), cells: Mutex::default(), watched: Mutex::default(), looking: Mutex::default(), pictures: AtomicUsize::new(0), pointer: Mutex::default() });
+        let invited = secret.is_some();
+        let g = Arc::new(Guest { member: member.clone(), out: out.clone(), open: Mutex::default(), cells: Mutex::default(), watched: Mutex::default(), looking: Mutex::default(), pictures: AtomicUsize::new(0), linked: Mutex::default(), pointer: Mutex::default() });
         out.send(&ToGuest::Welcome { protocol: PROTOCOL, app: self.desk.version(), host: self.desk.name(), name: name.into(), member, secret: secret.map(|s| B64.encode(s)), addresses: self.desk.addresses() });
         self.list_to(&g);
         self.guests.lock().unwrap().push(g.clone());
         self.desk.log(name, "entrou");
+        if invited { let old = self.book.lock().unwrap().before(&g.member); for m in old { self.remove(&m); } }
         let (asks, asked) = channel();
         let (host, guest) = (self.me.clone(), g.clone());
         // Pictures one after the other, on a thread of their own: a page may take seconds, and the rest does not wait.

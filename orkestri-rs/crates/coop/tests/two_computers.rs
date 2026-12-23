@@ -30,7 +30,7 @@ impl Pty for Program {
 }
 impl Program { fn say(&self, data: &str) { if let Some(s) = &*self.sink.lock().unwrap() { s.data(data); } } }
 
-struct Pc { docs: Mutex<Vec<Value>>, n: Mutex<u64>, calls: Mutex<Vec<String>>, terminals: Manager, program: Arc<Mutex<Vec<Arc<Program>>>>, host: Mutex<Weak<Host>>, kept: Mutex<Option<Book>>, slow: Mutex<Duration> }
+struct Pc { docs: Mutex<Vec<Value>>, n: Mutex<u64>, calls: Mutex<Vec<String>>, terminals: Manager, program: Arc<Mutex<Vec<Arc<Program>>>>, host: Mutex<Weak<Host>>, kept: Mutex<Option<Book>>, slow: Mutex<Duration>, port: Mutex<u16> }
 impl Desk for Pc {
     fn workspaces(&self) -> Vec<Value> { self.docs.lock().unwrap().clone() }
     fn call(&self, method: &str, args: Vec<Value>, generation: Option<String>) -> Result<Value, String> {
@@ -64,6 +64,12 @@ impl Desk for Pc {
     fn picture(&self, _: &Value, card: &str, index: usize) -> Option<Vec<u8>> { Some(format!("{card}#{index}").into_bytes()) }
     fn act(&self, _: &Value, card: &str, what: &Value) { self.calls.lock().unwrap().push(format!("{card} {what}")); }
     fn cells(&self, _: &Value) -> Value { let n = *self.n.lock().unwrap(); if n == 0 { json!({}) } else { json!({ CELL: { "running": true, "n": n } }) } }
+    fn computer(&self) -> String { format!("{:04x}", *self.port.lock().unwrap()) }
+    fn link(&self) -> String {
+        let (id, secret) = self.host.lock().unwrap().upgrade().unwrap().invite(Scope::Computer);
+        Door { id, secret, host: Desk::name(self), addresses: vec![format!("127.0.0.1:{}", self.port.lock().unwrap())], beacon: "b".into() }.link()
+    }
+    fn linked(&self) -> Vec<String> { vec!["VivoBook".into()] }
     fn keep(&self, book: &Book) { *self.kept.lock().unwrap() = Some(book.clone()); }
 }
 impl Pc {
@@ -103,11 +109,12 @@ fn pc() -> (Arc<Pc>, Arc<Host>, Road) {
         json!({ "id": W, "name": "Formify", "icon": "x", "color": "red", "generation": "g@0", "canvasOrigin": { "x": 5, "y": 5 }, "canvasZoom": 1.0, "wslConfig": "SEGREDO", "nodes": [
             card(NOTE, "stickyNote", json!({ "id": NOTE, "color": "yellow", "fileName": "n.md" })), card(TERM, "terminal", json!({ "id": TERM, "name": "Dev", "command": "claude --key SEGREDO", "environment": { "K": "SEGREDO" } }))] }),
         json!({ "id": OTHER, "name": "Pessoal", "generation": "g@0", "nodes": [card("55555555-aaaa-4aaa-8aaa-555555555555", "stickyNote", json!({ "id": "55555555-aaaa-4aaa-8aaa-555555555555" }))] })];
-    let pc = Arc::new(Pc { docs: Mutex::new(docs), n: Mutex::new(0), calls: Mutex::default(), terminals, program, host: Mutex::new(Weak::new()), kept: Mutex::default(), slow: Mutex::default() });
+    let pc = Arc::new(Pc { docs: Mutex::new(docs), n: Mutex::new(0), calls: Mutex::default(), terminals, program, host: Mutex::new(Weak::new()), kept: Mutex::default(), slow: Mutex::default(), port: Mutex::default() });
     let host = Host::new(pc.clone(), Book::default());
     *pc.host.lock().unwrap() = Arc::downgrade(&host);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let road = Road { port: listener.local_addr().unwrap().port(), live: Arc::default(), cut: Arc::default() };
+    *pc.port.lock().unwrap() = road.port;
     let (live, cut, h) = (road.live.clone(), road.cut.clone(), host.clone());
     std::thread::spawn(move || for s in listener.incoming().flatten() {
         if *cut.lock().unwrap() { continue; }
@@ -140,6 +147,7 @@ impl Seat for Laptop {
     fn keep(&self, host: &Known) { *self.kept.lock().unwrap() = Some(host.clone()); }
     fn name(&self) -> String { "Notebook".into() }
     fn version(&self) -> String { "0.0.0".into() }
+    fn computer(&self) -> String { "aa".into() }
 }
 fn laptop() -> Arc<Laptop> { Arc::new(Laptop { terminals: Manager::new(ManagerOptions::default()), notices: Mutex::default(), notes: Mutex::default(), changes: Mutex::default(), kept: Mutex::default() }) }
 fn door(host: &Host, road: &Road, scope: Scope) -> Door {
@@ -167,6 +175,49 @@ fn opened(g: &Arc<Guest>, name: &str) -> Value {
 }
 fn seen(g: &Guest, id: &Value) -> Value { g.workspaces().into_iter().find(|w| w["id"] == *id).unwrap_or_default() }
 fn card<'a>(w: &'a Value, kind: &str) -> &'a Value { w["nodes"].as_array().unwrap().iter().find(|n| n["content"]["kind"] == kind).unwrap() }
+
+/// BUGS #647: two that see each other on the network pair with no link carried by hand, and only when both people agree.
+#[test]
+fn two_near_pair_when_both_agree() {
+    use ork_coop::near::End;
+    let ((a, ha, _ra), (b, hb, rb)) = (pc(), pc());
+    let at = format!("127.0.0.1:{}", rb.port);
+    assert!(ork_coop::link::enter(&at, ork_coop::near::ID, &ork_coop::near::OPEN).is_err(), "nobody is asked while the box is closed");
+    let meet = || {
+        (ha.near.open(true), hb.near.open(true));
+        assert!(ha.pair(&at, "PC da sala") && !ha.pair(&at, "x"), "one at a time");
+        let code = |h: &Host| h.near.pairing().map(|p| p.code).unwrap_or_default();
+        until("the digits", || !code(&ha).is_empty() && !code(&hb).is_empty());
+        assert_eq!((code(&ha), hb.near.pairing().unwrap().asked, hb.near.pairing().unwrap().computer), (code(&hb), true, Desk::computer(&*a)));
+    };
+    let end = |h: &Host| h.near.pairing().and_then(|p| p.end);
+    // One says yes and the other no: nothing was given.
+    meet();
+    ha.near.answer(true, true);
+    until("the yes", || hb.near.pairing().unwrap().theirs);
+    hb.near.answer(false, true);
+    until("refused", || end(&ha) == Some(End::Refused) && end(&hb) == Some(End::Refused));
+    assert!(a.kept.lock().unwrap().is_none() && b.kept.lock().unwrap().is_none(), "no invite was made");
+    // The box closed on one side is a no.
+    meet();
+    hb.near.open(false);
+    until("closed", || end(&ha) == Some(End::Refused));
+    // Both: only the side that gives its workspaces hands a link over, and it opens them.
+    until("over", || end(&hb).is_some());
+    meet();
+    (ha.near.answer(true, false), hb.near.answer(true, true));
+    until("paired", || end(&ha).is_some() && end(&hb).is_some());
+    assert_eq!(end(&hb), Some(End::Paired(None)));
+    let Some(End::Paired(Some(link))) = end(&ha) else { panic!("{:?}", end(&ha)) };
+    let g = Guest::start(laptop(), Known::new(&Door::read(&link).unwrap()));
+    until("online", || g.status() == Status::Online && g.workspaces().len() == 2);
+    until("what it is connected to", || g.linked() == ["VivoBook"]);
+    // Paired again, it is there once.
+    let first = hb.present()[0].member.clone();
+    let again = Guest::start(laptop(), Known::new(&Door::read(&Desk::link(&*b)).unwrap()));
+    until("once", || { let p = hb.present(); p.len() == 1 && p[0].member != first });
+    for g in [g, again] { g.stop(); }
+}
 
 /// BUGS #645: a link that opens nothing says why, once.
 #[test]
@@ -288,7 +339,7 @@ fn the_host_refuses_what_a_guest_asks_past_its_own_checks() {
     let d = door(&host, &road, only(Caps { canvas: true, ..Caps::SEE }));
     let (ws, sealed) = ork_coop::link::enter(&d.addresses[0], &d.id, &d.secret).unwrap();
     let out = ork_coop::link::Outbox::default();
-    out.send(&ToHost::Hello { protocol: 1, app: "x".into(), name: "Eva".into() });
+    out.send(&ToHost::Hello { protocol: 1, app: "x".into(), name: "Eva".into(), computer: String::new() });
     out.send(&ToHost::Open { workspace: W.into() });
     out.send(&ToHost::Open { workspace: OTHER.into() });
     out.send(&ToHost::Type { terminal: TERM.into(), data: "calc\r".into() });

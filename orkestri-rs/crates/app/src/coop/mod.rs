@@ -8,6 +8,7 @@ use ork_coop::channel::Secret;
 use ork_coop::guest::{Guest, Known, Seat};
 use ork_coop::host::{Desk, Host};
 use ork_coop::members::{Book, Door, Scope};
+use ork_coop::near;
 use ork_pty::Manager;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -24,6 +25,8 @@ pub struct Coop {
     side: Arc<Side>,
     pub host: Arc<Host>,
     guests: Mutex<Vec<Arc<Guest>>>,
+    /// The Orkestris seen on the network while the Computers box is open.
+    seen: Arc<Mutex<Vec<near::Seen>>>,
     /// The remote workspace the window shows, if it shows one.
     active: Mutex<Option<String>>,
     window: std::thread::ThreadId,
@@ -97,7 +100,7 @@ impl Side {
         if serde_json::to_string(&*kept).ok().and_then(|t| write_sealed(&dir.join("coop.sealed"), &t)).is_none() { eprintln!("coop: not kept"); }
     }
     fn wake(&self) { if let Some(ctx) = self.w.ctx.get() { ctx.request_repaint(); } }
-    fn computer(&self) -> String {
+    fn hostname(&self) -> String {
         std::env::var("COMPUTERNAME").ok().or_else(|| std::fs::read_to_string("/etc/hostname").ok()).map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Orkestri".into())
     }
     fn version(&self) -> String {
@@ -261,9 +264,19 @@ impl Desk for Side {
         result
     }
     fn terminals(&self) -> Option<Manager> { self.w.service().map(|s| s.manager().clone()) }
-    fn name(&self) -> String { self.computer() }
+    fn name(&self) -> String { self.hostname() }
     fn version(&self) -> String { Side::version(self) }
     fn addresses(&self) -> Vec<String> { addresses() }
+    fn computer(&self) -> String { ork_coop::guest::computer_of(&self.kept.lock().unwrap().beacon) }
+    fn link(&self) -> String { get().map(|c| { let (id, secret) = c.invite(Scope::Computer); c.link(&id, secret) }).unwrap_or_default() }
+    fn linked(&self) -> Vec<String> {
+        let Some(c) = get() else { return vec![] };
+        let there = c.guests().iter().filter(|g| g.status() == ork_coop::guest::Status::Online).map(|g| g.known().host).collect::<Vec<_>>();
+        let all: std::collections::BTreeSet<String> = there.into_iter().chain(c.host.present().into_iter().map(|p| p.name)).collect();
+        all.into_iter().collect()
+    }
+    // A run driven off screen comes from this computer itself, which has no address of its own in `from`.
+    fn beside(&self, from: &str) -> bool { from.parse::<std::net::Ipv4Addr>().is_ok_and(|v| v.is_private()) || (from.is_empty() && crate::wire::local_only()) }
     fn keep(&self, book: &Book) { self.edit(|k| k.book = book.clone()); }
     fn picture(&self, document: &Value, card: &str, index: usize) -> Option<Vec<u8>> {
         let node = document["nodes"].as_array()?.iter().find(|n| n["id"] == card)?;
@@ -371,7 +384,8 @@ impl Seat for Side {
     fn keep(&self, host: &Known) {
         self.edit(|k| match k.hosts.iter_mut().find(|h| h.key == host.key) { Some(h) => *h = host.clone(), None => k.hosts.push(host.clone()) });
     }
-    fn name(&self) -> String { self.computer() }
+    fn name(&self) -> String { self.hostname() }
+    fn computer(&self) -> String { Desk::computer(self) }
     fn version(&self) -> String { Side::version(self) }
     fn find(&self, beacon: &str) -> Option<String> { crate::wire::heard_on(beacon) }
 }
@@ -389,15 +403,17 @@ pub fn open(w: &Arc<Wiring>) {
     let kept: Kept = read_sealed(&folder(w).join("coop.sealed")).and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
     let (book, hosts) = (kept.book.clone(), kept.hosts.clone());
     let side = Arc::new(Side { w: w.clone(), landed: Mutex::default(), looked: Mutex::default(), pages: Mutex::default(), kept: Mutex::new(kept), log: Mutex::default(), notices: Mutex::default() });
+    // Made once: it says which computer this is, and finds its address from away.
+    if side.kept.lock().unwrap().beacon.is_empty() { side.edit(|k| k.beacon = ork_core::hex(&ork_core::random_bytes(16))); }
     let host = Host::new(side.clone(), book);
     let guests = hosts.into_iter().map(|h| Guest::start(side.clone(), h)).collect();
-    let _ = COOP.set(Coop { side, host, guests: Mutex::new(guests), active: Mutex::default(), window: std::thread::current().id() });
+    let _ = COOP.set(Coop { side, host, guests: Mutex::new(guests), seen: Arc::default(), active: Mutex::default(), window: std::thread::current().id() });
     // For runs driven off screen: a pairing link written to a file, or entered from one, so the clipboard is left alone.
     #[cfg(feature = "inspection")]
     std::thread::spawn(|| {
         std::thread::sleep(std::time::Duration::from_secs(2));
         let Some(c) = get() else { return };
-        if std::env::var_os("ORK_COOP_INVITE").is_some() { c.invite(Scope::Computer); }
+        if std::env::var_os("ORK_COOP_INVITE").is_some() { Desk::link(&*c.side); }
         if let Some(link) = std::env::var_os("ORK_COOP_ENTER").and_then(|f| std::fs::read_to_string(f).ok()) { c.enter(&link); }
     });
 }
@@ -439,11 +455,11 @@ impl Coop {
     fn notices(&self) -> Vec<(String, String)> { std::mem::take(&mut *self.side.notices.lock().unwrap()) }
 
     /// A link for someone (or this person's other computer) to come in with.
-    pub fn invite(&self, scope: Scope) -> String {
-        if self.side.kept.lock().unwrap().beacon.is_empty() { self.side.edit(|k| k.beacon = ork_core::hex(&ork_core::random_bytes(16))); }
-        let (id, secret): (String, Secret) = self.host.invite(scope);
+    pub fn invite(&self, scope: Scope) -> (String, Secret) { self.host.invite(scope) }
+    /// That invite as a link, with where this computer can be reached now.
+    pub fn link(&self, id: &str, secret: Secret) -> String {
         crate::wire::ready();
-        let link = Door { id, secret, host: self.side.computer(), addresses: addresses(), beacon: beacon_key() }.link();
+        let link = Door { id: id.into(), secret, host: self.side.hostname(), addresses: addresses(), beacon: beacon_key() }.link();
         #[cfg(feature = "inspection")]
         if let Some(file) = std::env::var_os("ORK_COOP_INVITE") { let _ = std::fs::write(file, &link); }
         link
@@ -457,6 +473,30 @@ impl Coop {
         self.guests.lock().unwrap().push(Guest::start(self.side.clone(), known));
         true
     }
+
+    /// Enters by the link of a computer just paired: it takes the place of what was here of the same computer.
+    pub fn enter_paired(&self, link: &str) {
+        let Some(new) = Door::read(link).map(|d| Known::new(&d).computer()) else { return };
+        let old: Vec<Known> = self.guests().iter().map(|g| g.known()).filter(|k| k.computer() == new).collect();
+        for k in &old { self.forget(&k.key); }
+        self.enter(link);
+    }
+
+    /// The Computers box is open: this one shows itself on the network and looks for others, until it closes.
+    pub fn look(&self, on: bool) {
+        if self.host.near.is_open() == on { return; }
+        self.host.near.open(on);
+        if !on { return; }
+        crate::wire::ready();
+        let (host, side, seen) = (self.host.clone(), self.side.clone(), self.seen.clone());
+        std::thread::spawn(move || {
+            let me = || (side.hostname(), Desk::computer(&*side), crate::wire::port(), if crate::wire::local_only() { None } else { crate::wire::local_address().and_then(|a| a.parse().ok()) });
+            near::look(&|| host.near.is_open(), &me, &seen, &|| side.wake());
+        });
+    }
+    /// Who is there, never this computer itself.
+    pub fn seen(&self) -> Vec<near::Seen> { let me = Desk::computer(&*self.side); self.seen.lock().unwrap().iter().filter(|s| s.computer != me).cloned().collect() }
+    pub fn name(&self) -> String { self.side.hostname() }
 
     /// Forgets a host: its workspaces are gone from here.
     pub fn forget(&self, key: &str) {

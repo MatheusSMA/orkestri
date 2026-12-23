@@ -363,11 +363,11 @@ fn workspaces(app: &mut App, ui: &mut egui::Ui, rect: Rect, bottom: f32) {
         app.creating = true;
     }
     let heading_top = row_top + 32.5 + 16.0;
-    // Own (BUGS #627): Entrar em um workspace, of another computer, beside the list's name.
+    // Own (BUGS #627): Computadores (BUGS #647), beside the list's name.
     let aside = if crate::simple::agents::offered(app) { 36.0 } else { 11.0 };
     let join = Rect::from_center_size(Pos2::new(right - aside, heading_top + 7.7), Vec2::splat(22.0));
-    if icon_button(app, ui, join, "user-round-plus", 13.0, t.fg_muted, crate::cards::tools::pick(app, "Entrar em um workspace de outro computador", "Join a workspace of another computer")).clicked() {
-        crate::coop::ui::ask_join(app);
+    if icon_button(app, ui, join, "monitor", 13.0, t.fg_muted, crate::cards::tools::pick(app, "Computadores conectados", "Connected computers")).clicked() {
+        crate::coop::ui::ask_computers(app);
     }
     draw::text(ui, left + 3.25, heading_top, 15.4, &texts.get("workspaces").to_uppercase(), sans(11.0, 600.0).spacing(0.275), t.fg_muted, Align2::LEFT_TOP, None);
     // Own (BUGS #111): in the simple view, back to the Agents list.

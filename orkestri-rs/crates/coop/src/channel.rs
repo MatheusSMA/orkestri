@@ -62,12 +62,17 @@ pub struct Sealed {
     state: snow::TransportState,
     part: Vec<u8>,
     limit: usize,
+    hash: Vec<u8>,
 }
 
 impl Sealed {
     fn new(state: snow::HandshakeState) -> Result<Sealed, Broken> {
-        Ok(Sealed { state: state.into_transport_mode().map_err(|_| Broken::Refused)?, part: vec![], limit: MAX_MESSAGE })
+        let hash = state.get_handshake_hash().to_vec();
+        Ok(Sealed { hash, state: state.into_transport_mode().map_err(|_| Broken::Refused)?, part: vec![], limit: MAX_MESSAGE })
     }
+
+    /// What only the two ends of this channel share (near.rs).
+    pub fn hash(&self) -> Vec<u8> { self.hash.clone() }
 
     /// `message` as the frames to send, in order.
     pub fn seal(&mut self, message: &[u8]) -> Result<Vec<Vec<u8>>, Broken> {

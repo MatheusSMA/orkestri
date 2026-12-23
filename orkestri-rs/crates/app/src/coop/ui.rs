@@ -15,18 +15,24 @@ use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub struct State {
-    /// Entrar em um workspace: the link typed, whether the field was given the keyboard, whether it was no link.
-    join: Option<(String, bool, bool)>,
+    /// Computadores, open.
+    computers: Option<Computers>,
     share: Option<Share>,
-    /// Parear meu outro PC: the link made, shown until another tab.
-    pair: Option<String>,
     /// The pictures of remote cards: which bytes each was made of.
     textures: std::collections::HashMap<String, (std::sync::Arc<Vec<u8>>, egui::TextureHandle)>,
     said: Option<(Option<(String, (f32, f32))>, Instant)>,
 }
-struct Share { workspace: String, name: String, caps: Caps, link: Option<String> }
+struct Share { workspace: String, name: String, caps: Caps, link: Option<Made> }
+/// The box of the computers: the link it shows, the one being pasted and whether it was no link, and whether the
+/// computer being paired may open this one's workspaces.
+struct Computers { link: Option<Made>, typed: String, wrong: bool, give: bool }
+/// A link ready to be handed over: a new one each time a box opens, and once somebody came in by it (BUGS #646).
+struct Made { id: String, secret: ork_coop::channel::Secret, copied: Option<Instant>, came: Option<String> }
 
-pub fn ask_join(app: &mut App) { app.coop.join = Some((String::new(), true, false)); }
+pub fn ask_computers(app: &mut App) {
+    if let Some(c) = get() { c.look(true); }
+    app.coop.computers = Some(Computers { link: None, typed: String::new(), wrong: false, give: true });
+}
 pub fn ask_share(app: &mut App, workspace: &str, name: &str) {
     app.coop.share = Some(Share { workspace: workspace.into(), name: name.into(), caps: Caps::SEE, link: None });
 }
@@ -82,7 +88,8 @@ pub fn frame(app: &mut App, ui: &mut egui::Ui) {
         };
         crate::ui::toast(app, ui, text);
     }
-    join_box(app, ui, c);
+    paired(app, ui, c);
+    computers_box(app, ui, c);
     share_box(app, ui, c);
 }
 
@@ -93,34 +100,249 @@ fn sheet(ui: &egui::Ui, app: &App, rect: Rect) {
     draw::rounded(ui, rect, 10.0, t.bg, Stroke::new(1.0, t.border_strong));
 }
 
-fn join_box(app: &mut App, ui: &mut egui::Ui, c: &Coop) {
-    let Some((mut link, fresh, mut wrong)) = app.coop.join.take() else { return };
+/// A pairing that ended: what came of it, said once, and the workspaces of the other computer opened here.
+fn paired(app: &mut App, ui: &egui::Ui, c: &Coop) {
+    use ork_coop::near::End;
+    let Some(p) = c.host.near.pairing() else { return };
+    let Some(end) = p.end else { return };
+    c.host.near.clear();
+    let text = match end {
+        End::Paired(link) => {
+            if let Some(link) = &link { c.enter_paired(link); }
+            match (link.is_some(), p.give) {
+                (true, true) => pick(app, "conectado. Cada um abre os workspaces do outro.", "connected. Each opens the other's workspaces."),
+                (true, false) => pick(app, "conectado. Os workspaces dele aparecem na barra lateral.", "connected. Its workspaces show in the sidebar."),
+                (false, true) => pick(app, "conectado. Ele abre os workspaces daqui.", "connected. It opens the workspaces of this one."),
+                (false, false) => pick(app, "nada foi liberado dos dois lados.", "neither side gave anything."),
+            }
+        }
+        End::Refused => pick(app, "a conexão foi recusada.", "the connection was refused."),
+        End::Gone => pick(app, "não deu para conectar. Deixe a tela Computadores aberta nos dois e tente de novo.", "could not connect. Keep the Computers box open on both and try again."),
+        End::Outdated => pick(app, "atualize o Orkestri nos dois computadores.", "update Orkestri on both computers."),
+    };
+    crate::ui::toast(app, ui, &format!("{}: {text}", if p.name.is_empty() { "Orkestri" } else { &p.name }));
+}
+
+/// A computer connected to this one, whichever way: what is opened there from here, and who comes in from it.
+struct Other { name: String, computer: String, guests: Vec<std::sync::Arc<ork_coop::guest::Guest>>, members: Vec<(String, ork_coop::members::Member)> }
+fn others(app: &App, c: &Coop) -> Vec<Other> {
+    let mut all: Vec<Other> = vec![];
+    for g in c.guests() {
+        let k = g.known();
+        let computer = k.computer();
+        match all.iter_mut().find(|o| o.computer == computer) {
+            Some(o) => o.guests.push(g),
+            // One not reached yet lists no workspaces: it goes by its own name.
+            None => all.push(Other { name: Some(called(app, &computer)).filter(|n| !n.is_empty()).unwrap_or(k.host), computer, guests: vec![g], members: vec![] }),
+        }
+    }
+    for (id, m) in c.host.book().members {
+        // An older one does not say which it is: the only computer of that name, if there is one.
+        let named = all.iter().filter(|o| o.name == m.name).count() == 1;
+        match all.iter_mut().find(|o| if m.computer.is_empty() { named && o.name == m.name } else { o.computer == m.computer }) {
+            Some(o) => o.members.push((id, m)),
+            None => all.push(Other { name: m.name.clone(), computer: m.computer.clone(), guests: vec![], members: vec![(id, m)] }),
+        }
+    }
+    all
+}
+
+/// Own (owner request 2026-12-23, BUGS #647): Computadores. Who opens whose workspaces, the Orkestris on this network, and
+/// the link for one that is far. While it is open this computer shows itself on the network.
+fn computers_box(app: &mut App, ui: &mut egui::Ui, c: &Coop) {
+    let Some(mut s) = app.coop.computers.take() else { return };
     let t = app.theme;
-    let id = Id::new("coop-join");
-    let (mut go, mut cancel) = (false, false);
-    let closed = crate::dialog::modal(ui, id, 460.0, crate::dialog::BACKDROP, |ui, rect| {
+    let id = Id::new("coop-computers");
+    let mut done = false;
+    let closed = crate::dialog::modal(ui, id, 640.0, crate::dialog::BACKDROP, |ui, rect| {
         sheet(ui, app, rect);
         let (left, inner) = (rect.left() + 17.0, rect.width() - 34.0);
         let mut y = rect.top() + 17.0;
-        y += crate::ui::lines(ui, left, y, inner, 19.6, pick(app, "Entrar em um workspace", "Join a workspace"), sans(14.0, 600.0), t.fg) + 8.0;
-        y += crate::ui::lines(ui, left, y, inner, 18.2, pick(app, "Cole o link que o outro computador criou em Compartilhar ou em Parear meu outro PC. Os terminais e os arquivos continuam lá.", "Paste the link the other computer made in Share or in Pair my other PC. The terminals and files stay there."), sans(12.0, 400.0), t.fg_muted) + 10.0;
-        let field = Rect::from_min_size(Pos2::new(left, y), Vec2::new(inner, 32.0));
-        if crate::ui::field(app, ui, id.with("link"), field, 7.0, 10.0, &mut link, sans(12.0, 400.0), "orkestri://coop/…", 4000, fresh).changed() { wrong = false; }
-        y += 32.0 + 6.0;
-        if wrong { y += crate::ui::lines(ui, left, y, inner, 16.0, pick(app, "Isso não é um link de coop do Orkestri.", "That is not an Orkestri coop link."), sans(11.5, 400.0), t.destructive) + 4.0; }
-        y += 8.0;
-        let (yes, no) = (pick(app, "Entrar", "Join"), pick(app, "Cancelar", "Cancel"));
-        let (a, b) = (crate::ui::button_size(ui, yes, Kind::Primary), crate::ui::button_size(ui, no, Kind::Secondary));
-        let yes_rect = Rect::from_min_size(Pos2::new(rect.right() - 17.0 - a.x, y + 1.0), a);
-        go = crate::ui::button(app, ui, id.with("go"), yes_rect, yes, Kind::Primary, !link.trim().is_empty()).clicked() || ui.input(|i| i.key_pressed(egui::Key::Enter));
-        cancel = crate::ui::button(app, ui, id.with("no"), Rect::from_min_size(Pos2::new(yes_rect.left() - 8.0 - b.x, y), b), no, Kind::Secondary, true).clicked();
-        y + b.y + 17.0 - rect.top()
+        y += crate::ui::lines(ui, left, y, inner, 19.6, pick(app, "Computadores", "Computers"), sans(14.0, 600.0), t.fg) + 10.0;
+        let head = |ui: &egui::Ui, y: &mut f32, text: &str| {
+            ui.painter().hline(left..=left + inner, *y, Stroke::new(1.0, t.border));
+            draw::text(ui, left, *y + 10.0, 15.4, text, sans(11.0, 600.0), t.fg_muted, Align2::LEFT_TOP, None);
+            *y += 32.0;
+        };
+        if let Some(p) = c.host.near.pairing() {
+            y = pairing(app, ui, c, id, left, inner, y, &p, &mut s.give);
+        } else {
+            y = map(app, ui, c, id, left, inner, y);
+            head(ui, &mut y, pick(app, "NA MESMA REDE", "ON THIS NETWORK"));
+            y = near(app, ui, c, id, left, inner, y);
+            head(ui, &mut y, pick(app, "POR LINK: DÁ CONTROLE TOTAL, SÓ PARA COMPUTADOR SEU", "BY LINK: GIVES FULL CONTROL, ONLY FOR A COMPUTER OF YOURS"));
+            y = link_row(app, ui, c, id, left, inner, y, &mut s.link, &Scope::Computer);
+            let go = pick(app, "Entrar", "Join");
+            let size = crate::ui::button_size(ui, go, Kind::Secondary);
+            let field = Rect::from_min_size(Pos2::new(left, y), Vec2::new(inner - size.x - 8.0, 28.1));
+            let typed = crate::ui::field(app, ui, id.with("typed"), field, 7.0, 8.0, &mut s.typed, sans(12.0, 400.0), pick(app, "Recebeu um link? Cole aqui", "Got a link? Paste it here"), 4000, false);
+            if typed.changed() { s.wrong = false; }
+            let enter = typed.lost_focus() && ui.input(|i| i.key_pressed(egui::Key::Enter));
+            if (crate::ui::button(app, ui, id.with("go"), Rect::from_min_size(Pos2::new(field.right() + 8.0, y), size), go, Kind::Secondary, !s.typed.trim().is_empty()).clicked() || enter) && !s.typed.trim().is_empty() {
+                s.wrong = !c.enter(&s.typed);
+                if !s.wrong { s.typed.clear(); }
+            }
+            y += 28.1 + 6.0;
+            if s.wrong { y += crate::ui::lines(ui, left, y, inner, 16.0, pick(app, "Isso não é um link de coop do Orkestri.", "That is not an Orkestri coop link."), sans(11.5, 400.0), t.destructive) + 4.0; }
+            y += 6.0;
+        }
+        let ok = pick(app, "Fechar", "Close");
+        let size = crate::ui::button_size(ui, ok, Kind::Secondary);
+        let place = Rect::from_min_size(Pos2::new(rect.right() - 17.0 - size.x, y), size);
+        done = crate::ui::button(app, ui, id.with("close"), place, ok, Kind::Secondary, true).clicked();
+        y = from_away(app, ui, id, left, place.left() - left - 12.0, y).max(y + size.y);
+        y + 17.0 - rect.top()
     });
-    if go && c.enter(&link) {
-        let text = pick(app, "Conectando: os workspaces aparecem na barra lateral.", "Connecting: the workspaces show in the sidebar.");
-        return crate::ui::toast(app, ui, text);
+    if closed || done { c.look(false); drop_link(c, &mut s.link); } else { app.coop.computers = Some(s); }
+}
+
+/// Whether what is connected here stays so away from home, and what is missing for it.
+fn from_away(app: &App, ui: &egui::Ui, id: Id, left: f32, width: f32, y: f32) -> f32 {
+    let t = app.theme;
+    let mut x = left;
+    let text = match crate::wire::external() {
+        Ok(Some(_)) => pick(app, "Continua conectado fora de casa, com este computador ligado.", "Stays connected away from home, with this computer on."),
+        Ok(None) => { ui.ctx().request_repaint_after(Duration::from_millis(500)); pick(app, "Preparando o acesso de fora de casa…", "Getting the access from away ready…") }
+        Err(_) => {
+            let get = pick(app, "Instalar", "Install");
+            let size = crate::ui::button_size(ui, get, Kind::Secondary);
+            if crate::ui::button(app, ui, id.with("cloudflared"), Rect::from_min_size(Pos2::new(left, y), size), get, Kind::Secondary, true).clicked() { crate::wire::install_cloudflared(); }
+            x += size.x + 10.0;
+            pick(app, "Para abrir este computador de fora de casa: cloudflared, programa grátis da Cloudflare (50 MB).", "To open this computer away from home: cloudflared, Cloudflare's free program (50 MB).")
+        }
+    };
+    y + 6.0 + crate::ui::lines(ui, x, y + 6.0, width - (x - left), 16.0, text, sans(11.5, 400.0), t.fg_muted)
+}
+
+/// The other person has to see the same number: the box of a pairing on its way.
+fn pairing(app: &App, ui: &egui::Ui, c: &Coop, id: Id, left: f32, width: f32, mut y: f32, p: &ork_coop::near::Pairing, give: &mut bool) -> f32 {
+    let t = app.theme;
+    let mid = left + width / 2.0;
+    let title = if p.asked { format!("{} {}", p.name, pick(app, "quer se conectar", "wants to connect")) } else { format!("{} {}", pick(app, "Conectando com", "Connecting with"), p.name) };
+    draw::text(ui, mid, y + 6.0, 19.6, &title, sans(14.0, 600.0), t.fg, Align2::CENTER_TOP, Some(width));
+    y += 40.0;
+    if p.code.is_empty() {
+        crate::ui::spinner(ui, Pos2::new(mid, y + 22.0), 22.0, t.fg_muted);
+        y += 56.0;
+    } else {
+        draw::text(ui, mid, y, 44.0, &format!("{} {}", &p.code[..3], &p.code[3..]), crate::draw::mono(34.0), t.accent, Align2::CENTER_TOP, None);
+        y += 56.0;
+        y += crate::ui::lines(ui, left, y, width, 18.2, pick(app, "Confira a tela do outro computador: tem que aparecer este mesmo número. Se for diferente, recuse.", "Look at the other computer's screen: it must show this same number. If it does not, refuse."), sans(12.5, 400.0), t.fg) + 10.0;
+        let line = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, 24.0));
+        crate::ui::native_checkbox(&t, ui, id.with("give"), Pos2::new(left + 2.0, y + 5.0), line, give, p.agreed.is_none());
+        draw::text(ui, left + 24.0, y + 3.0, 18.0, &format!("{} {} {}", pick(app, "Deixar", "Let"), p.name, pick(app, "abrir todos os workspaces daqui, com controle total", "open every workspace of this one, with full control")), sans(12.5, 500.0), t.fg, Align2::LEFT_TOP, Some(width - 24.0));
+        y += 26.0;
+        y += crate::ui::lines(ui, left + 24.0, y, width - 24.0, 16.0, pick(app, "Controle total roda qualquer comando neste computador. Só para um computador seu.", "Full control runs any command on this computer. Only for a computer of yours."), sans(11.5, 400.0), if *give { t.warning } else { t.fg_muted }) + 14.0;
     }
-    if !closed && !cancel { app.coop.join = Some((link, false, wrong || go)); }
+    let (yes, no) = (pick(app, "O número é igual, conectar", "Same number, connect"), pick(app, "Recusar", "Refuse"));
+    if p.agreed == Some(true) {
+        draw::text(ui, left, y, 18.0, &format!("{} {}…", pick(app, "Agora confirme em", "Now confirm on"), p.name), sans(12.5, 500.0), t.fg_muted, Align2::LEFT_TOP, Some(width));
+    } else {
+        let (a, b) = (crate::ui::button_size(ui, yes, Kind::Primary), crate::ui::button_size(ui, no, Kind::Danger));
+        if crate::ui::button(app, ui, id.with("yes"), Rect::from_min_size(Pos2::new(left, y + 1.0), a), yes, Kind::Primary, !p.code.is_empty()).clicked() { c.host.near.answer(true, *give); }
+        if crate::ui::button(app, ui, id.with("no"), Rect::from_min_size(Pos2::new(left + a.x + 8.0, y), b), no, Kind::Danger, true).clicked() { c.host.near.answer(false, false); }
+    }
+    y + 42.0
+}
+
+/// The Orkestris that have this box open on the same network.
+fn near(app: &mut App, ui: &egui::Ui, c: &Coop, id: Id, left: f32, width: f32, mut y: f32) -> f32 {
+    let t = app.theme;
+    let seen = c.seen();
+    let joined: Vec<String> = c.guests().iter().filter(|g| g.status() == Status::Online).map(|g| g.known().computer()).collect();
+    for s in seen.iter().take(6) {
+        crate::ui::glyph(app, ui, "monitor", Pos2::new(left, y + 6.0), 16.0, t.accent);
+        draw::text(ui, left + 26.0, y + 5.0, 18.0, &s.name, sans(12.5, 500.0), t.fg, Align2::LEFT_TOP, Some(width - 160.0));
+        let label = if joined.contains(&s.computer) { pick(app, "Conectar de novo", "Connect again") } else { pick(app, "Conectar", "Connect") };
+        let kind = if joined.contains(&s.computer) { Kind::Secondary } else { Kind::Primary };
+        let size = crate::ui::button_size(ui, label, kind);
+        if crate::ui::button(app, ui, id.with(("near", &s.address)), Rect::from_min_size(Pos2::new(left + width - size.x, y), size), label, kind, true).clicked() { c.host.pair(&s.address, &s.name); }
+        y += 34.0;
+    }
+    if seen.is_empty() {
+        crate::ui::spinner(ui, Pos2::new(left + 8.0, y + 8.0), 14.0, t.fg_muted);
+        y += crate::ui::lines(ui, left + 26.0, y, width - 26.0, 16.0, pick(app, "Procurando. Abra esta mesma tela no outro computador para ele aparecer aqui.", "Looking. Open this same box on the other computer for it to show here."), sans(12.0, 400.0), t.fg_muted) + 6.0;
+    }
+    y + 10.0
+}
+
+/// This computer, and a line to each of the others: from here to there what is opened there, from there to here who comes
+/// in; lit while connected.
+fn map(app: &mut App, ui: &mut egui::Ui, c: &Coop, id: Id, left: f32, width: f32, y: f32) -> f32 {
+    const LINE: f32 = 40.0;
+    let t = app.theme;
+    let all = others(app, c);
+    if all.is_empty() {
+        return y + crate::ui::lines(ui, left, y, width, 18.2, pick(app, "Nenhum computador conectado a este ainda.", "No computer connected to this one yet."), sans(12.5, 400.0), t.fg_muted) + 14.0;
+    }
+    let present = c.host.present();
+    let linked = |o: &Other| { let me = c.name(); let mut l: Vec<String> = o.guests.iter().flat_map(|g| g.linked()).filter(|n| *n != me).collect(); l.sort(); l.dedup(); l };
+    let high = |o: &Other| 38.0 + LINE * (o.guests.len() + o.members.len()) as f32 + if linked(o).is_empty() { 0.0 } else { 20.0 };
+    let total: f32 = all.iter().map(|o| high(o) + 10.0).sum();
+    let shown = total.min((ui.ctx().content_rect().height() - 430.0).max(130.0));
+    let area = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width, shown));
+    let mut child = ui.new_child(egui::UiBuilder::new().max_rect(area));
+    child.set_clip_rect(area.intersect(ui.clip_rect()));
+    egui::ScrollArea::vertical().id_salt(id.with("map")).auto_shrink([false, false]).show(&mut child, |ui| {
+        let (r, _) = ui.allocate_exact_size(Vec2::new(width, total), Sense::hover());
+        let own = Rect::from_center_size(Pos2::new(r.left() + 62.0, r.top() + (total - 10.0) / 2.0), Vec2::new(122.0, 72.0));
+        draw::rounded(ui, own, 9.0, t.bg_elevated, Stroke::new(1.0, t.accent));
+        crate::ui::glyph(app, ui, "monitor", Pos2::new(own.center().x - 9.0, own.top() + 11.0), 18.0, t.accent);
+        draw::text(ui, own.center().x, own.top() + 34.0, 16.0, pick(app, "Este PC", "This PC"), sans(12.0, 600.0), t.fg, Align2::CENTER_TOP, None);
+        draw::text(ui, own.center().x, own.top() + 50.0, 14.0, &c.name(), sans(10.0, 400.0), t.fg_muted, Align2::CENTER_TOP, Some(own.width() - 10.0));
+        let mut top = r.top();
+        for o in &all {
+            let card = Rect::from_min_max(Pos2::new(own.right() + 74.0, top), Pos2::new(r.right() - 8.0, top + high(o)));
+            top = card.bottom() + 10.0;
+            let on = o.guests.iter().any(|g| g.status() == Status::Online) || o.members.iter().any(|(m, _)| present.iter().any(|p| p.member == *m));
+            draw::rounded(ui, card, 9.0, t.bg_elevated, Stroke::new(1.0, if on { t.border_strong } else { t.border }));
+            crate::ui::glyph(app, ui, "monitor", Pos2::new(card.left() + 11.0, card.top() + 11.0), 15.0, if on { t.accent } else { t.fg_muted });
+            draw::text(ui, card.left() + 34.0, card.top() + 10.0, 17.0, &o.name, sans(13.0, 600.0), t.fg, Align2::LEFT_TOP, Some(card.width() - 44.0));
+            let mut y = card.top() + 34.0;
+            // One line of the card and its line to this computer: `out` from here to there.
+            let mut line = |app: &App, ui: &egui::Ui, key: &str, out: bool, on: bool, first: &str, second: &str, button: &str| {
+                let ink = if on { t.success } else { t.fg_muted.gamma_multiply(0.45) };
+                let at = Pos2::new(card.left(), y + LINE / 2.0 - 2.0);
+                let from = Pos2::new(own.right(), own.center().y + if out { -8.0 } else { 8.0 });
+                let bend = Vec2::new(36.0, 0.0);
+                ui.painter().add(egui::epaint::CubicBezierShape::from_points_stroke([from, from + bend, at - bend, at], false, Color32::TRANSPARENT, Stroke::new(if on { 2.0 } else { 1.25 }, ink)));
+                let (tip, way) = if out { (at, -1.0) } else { (from, 1.0) };
+                ui.painter().add(egui::Shape::convex_polygon(vec![tip, tip + Vec2::new(7.0 * way, -4.0), tip + Vec2::new(7.0 * way, 4.0)], ink, Stroke::NONE));
+                let size = crate::ui::button_size(ui, button, Kind::Secondary);
+                let room = Some(card.width() - size.x - 36.0);
+                ui.painter().circle_filled(Pos2::new(card.left() + 15.0, y + 9.0), 3.5, ink);
+                draw::text(ui, card.left() + 26.0, y, 17.0, first, sans(12.0, 500.0), t.fg, Align2::LEFT_TOP, room);
+                draw::text(ui, card.left() + 26.0, y + 16.0, 15.0, second, sans(11.0, 400.0), t.fg_muted, Align2::LEFT_TOP, room);
+                let place = Rect::from_min_size(Pos2::new(card.right() - 8.0 - size.x, y + 2.0), size);
+                y += LINE;
+                crate::ui::button(app, ui, id.with(("line", key)), place, button, Kind::Secondary, true).clicked()
+            };
+            for g in &o.guests {
+                let (status, _) = word(app, &g.status());
+                let names: Vec<String> = g.workspaces().iter().filter_map(|w| w["name"].as_str().map(str::to_owned)).collect();
+                let second = if g.status() == Status::Online && !names.is_empty() { names.join(", ") } else { status };
+                let key = g.known().key;
+                if line(app, ui, &key, true, g.status() == Status::Online, pick(app, "Você abre os workspaces dele", "You open its workspaces"), &second, pick(app, "Esquecer", "Forget")) { c.forget(&key); }
+            }
+            for (key, m) in &o.members {
+                let named = |w: &str| app.store.state.workspaces.iter().find(|x| x["id"] == w).and_then(|x| x["name"].as_str()).unwrap_or("?").to_owned();
+                let here = present.iter().find(|p| p.member == *key);
+                let what = match &m.scope {
+                    Scope::Computer => pick(app, "Todos, controle total", "All of them, full control").to_owned(),
+                    Scope::Workspaces(list) => list.iter().map(|(w, caps)| format!("{}: {}", named(w), what(app, *caps))).collect::<Vec<_>>().join(" · "),
+                };
+                let now = match here {
+                    Some(p) if !p.workspaces.is_empty() => format!(" · {} {}", pick(app, "agora em", "now in"), p.workspaces.iter().map(|w| named(w)).collect::<Vec<_>>().join(", ")),
+                    Some(_) => String::new(),
+                    None => format!(" · {}", pick(app, "fora do ar", "offline")),
+                };
+                if line(app, ui, key, false, here.is_some(), pick(app, "Ele abre os seus", "It opens yours"), &format!("{what}{now}"), pick(app, "Desconectar", "Disconnect")) { c.host.remove(key); }
+            }
+            let more = linked(o);
+            if !more.is_empty() { draw::text(ui, card.left() + 26.0, card.bottom() - 23.0, 15.0, &format!("{} {}", pick(app, "Também ligado a", "Also connected to"), more.join(", ")), sans(11.0, 400.0), t.accent, Align2::LEFT_TOP, Some(card.width() - 36.0)); }
+        }
+    });
+    y + shown + 8.0
 }
 
 /// The rows of permissions: three presets, and the five of Escolher. True when something changed.
@@ -171,20 +393,8 @@ fn share_box(app: &mut App, ui: &mut egui::Ui, c: &Coop) {
         let (left, inner) = (rect.left() + 17.0, rect.width() - 34.0);
         let mut y = rect.top() + 17.0;
         y += crate::ui::lines(ui, left, y, inner, 19.6, &format!("{} {}", pick(app, "Compartilhar", "Share"), s.name), sans(14.0, 600.0), t.fg) + 10.0;
-        if permissions(app, ui, id, left, inner, &mut y, &mut s.caps) { s.link = None; }
-        match &s.link {
-            None => {
-                let label = pick(app, "Criar link de convite", "Make an invite link");
-                let size = crate::ui::button_size(ui, label, Kind::Primary);
-                if crate::ui::button(app, ui, id.with("make"), Rect::from_min_size(Pos2::new(left, y), size), label, Kind::Primary, true).clicked() {
-                    let link = c.invite(Scope::Workspaces([(s.workspace.clone(), s.caps)].into()));
-                    copy(ui, &link);
-                    s.link = Some(link);
-                }
-                y += size.y + 14.0;
-            }
-            Some(link) => y = made(app, ui, id, left, inner, y, link),
-        }
+        if permissions(app, ui, id, left, inner, &mut y, &mut s.caps) { drop_link(c, &mut s.link); }
+        y = link_row(app, ui, c, id, left, inner, y, &mut s.link, &Scope::Workspaces([(s.workspace.clone(), s.caps)].into())) + 6.0;
         // Who may come in already, each with what it may do and its way out.
         for (key, m) in &book.members {
             let Some(caps) = m.caps(&s.workspace) else { continue };
@@ -220,7 +430,7 @@ fn share_box(app: &mut App, ui: &mut egui::Ui, c: &Coop) {
         done = crate::ui::button(app, ui, id.with("close"), Rect::from_min_size(Pos2::new(rect.right() - 17.0 - size.x, y), size), ok, Kind::Secondary, true).clicked();
         y + size.y + 17.0 - rect.top()
     });
-    if !closed && !done { app.coop.share = Some(s); }
+    if !closed && !done { app.coop.share = Some(s); } else { drop_link(c, &mut s.link); }
 }
 
 /// `link` on the clipboard; an app under inspection (off the screens) leaves the person's clipboard alone.
@@ -228,64 +438,55 @@ fn copy(ui: &egui::Ui, link: &str) {
     if std::env::var_os("ORK_OFFSCREEN").is_none() { ui.ctx().copy_text(link.to_owned()); }
 }
 
-/// A link just made: where it goes, its button to copy it again, and whether it works away from home. The next y.
-fn made(app: &App, ui: &egui::Ui, id: Id, left: f32, width: f32, mut y: f32, link: &str) -> f32 {
+/// The link of a box: made when there is none, and again once somebody came in by it. Its buttons and what it is good
+/// for; the next y.
+fn link_row(app: &App, ui: &egui::Ui, c: &Coop, id: Id, left: f32, width: f32, mut y: f32, made: &mut Option<Made>, scope: &Scope) -> f32 {
     let t = app.theme;
-    let again = pick(app, "Copiar", "Copy");
-    let size = crate::ui::button_size(ui, again, Kind::Secondary);
-    let field = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width - size.x - 8.0, 28.1));
-    draw::rounded(ui, field, 7.0, t.bg_elevated, Stroke::new(1.0, t.border));
-    draw::text(ui, field.left() + 8.0, field.center().y - 8.0, 16.0, link, crate::draw::mono(11.0), t.fg_muted, Align2::LEFT_TOP, Some(field.width() - 16.0));
-    if crate::ui::button(app, ui, id.with("copy"), Rect::from_min_size(Pos2::new(field.right() + 8.0, y), size), again, Kind::Secondary, true).clicked() { copy(ui, link); }
-    y += 28.1 + 6.0;
-    if let Some(why) = crate::wire::start_error() {
-        let line = format!("{} ({why})", pick(app, "Ninguém consegue entrar por este link: o Orkestri não abriu a porta neste computador. Reinicie o computador e crie outro.", "Nobody can come in by this link: Orkestri could not open its port on this computer. Restart it and make another."));
-        return y + crate::ui::lines(ui, left, y, width, 16.0, &line, sans(11.5, 400.0), t.destructive) + 12.0;
+    let book = c.host.book();
+    let new = |came: Option<String>| { let (id, secret) = c.invite(scope.clone()); Some(Made { id, secret, copied: None, came }) };
+    if !made.as_ref().is_some_and(|m| book.waits(&m.id, ork_coop::now_ms())) {
+        let came = made.is_some().then(|| book.members.values().max_by_key(|m| m.since).map(|m| m.name.clone())).flatten();
+        *made = new(came);
     }
-    let away = match crate::wire::external() {
-        Ok(Some(_)) => pick(app, "Funciona em casa e fora.", "Works at home and away."),
-        Ok(None) => { ui.ctx().request_repaint_after(Duration::from_millis(500)); pick(app, "Por enquanto só na rede de casa: o acesso de fora está conectando. Crie outro link em alguns segundos para usar fora.", "Home network only for now: the access from away is connecting. Make another link in a few seconds to use it away.") }
-        Err(_) => pick(app, "Só na rede de casa: para usar fora, instale o cloudflared em Configurações › Remoto.", "Home network only: to use it away, install cloudflared in Settings › Remote."),
-    };
-    y += crate::ui::lines(ui, left, y, width, 16.0, &format!("{} {away}", pick(app, "Copiado. Vale 24 horas e entra em um computador só (crie um link para cada); este computador precisa ficar ligado, com o Orkestri aberto.", "Copied. Good for 24 hours and lets one computer in (make a link for each); this computer must stay on, with Orkestri open.")), sans(11.5, 400.0), t.fg_muted);
-    y + 12.0
+    let Some(m) = made else { return y };
+    let just = m.copied.is_some_and(|at| at.elapsed() < Duration::from_millis(1800));
+    if just { ui.ctx().request_repaint_after(Duration::from_millis(200)); }
+    let (give, again) = (pick(app, "Copiar link", "Copy link"), pick(app, "Gerar outro", "Make another"));
+    let (a, b) = (crate::ui::button_size(ui, give, Kind::Primary), crate::ui::button_size(ui, again, Kind::Secondary));
+    let field = Rect::from_min_size(Pos2::new(left, y), Vec2::new(width - a.x - b.x - 16.0, 28.1));
+    draw::rounded(ui, field, 7.0, t.bg_elevated, Stroke::new(1.0, if just { t.success } else { t.border }));
+    // Every link starts and ends alike: what is shown is what tells one from another.
+    let (text, ink) = if just { (pick(app, "Copiado", "Copied").to_owned(), t.success) } else { (format!("orkestri://coop/…{}", &m.id[m.id.len().saturating_sub(6)..]), t.fg_muted) };
+    draw::text(ui, field.left() + 8.0, field.center().y - 8.0, 16.0, &text, crate::draw::mono(11.0), ink, Align2::LEFT_TOP, Some(field.width() - 16.0));
+    if crate::ui::button(app, ui, id.with("copy"), Rect::from_min_size(Pos2::new(field.right() + 8.0, y + 1.0), a), give, Kind::Primary, true).clicked() {
+        copy(ui, &c.link(&m.id, m.secret));
+        m.copied = Some(Instant::now());
+    }
+    if crate::ui::button(app, ui, id.with("again"), Rect::from_min_size(Pos2::new(field.right() + a.x + 16.0, y), b), again, Kind::Secondary, true).clicked() {
+        drop_link(c, made);
+        *made = new(None);
+        ui.ctx().request_repaint();
+        return y + 28.1 + 40.0;
+    }
+    y += 28.1 + 6.0;
+    let line = if let Some(why) = crate::wire::start_error() {
+        return y + crate::ui::lines(ui, left, y, width, 16.0, &format!("{} ({why})", pick(app, "Ninguém consegue entrar: o Orkestri não abriu a porta neste computador. Reinicie o computador.", "Nobody can come in: Orkestri could not open its port on this computer. Restart it.")), sans(11.5, 400.0), t.destructive) + 8.0;
+    } else if let Some(name) = &m.came {
+        format!("{name} {}", pick(app, "entrou pelo link anterior. Este já é outro, para o próximo computador.", "came in by the link before. This is another, for the next computer."))
+    } else { pick(app, "Link novo: vale 24 horas e entra em um computador só. Este computador precisa ficar ligado, com o Orkestri aberto.", "A new link: good for 24 hours, for one computer. This one must stay on, with Orkestri open.").to_owned() };
+    y + crate::ui::lines(ui, left, y, width, 16.0, &line, sans(11.5, 400.0), t.fg_muted) + 8.0
 }
+/// Lets a link go: one nobody was given opens nothing from then on.
+fn drop_link(c: &Coop, made: &mut Option<Made>) { if let Some(m) = made.take().filter(|m| m.copied.is_none()) { c.host.revoke(&m.id); } }
 
-/// Settings › Remoto: Coop, under Wire.
+/// Settings › Remoto: Coop, under Wire. All of it is in the Computers box.
 pub fn settings(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     let Some(c) = get() else { return };
     crate::ui::section(app, ui, f, Some("Coop"));
-    let button = |text| vec![Ctl::Button { text, disabled: false }];
-    let clicked = |out: Vec<Out>| matches!(out.last(), Some(Out::Click));
-    if clicked(crate::ui::row(app, ui, f, pick(app, "Parear meu outro PC", "Pair my other PC"), Some(pick(app, "Cria um link para abrir todos os seus workspaces em outro computador seu, com controle total. Use só em computador seu.", "Makes a link that opens all your workspaces on another computer of yours, with full control. Only for your own computer.")), false, button(pick(app, "Criar link", "Make a link")))) {
-        let link = c.invite(Scope::Computer);
-        copy(ui, &link);
-        app.coop.pair = Some(link);
-    }
-    if let Some(link) = app.coop.pair.clone() {
-        let top = f.item(84.0);
-        made(app, ui, Id::new("coop-pair"), f.left, f.width(), top, &link);
-    }
-    if clicked(crate::ui::row(app, ui, f, pick(app, "Entrar em um workspace", "Join a workspace"), Some(pick(app, "Cole o link que outro computador criou.", "Paste the link another computer made.")), false, button(pick(app, "Colar link", "Paste a link")))) { ask_join(app); }
-    for g in c.guests() {
-        let k = g.known();
-        let (status, _) = word(app, &g.status());
-        // One not reached yet lists no workspaces: it goes by its own name.
-        let host = Some(called(app, &k.computer())).filter(|n| !n.is_empty()).unwrap_or(k.host);
-        if clicked(crate::ui::row(app, ui, f, &host, Some(&status), false, button(pick(app, "Esquecer", "Forget")))) { c.forget(&k.key); }
-    }
-    let present = c.host.present();
-    for (id, m) in c.host.book().members {
-        let on = if present.iter().any(|p| p.member == id) { pick(app, "conectado agora", "connected now") } else { pick(app, "fora do ar", "offline") };
-        let scope = match &m.scope {
-            Scope::Computer => pick(app, "Seu outro PC: todos os workspaces, controle total", "Your other PC: every workspace, full control").to_owned(),
-            Scope::Workspaces(list) => list.iter().map(|(w, caps)| {
-                let name = app.store.state.workspaces.iter().find(|x| x["id"] == w.as_str()).and_then(|x| x["name"].as_str()).unwrap_or("?").to_owned();
-                format!("{name}: {}", what(app, *caps))
-            }).collect::<Vec<_>>().join(" · "),
-        };
-        if clicked(crate::ui::row(app, ui, f, &m.name, Some(&format!("{scope} · {on}")), false, button(pick(app, "Desconectar", "Disconnect")))) { c.host.remove(&id); }
-    }
+    let there = c.guests().iter().filter(|g| g.status() == Status::Online).count();
+    let hint = format!("{} {there} · {} {}", pick(app, "Conectar computadores, ver quem abre os workspaces de quem e tirar o acesso. Abertos daqui agora:", "Connect computers, see who opens whose workspaces and take access away. Opened from here now:"), pick(app, "abrindo este:", "opening this one:"), c.host.present().len());
+    let button = vec![Ctl::Button { text: pick(app, "Abrir", "Open"), disabled: false }];
+    if matches!(crate::ui::row(app, ui, f, pick(app, "Computadores", "Computers"), Some(&hint), false, button).last(), Some(Out::Click)) { ask_computers(app); }
 }
 
 /// Own (BUGS #638): the row of a computer this one is connected to, over its workspaces in the sidebar; a press folds

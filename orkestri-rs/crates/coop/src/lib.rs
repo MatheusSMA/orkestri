@@ -7,6 +7,7 @@ pub mod guest;
 pub mod host;
 pub mod link;
 pub mod members;
+pub mod near;
 pub mod policy;
 pub mod protocol;
 

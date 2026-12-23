@@ -31,6 +31,8 @@ pub trait Seat: Send + Sync + 'static {
     /// What opens this host was learnt or changed: it is kept.
     fn keep(&self, host: &Known);
     fn name(&self) -> String;
+    /// Which computer this is (`Known::computer`).
+    fn computer(&self) -> String { String::new() }
     fn version(&self) -> String;
     /// The address the host's tunnel has now, from its beacon.
     fn find(&self, _beacon: &str) -> Option<String> { None }
@@ -51,10 +53,14 @@ impl Known {
     /// Which computer it is: two may have one name, and one may have given a link for each workspace. Not the beacon
     /// itself, which finds its address.
     pub fn computer(&self) -> String {
-        use sha2::Digest;
         let of = if self.beacon.is_empty() { &self.key } else { &self.beacon };
-        sha2::Sha256::digest(of.as_bytes())[..6].iter().map(|b| format!("{b:02x}")).collect()
+        computer_of(of)
     }
+}
+/// Which computer has beacon `beacon`.
+pub fn computer_of(beacon: &str) -> String {
+    use sha2::Digest;
+    sha2::Sha256::digest(beacon.as_bytes())[..6].iter().map(|b| format!("{b:02x}")).collect()
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -86,6 +92,8 @@ struct Copy {
 #[derive(Default)]
 struct State {
     status: Option<Status>,
+    /// The computers its own is connected to, by name.
+    linked: Vec<String>,
     list: Vec<Value>,
     copies: HashMap<String, Copy>,
     active: Option<String>,
@@ -213,6 +221,8 @@ impl Guest {
 
     pub fn known(&self) -> Known { self.known.lock().unwrap().clone() }
     pub fn status(&self) -> Status { self.state.lock().unwrap().status.clone().unwrap_or(Status::Offline) }
+    /// The computers its own is connected to, as it said last.
+    pub fn linked(&self) -> Vec<String> { self.state.lock().unwrap().linked.clone() }
     pub fn pointers(&self) -> Vec<Pointer> { self.state.lock().unwrap().pointers.values().cloned().collect() }
     /// Whether `id` (a workspace, a card or a terminal as this computer names it) is of this host.
     pub fn has(&self, id: &str) -> bool {
@@ -514,7 +524,7 @@ impl Guest {
 
     fn talk(self: &Arc<Self>, ws: tungstenite::WebSocket<tungstenite::stream::MaybeTlsStream<std::net::TcpStream>>, sealed: crate::channel::Sealed) {
         let out = Outbox::default();
-        out.send(&ToHost::Hello { protocol: PROTOCOL, app: self.seat.version(), name: self.seat.name() });
+        out.send(&ToHost::Hello { protocol: PROTOCOL, app: self.seat.version(), name: self.seat.name(), computer: self.seat.computer() });
         let mut pinged = Instant::now();
         run(ws, sealed, &out, |bytes| if let Some(m) = unpack::<ToGuest>(&bytes) { self.heard(m, &out) }, || {
             if pinged.elapsed() >= PING { pinged = Instant::now(); out.send(&ToHost::Ping); }
@@ -615,6 +625,10 @@ impl Guest {
                     let cells = payload["cells"].as_object().into_iter().flatten().map(|(id, v)| (self.named(id, &s.native), v.clone())).collect();
                     s.cells = cells;
                 }
+                self.seat.moved();
+            }
+            ToGuest::Event { name, payload } if name == "linked" => {
+                self.state.lock().unwrap().linked = payload.as_array().into_iter().flatten().filter_map(|n| n.as_str().map(str::to_owned)).take(20).collect();
                 self.seat.moved();
             }
             ToGuest::Event { .. } | ToGuest::Pong => {}

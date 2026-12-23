@@ -8,6 +8,10 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.185 (2026-12-23)
 
+### New
+- Computadores: uma tela nova mostra qual computador abre os espaços de qual e acha outros Orkestri na mesma rede. Abra nos dois, confira se o número é igual e confirme: não precisa de link.
+- Espaços compartilhados: toda vez que a caixa abre já tem um link novo, com um botão para gerar outro.
+
 ### Fixes
 - Espaços compartilhados: quando o link já foi usado ou o outro computador não responde, o Orkestri agora avisa na tela. Cada link entra em um computador só.
 - A atualização não fica mais presa em "Instalando" quando um programa da versão anterior ainda está aberto.

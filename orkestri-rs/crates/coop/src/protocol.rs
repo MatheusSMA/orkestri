@@ -10,7 +10,8 @@ pub const PROTOCOL: u32 = 1;
 #[serde(tag = "t", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum ToHost {
     /// The first message: the guest's computer, as the host lists it.
-    Hello { protocol: u32, app: String, name: String },
+    /// `computer`: which one it is, whatever its name (`Known::computer`); an older one does not say.
+    Hello { protocol: u32, app: String, name: String, #[serde(default)] computer: String },
     /// The document of a workspace, and its changes from then on.
     Open { workspace: String },
     Close { workspace: String },

@@ -5,11 +5,16 @@ guest) shows it beside its own workspaces and works in it. Nothing of it runs on
 
 ## Use
 
-- **Another computer of yours:** Settings › Wire › Coop › "Parear meu outro PC" makes a link. On the other computer, the
-  button by the workspaces' heading (or "Colar link" in the same settings) takes it. It sees every workspace, with full
-  control.
-- **Someone else:** right-click a workspace › "Compartilhar…", choose what they may do, "Criar link de convite". A link
-  works once, for 24 hours. The same box changes what a person may do, or disconnects them.
+- **The Computers box:** the monitor button by the workspaces' heading, or Settings › Wire › Coop › "Computadores". It
+  draws this computer and each one connected to it, with what is opened there from here, who comes in from it (and which
+  workspace they are in), and which others it is connected to, by name.
+- **Another computer of yours, on the same network:** open that box on both; each shows the other. "Conectar" on one, and
+  both show the same six digits: confirm on both. Each side ticks whether the other may open all its workspaces, with full
+  control. They stay paired, away from home too when cloudflared is there (the box offers to install it).
+- **Another computer of yours, elsewhere:** "Copiar link" in the same box, and paste it in that box over there.
+- **Someone else:** right-click a workspace › "Compartilhar…", choose what they may do, "Copiar link". A link
+  works once, for 24 hours; each time a box opens it has a new one, and one that was never copied ends with the box. The
+  same box changes what a person may do, or disconnects them.
 - The host must be on, with Orkestri open. The guest connects again by itself.
 - "Sair deste computador" (right-click the remote workspace) forgets the host.
 
@@ -59,6 +64,11 @@ Port 7787 (or 17787, 27787, 37787 when it does not open: Windows sets ports asid
 which, and a guest looks on the others by itself), path `/coop`: a WebSocket with a Noise channel inside (`NNpsk0_25519_ChaChaPoly_BLAKE2s`), so the tunnel never
 reads it. Addresses tried: the local network, the last one that worked, Cloudflare's quick tunnel, an overlay network. With
 phone access (Wire) off, every other path of the port answers 404.
+
+While the Computers box is open, and only then, a computer says its name, its id (a digest) and its port by UDP broadcast
+(47787 to 47790) and answers who asks to pair (`crates/coop/src/near.rs`), never through the tunnel. That channel is made
+with a public secret, so the digits, which come from the channel's hash and a number of each side (the asker's committed
+first), are what tells that nobody stands in between. Links are handed over only after both people agreed.
 
 Code: `crates/coop` (protocol, permissions in `policy.rs`, host, guest), `crates/app/src/coop` (the app's side),
 `crates/pty/src/watch.rs` (a terminal seen from elsewhere). A new desktop method must be listed in `policy.rs` or a test
