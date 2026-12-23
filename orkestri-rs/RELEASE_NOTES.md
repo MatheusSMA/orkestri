@@ -25,6 +25,9 @@ outside a bullet list, or an extension bullet without its id.
 ### New
 - Mods have a default size of their own, apart from the terminals': right-click a mod, Defaults for New Items, Use This Size for Mods; or Settings, Item defaults, Terminals.
 
+### Fixes
+- Right-clicking a terminal opens its menu again after you leave a workspace whose portal stays open in the background.
+
 ## 0.1.186 (2026-12-23)
 
 ### New

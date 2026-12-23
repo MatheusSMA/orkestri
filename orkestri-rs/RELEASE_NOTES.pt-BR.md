@@ -11,6 +11,9 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### New
 - Os mods têm um tamanho padrão só deles, separado do dos terminais: clique direito no mod, Padrões para Novos Elementos, Usar Este Tamanho nos Mods; ou em Configurações, Padrões dos itens, Terminais.
 
+### Fixes
+- O botão direito no terminal volta a abrir o menu depois que você sai de um espaço com portal mantido em segundo plano.
+
 ## 0.1.186 (2026-12-23)
 
 ### New

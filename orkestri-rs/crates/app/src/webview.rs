@@ -1858,6 +1858,12 @@ impl View {
 
     /// Own (BUGS #188): a page kept while its card is not drawn (another workspace) is hidden, still alive.
     fn park(&mut self) {
+        // Own (owner report 2026-12-23, BUGS #654): it takes the pointer no more: the place it last had kept the right
+        // click from the cards of the workspace shown there.
+        self.grab.taking = None;
+        self.grab.took_press = false;
+        self.grab.inside = false;
+        self.grab.pressing = false;
         if let Some(last) = self.applied.as_ref().filter(|a| a.shown) {
             self.pending = Some(Applied { shown: false, input: false, ..last.clone() });
         }
