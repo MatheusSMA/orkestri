@@ -48,6 +48,13 @@ impl Known {
     }
     /// What every id of this host starts with here, so it never meets one of this computer (a copied profile has them).
     fn prefix(&self) -> String { format!("coop-{}-", self.key) }
+    /// Which computer it is: two may have one name, and one may have given a link for each workspace. Not the beacon
+    /// itself, which finds its address.
+    pub fn computer(&self) -> String {
+        use sha2::Digest;
+        let of = if self.beacon.is_empty() { &self.key } else { &self.beacon };
+        sha2::Sha256::digest(of.as_bytes())[..6].iter().map(|b| format!("{b:02x}")).collect()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -249,8 +256,9 @@ impl Guest {
             None => json!({ "id": format!("{}{id}", self.prefix), "name": listed["name"], "icon": listed["icon"], "color": listed["color"], "generation": "coop@0", "nodes": [], "canvasOrigin": { "x": 0, "y": 0 }, "canvasZoom": 1 }),
         };
         let online = s.status == Some(Status::Online);
-        w["coop"] = json!({ "host": self.known.lock().unwrap().host, "key": self.known.lock().unwrap().key, "online": online, "opened": s.copies.contains_key(id), "caps": listed["caps"] });
-        if let Some(view) = self.known.lock().unwrap().views.get(id) { w["simpleView"] = view.clone(); }
+        let known = self.known();
+        w["coop"] = json!({ "host": known.host, "computer": known.computer(), "key": known.key, "online": online, "opened": s.copies.contains_key(id), "caps": listed["caps"] });
+        if let Some(view) = known.views.get(id) { w["simpleView"] = view.clone(); }
         w
     }
 

@@ -278,14 +278,15 @@ pub fn settings(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
 /// Own (BUGS #638): the row of a computer this one is connected to, over its workspaces in the sidebar; a press folds
 /// them away and back, kept in the preference `coopFolded`. Answers where it ends and whether they show.
 // ponytail: a computer is known by its name; two of the same name share a row.
-pub fn computer_row(app: &mut App, ui: &egui::Ui, left: f32, width: f32, y: f32, host: &str, count: usize) -> (f32, bool) {
+pub fn computer_row(app: &mut App, ui: &egui::Ui, left: f32, width: f32, y: f32, id: &str, count: usize) -> (f32, bool) {
+    let host = &super::called(&app.store.state.workspaces, id);
     let t = app.theme;
     let folded: Vec<Value> = app.store.state.preferences["coopFolded"].as_array().cloned().unwrap_or_default();
-    let open = !folded.iter().any(|h| h == host);
-    let online = app.store.state.workspaces.iter().any(|w| remote(w) == Some(host) && w["coop"]["online"] == true);
+    let open = !folded.iter().any(|h| h == id);
+    let online = app.store.state.workspaces.iter().any(|w| super::computer(w) == Some(id) && w["coop"]["online"] == true);
     let row = Rect::from_min_size(Pos2::new(left, y + 3.25), Vec2::new(width, 26.0));
     let tip = if online { pick(app, "Conectado", "Connected") } else { pick(app, "Fora do ar, reconectando…", "Offline, reconnecting…") };
-    let r = ui.interact(row, Id::new(("coop-computer", host)), Sense::click()).on_hover_text(tip);
+    let r = ui.interact(row, Id::new(("coop-computer", id)), Sense::click()).on_hover_text(tip);
     if r.hovered() { draw::fill(ui, row, 6.125, t.sidebar_hover); }
     let mid = row.center().y;
     app.glyphs.paint(ui, if open { "chevron-down" } else { "chevron-right" }, Pos2::new(row.left() + 8.0, mid - 4.875), 9.75, 2.0, t.fg_muted);
@@ -295,8 +296,8 @@ pub fn computer_row(app: &mut App, ui: &egui::Ui, left: f32, width: f32, y: f32,
     let name = row.left() + 24.5 + 13.0 + 6.5;
     draw::text(ui, name, mid - 7.7, 15.4, host, sans(12.0, 600.0), if online { t.sidebar_fg } else { t.fg_muted }, Align2::LEFT_TOP, Some((right - name).max(0.0)));
     if r.clicked() {
-        let mut next: Vec<Value> = folded.into_iter().filter(|h| h != host).collect();
-        if open { next.push(host.into()); }
+        let mut next: Vec<Value> = folded.into_iter().filter(|h| h != id).collect();
+        if open { next.push(id.into()); }
         let _ = app.store.set_preferences(serde_json::json!({ "coopFolded": next }));
     }
     (row.bottom(), open)

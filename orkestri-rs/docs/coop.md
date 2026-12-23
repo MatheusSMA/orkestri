@@ -47,7 +47,9 @@ a checklist) is made only by full control.
 - The simple view of a shared workspace (on or off, pages, panes) is each computer's own, kept with its access.
 - `@` in a terminal lists what it is linked to on the host, by name; a blurred card is left out.
 - In the sidebar (the workspaces and the simple view's list) they stand under the name of their computer, after this one's;
-  a press on it folds them away (preference `coopFolded`, by the computer's name). A filter lists them all together.
+  a press on it folds them away (preference `coopFolded`, by which computer it is, not its name).
+  Two computers of one name are two, the second with "(2)". The simple view lists a workspace not opened yet with "Abrir".
+  A filter lists them all together.
 - As a name only: extension windows, bots and any other kind.
 
 ## How it travels

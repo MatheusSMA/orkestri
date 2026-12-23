@@ -514,10 +514,27 @@ pub fn cell(id: &str) -> Option<crate::notebook::Live> {
 
 /// Whether workspace `w` (as the window has it) runs on another computer, and that computer's name.
 pub fn remote(w: &Value) -> Option<&str> { w["coop"]["host"].as_str() }
+/// Which computer that is, whatever it is called (BUGS #641).
+pub fn computer(w: &Value) -> Option<&str> { w["coop"]["computer"].as_str() }
+/// What computer `id` is called among `all`: its name, with a number when another before it has the same.
+pub fn called(all: &[Value], id: &str) -> String {
+    let mut seen: Vec<(&str, &str)> = vec![];
+    for one in all.iter().filter_map(|w| Some((computer(w)?, remote(w)?))) { if !seen.iter().any(|s| s.0 == one.0) { seen.push(one); } }
+    let Some(at) = seen.iter().position(|s| s.0 == id) else { return String::new() };
+    match seen[..at].iter().filter(|s| s.1 == seen[at].1).count() { 0 => seen[at].1.to_owned(), n => format!("{} ({})", seen[at].1, n + 1) }
+}
 
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    /// BUGS #641: computers are told apart by what they are, not by their name.
+    #[test]
+    fn two_computers_of_one_name_are_two() {
+        let w = |computer: &str, host: &str| serde_json::json!({ "coop": { "computer": computer, "host": host } });
+        let all = [serde_json::json!({ "id": "local" }), w("a", "PC"), w("b", "PC"), w("a", "PC"), w("c", "Note")];
+        assert_eq!(["a", "b", "c", "gone"].map(|id| super::called(&all, id)), ["PC", "PC (2)", "Note", ""]);
+    }
 
     /// BUGS #640: a picture of a note is found by its place's number, whatever stands around it.
     #[test]

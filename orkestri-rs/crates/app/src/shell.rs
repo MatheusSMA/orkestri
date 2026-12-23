@@ -382,7 +382,7 @@ fn workspaces(app: &mut App, ui: &mut egui::Ui, rect: Rect, bottom: f32) {
         // workspaces of another computer stand under it, after this one's; a filter lists them all together.
         let mut computers: Vec<(String, Vec<Workspace>)> = vec![];
         let shown: Vec<Workspace> = shown.into_iter().filter(|w| {
-            let Some(host) = app.store.state.workspaces.iter().find(|s| s["id"] == w.id.as_str()).and_then(crate::coop::remote).filter(|_| !flat) else { return true };
+            let Some(host) = app.store.state.workspaces.iter().find(|s| s["id"] == w.id.as_str()).and_then(crate::coop::computer).filter(|_| !flat) else { return true };
             match computers.iter_mut().find(|(h, _)| h == host) { Some((_, held)) => held.push(w.clone()), None => computers.push((host.to_owned(), vec![w.clone()])) }
             false
         }).collect();

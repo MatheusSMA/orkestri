@@ -182,10 +182,11 @@ impl State {
             }).collect();
             let name = ws["name"].as_str().unwrap_or_default().to_owned();
             let nested = lines.iter().any(|l| matches!(l, Line::Under(..)));
-            (!rows.is_empty()).then(|| Section { id: ws["id"].as_str().unwrap_or_default().to_owned(), name, read_only: ws["readOnly"] == true, computer: crate::coop::remote(ws).map(str::to_owned), rows, nested })
+            // Own (BUGS #641): of another computer and not opened yet, its cards are not here: it is listed to be opened.
+            (!rows.is_empty() || ws["coop"]["opened"] == false).then(|| Section { id: ws["id"].as_str().unwrap_or_default().to_owned(), name, read_only: ws["readOnly"] == true, computer: crate::coop::computer(ws).map(str::to_owned), rows, nested })
         }).collect();
         // Own (BUGS #638): this computer's first, then each other's together, in the order they came.
-        let hosts: Vec<Option<String>> = std::iter::once(None).chain(all.iter().map(|w| crate::coop::remote(w).map(str::to_owned)).filter(Option::is_some)).collect();
+        let hosts: Vec<Option<String>> = std::iter::once(None).chain(all.iter().map(|w| crate::coop::computer(w).map(str::to_owned)).filter(Option::is_some)).collect();
         self.sections.sort_by_key(|s| hosts.iter().position(|h| *h == s.computer));
     }
 }
@@ -453,6 +454,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     let mut pressed = None;
     let (mut fold, mut dragged, mut nest) = (None, None, None);
     let mut open = true;
+    let mut enter = None;
     for (n, section) in s.sections.iter().enumerate() {
         if let Some(host) = &section.computer && (n == 0 || s.sections[n - 1].computer != section.computer) {
             let count = s.sections.iter().filter(|x| x.computer == section.computer).count();
@@ -465,6 +467,16 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
         let (f, l) = type_::SMALL_MEDIUM;
         draw::text(lui, list.left() + 6.5, y + HEADING - l - 3.0, l, &section.name, f, t.fg_muted, Align2::LEFT_TOP, Some(list.width() - 13.0));
         y += HEADING;
+        if section.rows.is_empty() {
+            let row = Rect::from_min_max(Pos2::new(list.left(), y), Pos2::new(list.right(), y + ROW));
+            y = row.bottom() + GAP;
+            let r = lui.interact(row, Id::NULL.with(("simple-open", &section.id)), Sense::click());
+            if r.hovered() { draw::fill(lui, row, 6.125, t.sidebar_hover); }
+            crate::ui::glyph(app, lui, "chevron-right", Pos2::new(row.left() + 6.5, row.center().y - 8.0), 16.0, t.fg_muted);
+            let (f, l) = type_::BODY;
+            draw::text(lui, row.left() + 29.0, row.center().y - l / 2.0, l, crate::cards::tools::pick(app, "Abrir", "Open"), f, t.sidebar_fg, Align2::LEFT_TOP, None);
+            if r.clicked() { enter = Some(section.id.clone()); }
+        }
         let mut bar = y;
         let mut shut = false;
         for row in &section.rows {
@@ -577,6 +589,7 @@ pub fn panel(app: &mut App, ui: &mut egui::Ui, rect: Rect) {
     if dragged.is_some() {
         app.simple.drag = dragged;
     }
+    if let Some(ws) = enter { app.switch_to(&ws); }
     if let Some((ws, node, terminal)) = pressed {
         if app.active_id() != Some(ws.as_str()) {
             app.switch_to(&ws);
