@@ -819,6 +819,10 @@ pub fn take_pastes(app: &mut App, ui: &egui::Ui, workspace: &str, id: &str, focu
         let events = ui.input(|i| i.events.clone());
         for event in &events {
             match event {
+                Event::Paste(text) if !crate::desktop_host::copied_files(text).is_empty() => {
+                    added.extend(crate::desktop_host::copied_files(text).iter().map(|p| attachment_of(p)));
+                    ui.ctx().input_mut(|i| i.events.retain(|e| e != event));
+                }
                 Event::Paste(text) if long(text) => added.push(Attachment { kind: "text", value: text.clone() }),
                 Event::PasteImage(image) => {
                     if let Some(path) = save_picture(app, workspace, image) {
@@ -838,11 +842,7 @@ pub fn take_pastes(app: &mut App, ui: &egui::Ui, workspace: &str, id: &str, focu
         }
         app.terminals.composer.paste_down = down;
     }
-    let dropped: Vec<String> = ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_string_lossy().into_owned()).filter(|p| !p.is_empty()).collect());
-    let over = ui.ctx().pointer_latest_pos().is_none_or(|p| area.contains(p));
-    if !dropped.is_empty() && over {
-        added.extend(dropped.iter().map(|p| attachment_of(p)));
-    }
+    added.extend(crate::desktop_host::dropped_in(ui.ctx(), area).iter().map(|p| attachment_of(p)));
     attach(app, id, added);
     let came: Vec<Attachment> = crate::coop::landed(id).iter().map(|l| attachment_of(&l.path)).collect();
     if !came.is_empty() { app.terminals.composer.attachments.entry(id.to_owned()).or_default().extend(came); }

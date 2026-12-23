@@ -145,7 +145,7 @@ pub fn ask(kind: &str, what: &Value) -> Option<Need> {
 
 /// What seeing the picture of a card of `kind` takes. A page may be signed in as the person: seeing it is given apart.
 pub fn picture(kind: &str) -> Option<Need> {
-    match kind { "file" | "album" => Some(See), "portal" => Some(Pages), _ => None }
+    match kind { "file" | "album" | "stickyNote" => Some(See), "portal" => Some(Pages), _ => None }
 }
 
 /// Whether a member with `caps` may do what takes `need`.

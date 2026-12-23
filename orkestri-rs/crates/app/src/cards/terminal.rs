@@ -221,6 +221,8 @@ pub struct Terminals {
     cleared: u32,
     bubbles: HashMap<String, egui::TextureHandle>,
     copy: Option<String>,
+    /// Own (BUGS #640): the terminal whose menu's Colar found a picture: its screen pastes it at the next paint.
+    paste_picture: Option<String>,
     /// (name of the terminal being made, its responsibility).
     pending_role: Option<(String, String)>,
     form_done: bool,
@@ -941,9 +943,23 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
             copy_on_select: preferences["copyOnSelect"] == true,
             bare,
             alt_image_paste: terminal["agentType"] == "claudeCode",
+            far: crate::coop::of(&id).is_some(),
         };
         match app.terminals.manager.clone() {
             Some(manager) => {
+                if app.terminals.paste_picture.as_ref() == Some(&id) {
+                    app.terminals.paste_picture = None;
+                    ui.memory_mut(|m| m.request_focus(crate::terminal_view::focus_id(&id)));
+                    ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste);
+                }
+                // Own (BUGS #640): files let go on the screen: their paths, as a paste of them (the chat attaches its own).
+                if !chat {
+                    let files = crate::desktop_host::dropped_in(ui.ctx(), screen.with_max_y(dock.map_or(screen.bottom(), |d| d.top())));
+                    if !files.is_empty() {
+                        paste_files(app, &id, &manager, files);
+                        ui.memory_mut(|m| m.request_focus(crate::terminal_view::focus_id(&id)));
+                    }
+                }
                 mention::keys(app, ui, card.workspace_id, &id);
                 let view = app.terminals.views.entry(id.clone()).or_default();
                 // Own (owner report 2026-12-08, BUGS #531): under the chat the screen is only sized, never drawn.
@@ -2517,7 +2533,11 @@ pub fn command(app: &mut App, workspace_id: &str, node: &Value, what: &str) {
                     }
                 }
                 // The page is granted no clipboard read of its own: the text to paste is asked of the desktop.
+                // Own (BUGS #640): copied files and a picture too, not the text alone.
                 _ => {
+                    let files = crate::desktop_host::os::clipboard_files();
+                    if !files.is_empty() { return paste_files(app, &id, &manager, files); }
+                    if app.store.call("clipboard.readText", vec![]).ok().and_then(|t| t.as_str().map(str::is_empty)).unwrap_or(true) { app.terminals.paste_picture = Some(id.clone()); return; }
                     if let Ok(text) = app.store.call("clipboard.readText", vec![]) {
                         app.terminals.views.entry(id.clone()).or_default().paste(&id, &manager, text.as_str().unwrap_or_default());
                     }
@@ -2526,6 +2546,13 @@ pub fn command(app: &mut App, workspace_id: &str, node: &Value, what: &str) {
         }
         _ => {}
     }
+}
+
+/// The paths of `files` pasted in terminal `id`, those they get there when it runs on another computer.
+fn paste_files(app: &mut App, id: &str, manager: &ork_pty::Manager, files: Vec<String>) {
+    if crate::coop::of(id).is_some() { return crate::coop::paste_files(id, manager, files); }
+    let quoted: Vec<String> = files.iter().map(|f| crate::terminal_view::quoted(f)).collect();
+    app.terminals.views.entry(id.to_owned()).or_default().paste(id, manager, &quoted.join(" "));
 }
 
 /// The desktop's events the pool and the activity follow.

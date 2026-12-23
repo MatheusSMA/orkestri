@@ -37,6 +37,8 @@ pub struct Look {
     pub bare: bool,
     /// Own (BUGS #164): the program pastes a picture on Alt+V (Claude Code on Windows), not on ^V.
     pub alt_image_paste: bool,
+    /// Own (BUGS #640): it runs on another computer: what its program copies goes to that one's clipboard.
+    pub far: bool,
 }
 
 /// What one screen keeps between frames (xterm's viewport and selection).
@@ -532,8 +534,12 @@ impl View {
             let report_cell = |p: Pos2| (((p.x - screen.left()) / (cell.x * zoom)).floor().clamp(0.0, cols as f32 - 1.0) as usize + 1,
                 ((p.y - screen.top()) / (cell.y * zoom)).floor().clamp(0.0, rows as f32 - 1.0) as usize + 1);
             let held = if alt { 8 } else { 0 } + if ctrl { 16 } else { 0 };
-            let clicks: Vec<u8> = [(PointerButton::Primary, 0), (PointerButton::Middle, 1)].into_iter().filter(|(b, _)| mouse && response.clicked_by(*b)).map(|(_, n)| n + held).collect();
+            // Own (owner report 2026-12-22, BUGS #640): of another computer's terminal the drag, the word and the line are
+            // selected here and copied to this computer: its program would copy them to its own.
+            let own = look.far && (response.double_clicked() || response.triple_clicked());
+            let clicks: Vec<u8> = [(PointerButton::Primary, 0), (PointerButton::Middle, 1)].into_iter().filter(|(b, _)| mouse && !own && response.clicked_by(*b)).map(|(_, n)| n + held).collect();
             if let Some(pos) = response.interact_pointer_pos().filter(|_| !clicks.is_empty()) {
+                if look.far { self.selection = None; }
                 let (col, row) = report_cell(pos);
                 for button in clicks {
                     for release in [false, true] {
@@ -553,7 +559,7 @@ impl View {
             // copies its transcript itself, and scrolls it under the pointer) gets the left button's drag as xterm reports it:
             // the press where it began, each cell it moves to held (32), the release. The Orkestri selection laid over it
             // was never Codex's and stayed where the screen was when Codex scrolled the text under it.
-            let drags = mouse && mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION);
+            let drags = mouse && !look.far && mode.intersects(TermMode::MOUSE_DRAG | TermMode::MOUSE_MOTION);
             if drags && (response.dragged_by(PointerButton::Primary) || response.drag_stopped_by(PointerButton::Primary))
                 && let Some(pos) = ui.input(|i| i.pointer.latest_pos())
             {
@@ -573,7 +579,7 @@ impl View {
                 }
             }
             // The pointer: a press and drag selects, two presses a word, three a line; a press alone clears it.
-            if let Some(pos) = response.interact_pointer_pos().filter(|_| !(mouse && response.clicked()) && !(drags && (response.dragged() || response.drag_stopped()))) {
+            if let Some(pos) = response.interact_pointer_pos().filter(|_| !(mouse && !own && response.clicked()) && !(drags && (response.dragged() || response.drag_stopped()))) {
                 if response.triple_clicked() {
                     let p = cell_at(at(pos));
                     self.selection = Some((term.line_search_left(p), Point::new(term.line_search_right(p).line, Column(cols))));
@@ -600,7 +606,8 @@ impl View {
                 }
             }
             let ended = response.drag_stopped() || response.double_clicked() || response.triple_clicked();
-            if ended && look.copy_on_select {
+            // Of another computer it is always copied: that one's preference, or its program, copied there.
+            if ended && (look.copy_on_select || look.far) {
                 copied = self.selected(term);
             }
 
@@ -619,6 +626,7 @@ impl View {
                     let whole = self.wheel.trunc();
                     self.wheel -= whole;
                     if mode.intersects(TermMode::MOUSE_MODE) && !shift {
+                        if look.far { self.selection = None; } // the program moves the text under it
                         // Own (owner report 2026-11-23, BUGS #149): a program that asked for the mouse (Codex owns its transcript and
                         // scrolls it itself, vim, htop) gets the wheel as the report xterm sends, where the pointer is; with Shift
                         // held, as in xterm, the terminal keeps it.
@@ -644,8 +652,15 @@ impl View {
             if keyboard {
                 let events = ui.input(|i| i.events.clone());
                 let mut typed = String::new();
+                let alt_v = |m: &Modifiers| look.far && look.alt_image_paste && m.alt && !m.ctrl;
                 for event in &events {
                     match event {
+                        // Own (BUGS #640): Claude Code's key for a picture, which would read the other computer's clipboard.
+                        Event::Key { key: Key::V, pressed, modifiers, .. } if alt_v(modifiers) => if *pressed {
+                            let files = self.files.unwrap_or(crate::desktop_host::os::clipboard_files)();
+                            if files.is_empty() { ui.ctx().send_viewport_cmd(egui::ViewportCommand::RequestPaste); } else { crate::coop::paste_files(id, manager, files); }
+                        },
+                        Event::Text(text) if text.eq_ignore_ascii_case("v") && ui.input(|i| alt_v(&i.modifiers)) => {}
                         Event::Key { key, pressed: true, modifiers, .. } => {
                             if modifiers.shift && matches!(key, Key::PageUp | Key::PageDown) {
                                 let page = rows as i64 - 1;
@@ -672,10 +687,11 @@ impl View {
                         Event::Cut => typed.push('\x18'),
                         // Own (BUGS #186): Ctrl+V and Shift+Insert paste the text, as Windows Terminal does (^V reached only a
                         // shell as a paste: Claude Code got nothing).
+                        Event::Paste(text) if look.far && !crate::desktop_host::copied_files(text).is_empty() => crate::coop::paste_files(id, manager, crate::desktop_host::copied_files(text)),
                         Event::Paste(text) => typed.push_str(&paste_bytes(text, mode.contains(TermMode::BRACKETED_PASTE))),
                         // Own (BUGS #164): Ctrl+V of a picture: the program reads the clipboard on its paste-image key.
                         // Own (BUGS #634): of another computer's terminal: that clipboard is not this one; the picture goes there.
-                        Event::PasteImage(image) if crate::coop::of(id).is_some() => {
+                        Event::PasteImage(image) if look.far => {
                             if let Some(file) = crate::cards::terminal::composer::png_in(&crate::coop::waiting_room(), image) { crate::coop::paste_files(id, manager, vec![file]); }
                         }
                         Event::PasteImage(_) => typed.push_str(if look.alt_image_paste { "\x1bv" } else { "\x16" }),
@@ -689,7 +705,7 @@ impl View {
                 let pasted = events.iter().any(|e| matches!(e, Event::Paste(_) | Event::PasteImage(_)));
                 if ((down && !self.paste_down) || injected) && !pasted {
                     let files = self.files.unwrap_or(crate::desktop_host::os::clipboard_files)();
-                    if !files.is_empty() && crate::coop::of(id).is_some() { crate::coop::paste_files(id, manager, files); }
+                    if !files.is_empty() && look.far { crate::coop::paste_files(id, manager, files); }
                     else if !files.is_empty() {
                         let quoted: Vec<String> = files.iter().map(|f| quoted(f)).collect();
                         typed.push_str(&paste_bytes(&quoted.join(" "), mode.contains(TermMode::BRACKETED_PASTE)));
@@ -1043,6 +1059,43 @@ mod tests {
         assert_eq!((menu.choices.iter().map(|c| c.0.as_str()).collect::<Vec<_>>(), menu.at), (vec!["Auto (match terminal)", "Dark mode", "Light mode"], 0));
         let input = lines(&["", "", "", "", &rule, "\u{276f} lembre disso", "  e daquilo", &rule]);
         assert_eq!(menu_on_screen(&input), None);
+    }
+
+    // BUGS #640 (owner, 2026-12-22): "nem copiar texto dos terminais de la pro meu pc": a program of another computer that
+    // asked for the drags (Claude Code, Codex) copied to that one's clipboard; here the drag is ours and copied here.
+    #[test]
+    fn a_drag_on_another_computers_terminal_is_copied_here() {
+        use egui::{OutputCommand, PointerButton, RawInput};
+        let run_in = |modes: &str, far: bool, steps: &[(f32, Option<bool>)]| -> (Vec<String>, String) {
+            let (manager, typed, sink) = stub();
+            let look = Look { font_size: 13.0, background: Color32::BLACK, foreground: Color32::WHITE, far, ..Look::default() };
+            let (ctx, mut view, rect) = (egui::Context::default(), View::default(), Rect::from_min_size(Pos2::new(10.0, 10.0), Vec2::new(400.0, 120.0)));
+            let (mut cell, mut copies) = (Vec2::ZERO, vec![]);
+            for i in 0..steps.len() + 2 {
+                let events = i.checked_sub(1).and_then(|i| steps.get(i)).into_iter().flat_map(|(c, press)| {
+                    let at = rect.min + Vec2::new(c * cell.x + 0.1, 0.5 * cell.y);
+                    [Some(Event::PointerMoved(at)), press.map(|pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Modifiers::NONE })].into_iter().flatten()
+                }).collect();
+                let input = RawInput { screen_rect: Some(Rect::from_min_size(Pos2::ZERO, Vec2::new(800.0, 600.0))), time: Some(i as f64 * 0.05), events, ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| { cell = cell_size(ui, 13.0); view.show(ui, rect, 1.0, "t", &manager, &look); });
+                out.textures_delta.clear();
+                copies.extend(out.platform_output.commands.into_iter().filter_map(|c| if let OutputCommand::CopyText(text) = c { Some(text) } else { None }));
+                if i == 0 { sink.data(&format!("{modes}hello world")); }
+            }
+            let typed = typed.lock().unwrap().clone();
+            (copies, typed)
+        };
+        let drag = [(0.0, None), (0.0, Some(true)), (5.0, None), (5.0, Some(false))];
+        let run = |far: bool, steps: &[(f32, Option<bool>)]| run_in("\x1b[?1002h\x1b[?1006h", far, steps);
+        assert_eq!((run_in("", true, &drag).0, run_in("", false, &drag).0), (vec!["hello".to_owned()], vec![]), "a plain shell too, with the preference off");
+        let (copied, typed) = run(true, &drag);
+        assert!(copied == ["hello"] && !typed.contains("\x1b[<"), "{copied:?} {typed:?}");
+        let (copied, typed) = run(false, &drag);
+        assert!(copied.is_empty() && typed.contains("\x1b[<32;"), "one of this computer hears it: {copied:?} {typed:?}");
+        let twice = [(7.0, None), (7.0, Some(true)), (7.0, Some(false)), (7.0, Some(true)), (7.0, Some(false))];
+        assert_eq!(run(true, &twice).0, ["world"], "two presses copy the word");
+        let (copied, typed) = run(true, &twice[..3]);
+        assert!(copied.is_empty() && typed.contains("\x1b[<0;8;1M"), "a press is still the program's: {typed:?}");
     }
 
     // BUGS #426 (owner, 2026-11-30): "TUIs q tem selecao via mouse no orkestri nao funcionam, se eu clico n funciona".

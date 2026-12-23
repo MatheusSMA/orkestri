@@ -25,9 +25,12 @@ outside a bullet list, or an extension bullet without its id.
 ### New
 - The canvas moves and zooms smoothly on a trackpad; on Linux it also glides on after you lift your fingers.
 - The sidebar puts the workspaces of each connected computer under its name; click the name to fold them away.
+- Drop files from the file manager on the canvas, a terminal or a note.
 
 ### Fixes
 - Shared workspace: in the simple view terminals fit their pane, and the view is remembered when you reopen Orkestri. Update both computers.
+- Shared workspace: selecting text in a terminal copies it to your computer, in Claude Code and Codex too.
+- Shared workspace: pictures and files go to the other computer from the right-click Paste, notes and checklists, and a note's pictures show on both.
 - Shared workspace: a terminal is no longer cut at the right on the other computer.
 - Shared workspace: `@` in a terminal lists its connections. Update both computers.
 - Linux: pinching on the trackpad zooms the canvas.

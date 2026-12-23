@@ -784,8 +784,10 @@ fn checklist(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: 
         pasted.iter().flat_map(|s| s.lines().map(|l| l.trim().to_owned()).collect::<Vec<_>>()).filter(|l| !l.is_empty()).collect()
     } else { vec![] };
     let over = pointer.is_some_and(|p| body.contains(p));
-    if over || typing_new {
-        let mut added: Vec<String> = if over { ui.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_string_lossy().into_owned()).filter(|p| !p.is_empty()).collect()) } else { vec![] };
+    let mut added = crate::desktop_host::dropped_in(ui.ctx(), body);
+    // Own (BUGS #640): the files of a list of another computer go there first, and are its once they have a place there.
+    let came: Vec<String> = crate::coop::landed(&node).into_iter().map(|l| l.path).collect();
+    if over || typing_new || !added.is_empty() || !came.is_empty() {
         if ui.memory(|m| m.focused().is_none()) || editing.is_some() || typing_new {
             let pasted: Vec<egui::ColorImage> = ui.input(|i| i.events.iter().filter_map(|e| match e { egui::Event::PasteImage(img) => Some((**img).clone()), _ => None }).collect());
             if !pasted.is_empty() {
@@ -799,6 +801,8 @@ fn checklist(app: &mut App, ui: &mut Ui, card: &Card, f: &Value, body: Rect, z: 
             }
             ui.data_mut(|d| d.insert_temp(paste_down_id, down));
         }
+        if !added.is_empty() && crate::coop::of(&node).is_some() { crate::coop::hand_to(&node, true, std::mem::take(&mut added), (0.0, 0.0)); }
+        added.extend(came);
         if !added.is_empty() && typing_new {
             // In the new item's text where its cursor is (BUGS #292).
             let mut pending: Vec<String> = ui.data(|d| d.get_temp(pending_id)).unwrap_or_default();

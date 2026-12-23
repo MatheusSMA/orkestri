@@ -820,6 +820,7 @@ impl Canvas {
         if !modal && !typing {
             self.paste(app, &ctx, scene, &events);
         }
+        if !modal && class != Class::Foreign { self.dropped(app, &ctx, scene); }
         for l in crate::coop::landed(&scene.id) {
             let (width, height) = png_size(&l.from).unwrap_or((200.0, 160.0));
             let name = std::path::Path::new(&l.from).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
@@ -1735,6 +1736,7 @@ impl Canvas {
                     let name = url.split("://").nth(1).and_then(|r| r.split('/').next()).unwrap_or_default().to_owned();
                     self.add(app, scene, "portal", &json!({ "name": name, "url": url }), Some(at), None);
                 }
+                Event::Paste(text) if !crate::desktop_host::copied_files(text).is_empty() => drop(self.attach(app, scene, &crate::desktop_host::copied_files(text), at)),
                 Event::Paste(text) if !text.trim().is_empty() => self.note_of(app, scene, "", text, at),
                 // Own (owner request 2026-11-25, BUGS #293): Ctrl+C on a picture card puts the picture in the clipboard.
                 Event::Copy => {
@@ -1763,6 +1765,19 @@ impl Canvas {
                 self.attach(app, scene, &files, at);
             }
         }
+    }
+
+    /// Own (owner report 2026-12-22, BUGS #640: "não consigo colocar imagem do meu pc pra lá"): files of the file manager let
+    /// go on the canvas are placed there, as the attach tool does. A terminal, a note and a checklist take their own.
+    fn dropped(&mut self, app: &mut App, ctx: &egui::Context, scene: &Scene) {
+        if ctx.input(|i| i.raw.dropped_files.is_empty()) { return; }
+        let Some(p) = crate::desktop_host::dropped_at(ctx).filter(|p| scene.rect.contains(*p) && !self.overlays.iter().any(|r| r.contains(*p))) else { return };
+        let at = self.to_canvas(scene.rect, p);
+        let under = scene.nodes().iter().filter(|n| { let f = self.frame_of(scene.nodes(), &scene.members, n); at.0 >= f.x && at.0 <= f.x + f.width && at.1 >= f.y && at.1 <= f.y + f.height })
+            .max_by_key(|n| n["zIndex"].as_i64());
+        if under.is_some_and(|n| matches!(kind_of(n), "terminal" | "stickyNote" | "checklist")) { return; }
+        let files = crate::desktop_host::dropped_in(ctx, scene.rect);
+        self.attach(app, scene, &files, at);
     }
 
     /// `attach`: the files chosen with the attach tool, from the middle of the view, each 24 lower and to the right.

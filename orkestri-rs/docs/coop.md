@@ -35,9 +35,13 @@ a checklist) is made only by full control.
   A page opens on the host when someone looks at it, even with its card off the screen, another workspace open or the
   window minimised, and closes a minute after nobody does. A resting one shows "Acordar". On a Linux host, and with the
   Servo engine, a page shows only while its card is on the host's screen.
-- Copy and paste use the guest's own clipboard. A picture or file (up to 20 MB) pasted in a terminal, its chat or the
-  canvas is handed over to the workspace's folder on the host and its path there is used: "Terminais" for a terminal,
-  full control for the canvas. Both computers need 0.1.181. A picture pasted inside a note is not handed over yet.
+- Copy and paste use the guest's own clipboard. A picture or file (up to 20 MB) pasted or dropped on a terminal, its chat,
+  a note, a checklist or the canvas is handed over to the workspace's folder on the host and its path there is used:
+  "Terminais" for a terminal and its chat, full control for the rest. Both computers need 0.1.181.
+- Text selected with the mouse in a terminal is copied to the guest at once, whatever "Copiar texto ao selecionar" says: a
+  drag is never sent to the program there (Claude Code, Codex), which would copy it to the host's clipboard.
+- A note's pictures show on the guest when they are in the workspace's folder on the host (both on 0.1.182); others show
+  their name.
 - A terminal has one size for everybody: the one of the last computer to use it (typing or pressing in it; a wider place,
   as the simple view, takes it at once). Where it does not fit it is drawn smaller. It takes "Terminais".
 - The simple view of a shared workspace (on or off, pages, panes) is each computer's own, kept with its access.

@@ -293,12 +293,12 @@ fn paste_files(app: &mut App, ui: &mut Ui, workspace: &str, node: &str) {
         return;
     }
     let events = ui.input(|i| i.events.clone());
-    let mut lines: Vec<String> = vec![];
+    let mut files: Vec<String> = vec![];
     for e in &events {
         if let egui::Event::PasteImage(image) = e
             && let Some(path) = crate::canvas::save_png(app, workspace, image)
         {
-            lines.push(file_line(&path));
+            files.push(path);
         }
     }
     // A real Ctrl+V sends no key event (egui turns it into Paste/PasteImage, or nothing for copied files): its press is
@@ -309,13 +309,22 @@ fn paste_files(app: &mut App, ui: &mut Ui, workspace: &str, node: &str) {
     ui.data_mut(|d| d.insert_temp(down_id, down));
     let ctrl_v = (down && !was) || events.iter().any(|e| matches!(e, egui::Event::Key { key: egui::Key::V, pressed: true, modifiers, .. } if modifiers.command));
     let pasted_text = events.iter().any(|e| matches!(e, egui::Event::Paste(t) if !t.is_empty()));
-    if ctrl_v && lines.is_empty() && !pasted_text {
-        lines.extend(crate::desktop_host::os::clipboard_files().iter().map(|p| file_line(p)));
+    if ctrl_v && files.is_empty() && !pasted_text {
+        files = crate::desktop_host::os::clipboard_files();
     }
-    if lines.is_empty() {
+    if files.is_empty() {
         return;
     }
     ui.ctx().input_mut(|i| i.events.retain(|e| !matches!(e, egui::Event::PasteImage(_))));
+    put_files(app, ui, node, files);
+}
+
+/// `files` put where the caret of the note is: a picture as an image, the rest as links. A note of another computer gets
+/// them once they are there (BUGS #640).
+fn put_files(app: &mut App, ui: &Ui, node: &str, files: Vec<String>) {
+    if files.is_empty() { return; }
+    if crate::coop::of(node).is_some() { return crate::coop::hand_to(node, true, files, (0.0, 0.0)); }
+    let lines: Vec<String> = files.iter().map(|p| file_line(p)).collect();
     crate::note_view::insert(app, node, &lines.join("\n"), ui.input(|i| i.time));
 }
 
@@ -334,10 +343,7 @@ fn take_files(app: &mut App, ui: &mut Ui, node: &str) {
     let Some(answer) = app.store.answer("composer.pickFiles") else { return };
     ui.data_mut(|d| d.remove::<String>(key));
     let Ok(files) = answer else { return };
-    let lines: Vec<String> = files.as_array().into_iter().flatten().filter_map(|p| p.as_str()).map(file_line).collect();
-    if !lines.is_empty() {
-        crate::note_view::insert(app, node, &lines.join("\n"), ui.input(|i| i.time));
-    }
+    put_files(app, ui, node, files.as_array().into_iter().flatten().filter_map(|p| p.as_str().map(str::to_owned)).collect());
 }
 
 /// "Exportar como PDF": the note as a page (Markdown to HTML) opened in the browser, whose print box saves it as PDF
@@ -429,6 +435,10 @@ pub fn body(app: &mut App, ui: &mut Ui, workspace: &str, node: &Value, rect: Rec
     let (reading, locked) = (note["isPreviewing"] == true, note["isContentLocked"] == true);
     if !locked && !reading {
         paste_files(app, ui, workspace, &id);
+        let dropped = crate::desktop_host::dropped_in(ui.ctx(), rect);
+        put_files(app, ui, &id, dropped);
+        let came: Vec<String> = crate::coop::landed(&id).iter().map(|l| file_line(&l.path)).collect();
+        if !came.is_empty() { crate::note_view::insert(app, &id, &came.join("\n"), ui.input(|i| i.time)); }
     }
     let look = crate::note_view::Look { font: face.or(own.as_deref()), size, ink, light: crate::theme::light_ink(ink), reading, locked };
     if crate::note_view::show(app, ui, &id, rect, zoom, &look) {

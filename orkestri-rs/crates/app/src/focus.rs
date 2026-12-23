@@ -264,7 +264,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, window: Rect) -> bool {
 // Own (BUGS #353): Linux: no portal or app window takes the keyboard from Orkestri's own window yet, so nothing is
 // missed: no hook, the same calls.
 #[cfg(unix)]
-mod hook {
+pub(crate) mod hook {
     use std::sync::atomic::AtomicU32;
     pub static PROGRAM: AtomicU32 = AtomicU32::new(0);
     pub struct Hook;
@@ -285,7 +285,7 @@ mod hook {
 }
 
 #[cfg(windows)]
-mod hook {
+pub(crate) mod hook {
     use std::sync::Mutex;
     use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
     use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, WPARAM};

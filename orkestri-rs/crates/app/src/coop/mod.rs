@@ -216,6 +216,26 @@ fn names_only(reach: Value, document: &Value) -> Value {
     json!({ "terminals": rows("terminals"), "notes": rows("notes"), "portals": rows("portals"), "links": rows("links") })
 }
 
+/// The pictures of notes of another computer that came (BUGS #640): workspace and place there, and the file here.
+static BROUGHT: Mutex<std::collections::BTreeMap<(String, String), String>> = Mutex::new(std::collections::BTreeMap::new());
+pub fn brought(path: &str) -> Option<String> { BROUGHT.lock().unwrap().get(&(place("")?.0, path.to_owned())).cloned() }
+/// How often a picture that is not there yet is asked for: its note may not be written there when it is first asked.
+pub const AGAIN: std::time::Duration = std::time::Duration::from_secs(2);
+/// Asks for the picture at `path` of note `card`; true once it came.
+pub fn bring(card: &str, path: &str) -> bool {
+    let (Some(guest), Some((workspace, _))) = (of(card), place("")) else { return false };
+    let Some(bytes) = guest.picture(&workspace, &format!("{card}/{}", place_key(path)), Some(AGAIN)) else { return false };
+    let (dir, kind) = (waiting_room(), if bytes.starts_with(b"\x89PNG") { "png" } else { "jpg" });
+    let file = dir.join(format!("note-{:08x}-{:08x}.{kind}", place_key(&workspace), place_key(path)));
+    let written = std::fs::create_dir_all(&dir).and_then(|_| std::fs::write(&file, &*bytes)).is_ok();
+    if written { BROUGHT.lock().unwrap().insert((workspace, path.to_owned()), file.to_string_lossy().into_owned()); }
+    written
+}
+/// The number a picture of a note is asked for by (FNV-1a of its place): the same in every version, on both computers.
+fn place_key(path: &str) -> u32 { path.bytes().fold(0x811c9dc5, |h, b| (h ^ b as u32).wrapping_mul(0x01000193)) }
+/// The place in a note's `text` that `key` stands for.
+fn place_of(text: &str, key: usize) -> Option<&str> { text.lines().filter_map(crate::editor::image_target).find(|p| place_key(p) as usize == key) }
+
 /// Where a pasted picture is written before it is handed over.
 pub fn waiting_room() -> PathBuf { std::env::temp_dir().join("orkestri-coop") }
 
@@ -249,6 +269,13 @@ impl Desk for Side {
         let node = document["nodes"].as_array()?.iter().find(|n| n["id"] == card)?;
         if node["content"]["kind"] == "portal" { return self.page(card); }
         let file = match node["content"]["kind"].as_str()? {
+            // Only what lies in the workspace's own folder: whoever writes in the note could name any file.
+            "stickyNote" => {
+                let text = self.w.call("note.read", vec![document["id"].clone(), json!(card)], None).ok()?;
+                let named = place_of(text.as_str()?, index).filter(|p| !ork_coop::policy::far(p))?;
+                let dir = std::fs::canonicalize(self.w.call("note.mediaDir", vec![document["id"].clone()], None).ok()?.as_str()?).ok()?;
+                std::fs::canonicalize(named).ok().filter(|f| f.starts_with(&dir))?
+            }
             "album" => {
                 let named = PathBuf::from(node["content"]["album"]["images"][index].as_str()?);
                 if named.is_absolute() { named } else { PathBuf::from(self.w.call("note.mediaDir", vec![document["id"].clone()], None).ok()?.as_str()?).join(named) }
@@ -491,6 +518,16 @@ pub fn remote(w: &Value) -> Option<&str> { w["coop"]["host"].as_str() }
 #[cfg(test)]
 mod tests {
     use serde_json::json;
+
+    /// BUGS #640: a picture of a note is found by its place's number, whatever stands around it.
+    #[test]
+    fn a_note_picture_is_asked_for_by_its_place() {
+        let text = "# T\n![a.png|300](<C:/m/a.png>)\ntexto\n![b](/m/b.png)";
+        assert_eq!(super::place_of(text, super::place_key("/m/b.png") as usize), Some("/m/b.png"));
+        assert_eq!(super::place_of(text, super::place_key("C:/m/a.png") as usize), Some("C:/m/a.png"));
+        assert_eq!(super::place_of(text, 1), None);
+        assert_eq!(super::place_key("a"), 0xe40c292c, "FNV-1a, for good");
+    }
 
     /// BUGS #636: the @ list of a terminal goes to the other computer without its commands, paths and blurred cards.
     #[test]

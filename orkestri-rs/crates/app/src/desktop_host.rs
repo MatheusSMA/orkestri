@@ -2035,6 +2035,45 @@ pub(crate) mod os {
 
 pub use os::{confirm, hide_to_tray, show_window};
 
+/// The files copied in the file manager when they were pasted as `text`: Linux's hand over their paths as text too.
+pub fn copied_files(text: &str) -> Vec<String> {
+    if cfg!(unix) && (text.starts_with('/') || text.starts_with("file://")) { os::clipboard_files() } else { vec![] }
+}
+
+/// Own (BUGS #640): the files of the file manager let go over `area`, taken out of the input. The system holds the pointer
+/// while it drags them, so egui does not know where it is.
+pub fn dropped_in(ctx: &eframe::egui::Context, area: eframe::egui::Rect) -> Vec<String> {
+    let files: Vec<String> = ctx.input(|i| i.raw.dropped_files.iter().map(|f| f.path().to_string_lossy().into_owned()).filter(|p| !p.is_empty()).collect());
+    if files.is_empty() || !dropped_at(ctx).is_none_or(|p| area.contains(p)) { return vec![]; }
+    ctx.input_mut(|i| i.raw.dropped_files.clear());
+    files
+}
+#[cfg(test)]
+mod dropped {
+    #[derive(Debug)]
+    struct File(std::path::PathBuf);
+    impl eframe::egui::DroppedFile for File {
+        fn path(&self) -> &std::path::Path { &self.0 }
+        fn bytes(&self) -> Result<Vec<u8>, String> { Err("not read".into()) }
+    }
+    /// BUGS #640: files let go on the window are of the card under them, once.
+    #[test]
+    fn files_go_to_the_card_they_are_let_go_on() {
+        use eframe::egui::{self, Event, Pos2, RawInput, Rect, Vec2};
+        let ctx = egui::Context::default();
+        let card = |x: f32| Rect::from_min_size(Pos2::new(x, 0.0), Vec2::splat(100.0));
+        let input = RawInput { events: vec![Event::PointerMoved(Pos2::new(150.0, 50.0))], dropped_files: vec![std::sync::Arc::new(File("C:/a.png".into()))], ..Default::default() };
+        let mut out = ctx.run_ui(input, |ui| {
+            assert!(super::dropped_in(ui.ctx(), card(0.0)).is_empty(), "not under the pointer");
+            assert_eq!(super::dropped_in(ui.ctx(), card(100.0)), ["C:/a.png"]);
+            assert!(super::dropped_in(ui.ctx(), card(100.0)).is_empty(), "taken once");
+        });
+        out.textures_delta.clear();
+    }
+}
+/// Where they were let go.
+pub fn dropped_at(ctx: &eframe::egui::Context) -> Option<eframe::egui::Pos2> { crate::focus::hook::pointer(ctx.pixels_per_point()).or_else(|| ctx.pointer_latest_pos()) }
+
 #[cfg(test)]
 mod tests {
     use super::*;

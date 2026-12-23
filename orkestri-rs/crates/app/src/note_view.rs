@@ -762,7 +762,7 @@ fn field(app: &mut App, ui: &mut Ui, view: &mut NoteView, key: &str, id: Id, rec
         (lines, high) = lay(ui, &view.doc, &mut view.heights, look, area, gutter, z, at_open)
     }
 
-    changed |= markers(app, ui, view, &lines, id, z, look, now);
+    changed |= markers(app, ui, key, view, &lines, id, z, look, now);
     if edits { changed |= handles(app, ui, view, &lines, key, id, gutter, area, z, look, now) }
 
     // The selection, the text over it, the caret.
@@ -844,7 +844,7 @@ fn hint(ui: &Ui, view: &NoteView, l: &Line, look: &Look, typing: bool, english: 
 
 /// What stands beside or under the words of each block: bullets, numbers, boxes, folds, bars, grounds, pictures, tables.
 #[allow(clippy::too_many_arguments)]
-fn markers(app: &mut App, ui: &mut Ui, view: &mut NoteView, lines: &[Line], id: Id, z: f32, look: &Look, now: f64) -> bool {
+fn markers(app: &mut App, ui: &mut Ui, key: &str, view: &mut NoteView, lines: &[Line], id: Id, z: f32, look: &Look, now: f64) -> bool {
     let numbers = view.doc.numbers();
     let clip = ui.clip_rect();
     let mut tick = None;
@@ -936,7 +936,10 @@ fn markers(app: &mut App, ui: &mut Ui, view: &mut NoteView, lines: &[Line], id: 
                     }
                 }
                 None => {
-                    // A picture that is not here: its name.
+                    // A picture that is not here: its name (one of another computer is asked for).
+                    if let Some(path) = editor::image_target(&block.text) && crate::coop::of(key).is_some() {
+                        ui.ctx().request_repaint_after(if crate::coop::bring(key, path) { std::time::Duration::ZERO } else { crate::coop::AGAIN });
+                    }
                     let name = block.text.trim_start_matches("![").split(['|', ']']).next().unwrap_or_default().to_owned();
                     let r = Rect::from_min_max(Pos2::new(l.at.x, l.band.top() + 2.0 * z), Pos2::new(right, l.band.bottom() - 2.0 * z));
                     ui.painter().rect_filled(r, 6.0 * z, soft);

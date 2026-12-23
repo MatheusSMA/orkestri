@@ -463,16 +463,20 @@ fn emphasis(b: &[u8], at: usize, out: &mut [Style], from: usize, skip: &[bool]) 
 
 /// The file a line that is only a picture (`![name](<path>)` or `![name](path)`) shows, when it is on this computer.
 pub fn image_line(line: &str) -> Option<String> {
+    let path = image_target(line)?;
+    // Own (BUGS #640): a note of another computer: the picture that came from there, never a file of this one.
+    if crate::coop::showing() { return crate::coop::brought(path); }
+    (!path.contains("://") && std::path::Path::new(path).is_file()).then(|| path.to_owned())
+}
+
+/// The place a picture line names.
+pub fn image_target(line: &str) -> Option<&str> {
     let t = line.trim();
     let rest = t.strip_prefix("![")?;
     let close = rest.find("](")?;
     let target = rest[close + 2..].strip_suffix(')')?;
     let path = target.strip_prefix('<').and_then(|p| p.strip_suffix('>')).unwrap_or(target).trim();
-    // Own (BUGS #627): words of another computer do not lead this one to a third.
-    if ork_coop::policy::far(path) && crate::coop::showing() {
-        return None;
-    }
-    (!path.is_empty() && !path.contains("://") && std::path::Path::new(path).is_file()).then(|| path.to_owned())
+    (!path.is_empty()).then_some(path)
 }
 
 /// Own (owner request 2026-11-25, BUGS #243): the width a picture line asks for, `![name|300](path)` (Obsidian's way).
