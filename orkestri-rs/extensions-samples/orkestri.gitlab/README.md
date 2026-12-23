@@ -12,8 +12,10 @@ GitLab.
   is offered the last one.
 - **Each card watches its own project** (`?card=` in its address) and keeps its last six as Recentes. Projects come
   from Meus (membership), Favoritos (starred) or a search of all of GitLab.
-- **Refresh**: every 10 s while a pipeline or the open job runs, else every minute; ⟳ at once.
+- **Refresh**: every 10 s while a pipeline or the open job runs, else every minute; the refresh button at once.
 - **Agents** (`AGENTS.md`): `orkestri portal eval "GitLab" "await ork.jobs()"` reads the latest pipeline's jobs,
   `ork.log(id)` a failed job's log, without the token leaving the page (`page/page.js`, `window.ork`).
-- On top, the project's health: how many of the last pipelines passed, a bar each, the newest one's state.
+- **On top, the newest pipeline**: its state in one word, its stages as a bar each, and, when it failed, a button that
+  opens the log of the job that broke. Below, how many of the last ones passed, and one row a pipeline (its number and
+  commit in the tooltip); a press opens its jobs.
 - It wears Orkestri's theme (`--ork-*`), the system's light or dark one in a plain browser. Links do not leave the card (a GitLab page would replace it).

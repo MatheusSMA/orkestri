@@ -6,132 +6,114 @@
 <title>OpenRouter</title>
 <style>
 /* Orkestri gives its theme as --ork-* (BUGS #617); the fallbacks are for a plain browser. */
-:root { --bg: var(--ork-bg, #18181b); --panel: var(--ork-panel, #212126); --hover: var(--ork-hover, #2a2a30); --fg: var(--ork-fg, #ececef);
-  --muted: var(--ork-muted, #9a9aa2); --line: var(--ork-line, #313137); --accent: var(--ork-accent, #8b8bf0); --bad: var(--ork-bad, #ef6b6b);
-  --warn: var(--ork-warn, #e0b040); --ok: var(--ork-ok, #3ecf8e); color-scheme: dark; }
-@media (prefers-color-scheme: light) { :root { --bg: var(--ork-bg, #f6f6f7); --panel: var(--ork-panel, #fff); --hover: var(--ork-hover, #efeff2);
-  --fg: var(--ork-fg, #1d1d1f); --muted: var(--ork-muted, #6e6e73); --line: var(--ork-line, #e3e3e6); --accent: var(--ork-accent, #5b5bd6); color-scheme: light; } }
+:root { --bg: var(--ork-bg, #1c1c1e); --panel: var(--ork-panel, #29292c); --hover: var(--ork-hover, #ffffff0f); --fg: var(--ork-fg, #f5f5f7);
+  --muted: var(--ork-muted, #a1a1a8); --line: var(--ork-line, #3a3a3e); --accent: var(--ork-accent, #7c6cf0); --ok: var(--ork-ok, #30d158);
+  --bad: var(--ork-bad, #ff453a); --warn: var(--ork-warn, #ff9f0a); --run: #4d9fff; --off: #8e8e93; color-scheme: dark; }
+@media (prefers-color-scheme: light) { :root { --bg: var(--ork-bg, #f6f6f7); --panel: var(--ork-panel, #fff); --hover: var(--ork-hover, #0000000d);
+  --fg: var(--ork-fg, #1d1d1f); --muted: var(--ork-muted, #6e6e73); --line: var(--ork-line, #e2e2e6); --ok: var(--ork-ok, #28a745); --run: #1f7ae0; color-scheme: light; } }
 * { box-sizing: border-box; }
-body { margin: 0; padding: 14px; background: var(--bg); color: var(--fg); font: 13px/1.45 system-ui, "Segoe UI", sans-serif; }
-button { background: var(--panel); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 4px 10px; font: inherit; cursor: pointer; transition: border-color .15s, background .15s; }
-button:hover { border-color: var(--accent); }
-button.ghost { border-color: transparent; background: none; color: var(--muted); }
-button.ghost:hover { color: var(--fg); background: var(--hover); }
-input, select { background: var(--bg); color: var(--fg); border: 1px solid var(--line); border-radius: 8px; padding: 6px 9px; font: inherit; width: 100%; }
-input:focus, select:focus { outline: 2px solid color-mix(in srgb, var(--accent) 45%, transparent); border-color: var(--accent); }
-header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
-header b { font-size: 15px; letter-spacing: .01em; }
-header .when { flex: 1; color: var(--muted); font-size: 12px; }
-.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 14px 16px; margin-bottom: 12px; }
-h2 { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .06em; color: var(--muted); margin: 0 0 10px; display: flex; gap: 8px; align-items: center; }
-h2 .muted { text-transform: none; letter-spacing: 0; font-weight: 400; }
-h2 select { width: auto; max-width: 55%; margin-left: auto; text-transform: none; letter-spacing: 0; padding: 2px 6px; }
-.muted { color: var(--muted); } .err { color: var(--bad); }
-
-/* The hero: today against the limit, at a glance. */
-.hero { display: grid; grid-template-columns: auto 1fr; gap: 22px; align-items: center; position: relative; overflow: hidden; }
-.hero::before { content: ""; position: absolute; inset: -40% auto auto -10%; width: 340px; height: 340px; border-radius: 50%;
-  background: radial-gradient(closest-side, color-mix(in srgb, var(--tone) 22%, transparent), transparent); pointer-events: none; }
-.ring { position: relative; width: 148px; height: 148px; }
-.ring svg { width: 100%; height: 100%; transform: rotate(-90deg); }
-.ring circle { fill: none; stroke-width: 12; }
-.ring .track { stroke: var(--line); }
-.ring .fill { stroke: var(--tone); stroke-linecap: round; transition: stroke-dashoffset .9s cubic-bezier(.2,.8,.2,1), stroke .3s; filter: drop-shadow(0 0 6px color-mix(in srgb, var(--tone) 55%, transparent)); }
-.ring .mid { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; }
-.ring .mid b { font-size: 28px; font-weight: 700; font-variant-numeric: tabular-nums; color: var(--tone); }
-.ring .mid small { color: var(--muted); font-size: 11px; }
-.big { font-size: 34px; font-weight: 700; letter-spacing: -.01em; font-variant-numeric: tabular-nums; line-height: 1.1; }
-.big small { font-size: 15px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
-.say { font-size: 14px; font-weight: 600; color: var(--tone); margin: 2px 0 10px; }
-.chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.chip { display: inline-flex; gap: 6px; align-items: center; padding: 4px 10px; border-radius: 999px; background: var(--bg); border: 1px solid var(--line); font-size: 12px; white-space: nowrap; }
-.chip b { font-variant-numeric: tabular-nums; }
-.chip .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--tone); }
-.chip.live .dot { animation: beat 2s infinite; }
-@keyframes beat { 50% { opacity: .3; } }
-.day { margin-top: 12px; height: 8px; border-radius: 4px; background: var(--line); position: relative; overflow: hidden; }
-.day i { position: absolute; inset: 0 auto 0 0; background: linear-gradient(90deg, color-mix(in srgb, var(--accent) 35%, transparent), var(--accent)); border-radius: 4px; }
-.day-legend { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 4px; }
-
-.tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin-bottom: 12px; }
-.tile { background: var(--panel); border: 1px solid var(--line); border-radius: 14px; padding: 12px 14px; }
-.tile small { display: block; color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: .05em; font-weight: 600; }
-.tile b { display: block; font-size: 20px; font-weight: 700; font-variant-numeric: tabular-nums; margin: 3px 0 1px; }
-.tile span { color: var(--muted); font-size: 12px; }
-.bar { height: 5px; background: var(--line); border-radius: 3px; margin-top: 8px; overflow: hidden; }
-.bar i { display: block; height: 100%; background: var(--accent); border-radius: 3px; transition: width .8s; }
-.bar i.warn { background: var(--warn); } .bar i.bad { background: var(--bad); }
-
-.chart { display: flex; align-items: flex-end; gap: 3px; height: 92px; }
-.chart div { flex: 1; min-width: 3px; background: color-mix(in srgb, var(--accent) 45%, transparent); border-radius: 3px 3px 1px 1px; position: relative; transition: background .15s; }
-.chart div:hover { background: var(--accent); }
-.chart div.today { background: var(--accent); box-shadow: 0 0 10px color-mix(in srgb, var(--accent) 60%, transparent); }
-.chart div.zero { background: var(--line); }
-.chart-legend { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); margin-top: 5px; }
-
-details.panel > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; }
-details.panel > summary::-webkit-details-marker { display: none; }
-details.panel > summary h2 { margin: 0; flex: 1; }
-details.panel > summary::after { content: "›"; color: var(--muted); font-size: 16px; transition: transform .2s; }
-details.panel[open] > summary::after { transform: rotate(90deg); }
-details.panel[open] > summary { margin-bottom: 10px; }
-table { width: 100%; border-collapse: collapse; font-size: 12px; }
-th { text-align: left; color: var(--muted); font-weight: 500; }
-th, td { padding: 5px 6px; border-bottom: 1px solid var(--line); white-space: nowrap; }
-tr:last-child td { border-bottom: 0; }
-td:first-child { white-space: normal; word-break: break-all; }
-td.n, th.n { text-align: right; font-variant-numeric: tabular-nums; }
-tr.off { opacity: .5; }
-tr.pick { cursor: pointer; } tr.pick:hover td, tr.sel td { background: var(--hover); }
-.x { border: 0; background: none; color: var(--muted); padding: 0 4px; }
-.x:hover { color: var(--fg); }
-.add { display: flex; gap: 6px; margin-top: 8px; }
-form#cfg label { display: block; margin-bottom: 8px; color: var(--muted); }
-form#cfg small { display: block; color: var(--muted); margin: 4px 0 10px; }
-@media (max-width: 460px) { .hero { grid-template-columns: 1fr; justify-items: center; text-align: center; } .chips { justify-content: center; } }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13.5px/1.45 "Geist", system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { border: 0; border-radius: 9px; background: var(--panel); padding: 7px 14px; cursor: pointer; font-weight: 500; white-space: nowrap; transition: background .15s, filter .15s, color .15s; }
+button:hover { background: color-mix(in srgb, var(--fg) 12%, var(--panel)); }
+button.main { background: var(--accent); color: #fff; font-weight: 600; } button.main:hover { filter: brightness(1.12); }
+button.icon { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; flex: none; background: none; color: var(--muted); }
+button.icon:hover { background: var(--hover); color: var(--fg); }
+button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+input, textarea { width: 100%; background: var(--panel); border: 1px solid transparent; border-radius: 9px; padding: 8px 11px; }
+input:focus, textarea:focus { outline: 0; border-color: var(--accent); }
+::placeholder { color: var(--muted); }
+.page { max-width: 780px; margin: 0 auto; padding: 14px 20px 28px; }
+.top { display: flex; align-items: center; gap: 4px; min-height: 34px; margin-bottom: 14px; }
+.top h1 { font-size: 15px; font-weight: 600; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--muted); } .err { color: var(--bad); } .num { font-variant-numeric: tabular-nums; }
+.cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel { background: var(--panel); border-radius: 16px; padding: 18px 20px; margin-bottom: 12px; }
+.seg { display: inline-flex; background: var(--panel); border-radius: 10px; padding: 3px; gap: 2px; }
+.seg button { background: none; border-radius: 8px; padding: 4px 12px; color: var(--muted); }
+.seg button:hover { color: var(--fg); }
+.seg button.on { background: color-mix(in srgb, var(--fg) 14%, var(--panel)); color: var(--fg); }
+.seg b { font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.form { max-width: 380px; margin: 6vh auto 0; display: flex; flex-direction: column; gap: 14px; }
+.form h2 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -.01em; } .form p { margin: -8px 0 4px; color: var(--muted); }
+.form label { display: flex; flex-direction: column; gap: 6px; font-weight: 500; } .form small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.form button.main { padding: 9px 14px; }
+.hero { padding: 4px 2px 22px; }
+.hero .what { color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.state { color: var(--tone); font-weight: 600; text-align: right; }
+.big { font-size: clamp(38px, 11vw, 56px); font-weight: 650; letter-spacing: -.03em; line-height: 1.12; font-variant-numeric: tabular-nums; margin: 2px 0 14px; }
+.big small { font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.meter { height: 12px; border-radius: 6px; background: color-mix(in srgb, var(--fg) 11%, transparent); overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 6px; background: var(--tone, var(--accent)); transition: width .8s cubic-bezier(.2,.8,.2,1); }
+.under { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 14px; margin-top: 9px; color: var(--muted); }
+.under b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); padding: 16px 0; }
+.three > div { padding: 0 20px; min-width: 0; } .three > div + div { border-left: 1px solid var(--line); }
+.three b { display: block; font-size: 21px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; margin-top: 1px; }
+.three small { color: var(--muted); font-size: 12.5px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.head h2 { font-size: 13.5px; font-weight: 600; margin: 0; }
+.head .seg { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+.chart { display: flex; align-items: flex-end; gap: 3px; height: 84px; }
+.chart div { flex: 1; min-width: 2px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 50%, transparent); }
+.chart div:hover, .chart .today { background: var(--accent); }
+.chart .zero { background: color-mix(in srgb, var(--fg) 11%, transparent); }
+.ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 7px; }
+.line { display: grid; grid-template-columns: 1fr auto; gap: 5px 12px; padding: 7px 8px; margin: 0 -8px; border-radius: 9px; }
+.line .meter { grid-column: 1 / -1; height: 5px; } .line.off { opacity: .5; }
+.line[data-hash] { cursor: pointer; } .line[data-hash]:hover { background: var(--hover); }
+.line b { font-weight: 500; }
+.more { background: none; color: var(--muted); padding: 6px 0 0; } .more:hover { background: none; color: var(--fg); }
+.only { display: inline-flex; align-items: center; gap: 6px; background: var(--accent); color: #fff; border-radius: 99px; padding: 2px 10px; font-size: 12px; }
+.price { display: grid; grid-template-columns: 1fr auto auto; align-items: center; gap: 12px; padding: 5px 0; }
+.price button { width: 24px; height: 24px; opacity: 0; } .price:hover button, .price button:focus-visible { opacity: 1; }
+.add { display: flex; gap: 8px; margin-top: 10px; } .add input { background: var(--bg); }
+@media (max-width: 420px) { .three > div { padding: 0 12px; } .three b { font-size: 17px; } }
 </style>
 </head>
 <body>
-<header><b>OpenRouter</b><span class="when" id="when"></span><button class="ghost" id="refresh" title="Atualizar">↻</button><button class="ghost" id="gear" title="Chaves">⚙</button></header>
-<form id="cfg" class="panel" hidden>
+<div class="page">
+<div class="top"><h1>OpenRouter</h1><button class="icon" id="refresh" title="Atualizar"></button><button class="icon" id="gear" title="Chaves de acesso"></button></div>
+<form id="cfg" class="form" hidden>
+  <h2>Conectar ao OpenRouter</h2><p>Veja quanto gastou hoje e quanto sobra.</p>
   <label>Chave da API <input id="k" type="password" placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false"></label>
-  <label>Chave de gerenciamento (opcional) <input id="m" type="password" placeholder="sk-or-v1-…" autocomplete="off" spellcheck="false"></label>
-  <small>Ficam só neste computador, no armazenamento desta página. Com a de gerenciamento o card mostra o gasto de cada dia dos últimos 30, todas as chaves e os modelos usados.</small>
-  <button>Salvar</button>
+  <label>Chave de gerenciamento <input id="m" type="password" placeholder="opcional" autocomplete="off" spellcheck="false"><small>Mostra também o gasto de cada dia, por modelo e por chave.</small></label>
+  <button class="main">Salvar</button>
+  <small>As chaves ficam só neste computador.</small>
 </form>
 <main id="out"></main>
+</div>
 <script>
 const API = 'https://openrouter.ai/api/v1';
 const $ = (s) => document.querySelector(s);
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
-const usd = (n) => n == null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD', maximumFractionDigits: n !== 0 && Math.abs(n) < 1 ? 3 : 2 }).format(n);
+const usd = (n) => n == null ? '—' : new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'USD', maximumFractionDigits: n !== 0 && Math.abs(n) < 0.1 ? 3 : 2 }).format(n);
 const num = (n) => new Intl.NumberFormat('pt-BR', { notation: n >= 1e5 ? 'compact' : 'standard' }).format(n ?? 0);
-const day = (s) => s ? new Date(s).toLocaleDateString('pt-BR') : '—';
+const day = (t, o = {}) => new Date(t).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short', ...o }).replace('.', '');
 const hm = (d) => d.toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
-const WINDOW = { daily: 'hoje', weekly: 'nesta semana', monthly: 'neste mês' };
+// Lucide glyphs (ISC), as in the rest of Orkestri.
+const ICON = { refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/>',
+  gear: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>', x: '<path d="M18 6 6 18M6 6l12 12"/>', plus: '<path d="M5 12h14M12 5v14"/>' };
+const icon = (n) => `<svg class="i" viewBox="0 0 24 24">${ICON[n]}</svg>`;
+$('#refresh').innerHTML = icon('refresh'); $('#gear').innerHTML = icon('gear');
+
+const kept = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
 const keyOf = () => localStorage.getItem('openrouter.key') || '';
 const mgmtOf = () => localStorage.getItem('openrouter.mgmt') || '';
-const pins = () => JSON.parse(localStorage.getItem('openrouter.pins') || '[]');
+const pins = () => kept('openrouter.pins', []);
 const setPins = (p) => localStorage.setItem('openrouter.pins', JSON.stringify(p));
-let keys = [], keyFilter = '', catalog = null, me = null, days = null, open = JSON.parse(localStorage.getItem('openrouter.open') || '{}');
+let me = null, credits = null, keys = [], rows = [], days = null, catalog = null, errors = [];
+let only = '', by = kept('openrouter.by', 'models'), all = false, adding = false;
 
 async function get(path, key) {
-  const r = await fetch(API + path, { headers: key ? { Authorization: `Bearer ${key}` } : {} });
+  let r;
+  try { r = await fetch(API + path, { headers: key ? { Authorization: `Bearer ${key}` } : {} }); } catch { throw new Error('Sem conexão com o OpenRouter.'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error?.message || `HTTP ${r.status}`);
+  if (!r.ok) throw new Error(r.status === 401 ? 'A chave não foi aceita. Confira em Chaves de acesso.' : j.error?.message || `O OpenRouter respondeu ${r.status}.`);
   return j.data;
 }
-const block = (id, title, body, fold) => fold
-  ? `<details class="panel" data-fold="${id}"${open[id] ? ' open' : ''}><summary><h2>${title}</h2></summary>${body}</details>`
-  : `<section class="panel" id="${id}"><h2>${title}</h2>${body}</section>`;
-const failed = (e) => `<div class="err">${esc(e.message)}</div>`;
-const tone = (p) => p >= 1 ? 'var(--bad)' : p > .8 ? 'var(--bad)' : p > .6 ? 'var(--warn)' : 'var(--ok)';
-function fillOf(used, limit) {
-  const p = Math.min(100, used / limit * 100);
-  return `<i class="${p > 90 ? 'bad' : p > 70 ? 'warn' : ''}" style="width:${p}%"></i>`;
-}
-const barOf = (used, limit, style = '') => limit ? `<div class="bar" style="${style}">${fillOf(used, limit)}</div>` : '';
-
 // When the window of the key's limit starts again: OpenRouter resets at midnight UTC (weeks from Monday).
 function resetOf(d) {
   if (d.effective_budget?.resets_at) return new Date(d.effective_budget.resets_at);
@@ -143,190 +125,171 @@ function resetOf(d) {
 }
 const left = (to) => {
   const s = Math.max(0, (to - Date.now()) / 1000), h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60);
-  return h >= 48 ? `${Math.round(h / 24)} dias` : h ? `${h} h ${String(m).padStart(2, '0')} min` : `${m} min`;
+  return h >= 48 ? `${Math.round(h / 24)} dias` : h ? `${h} h ${m} min` : `${m} min`;
 };
-const startOfUtcDay = () => { const n = new Date(); return Date.UTC(n.getUTCFullYear(), n.getUTCMonth(), n.getUTCDate()); };
+const startOfUtcDay = () => new Date().setUTCHours(0, 0, 0, 0);
+const tone = (p) => p > .8 ? 'var(--bad)' : p > .6 ? 'var(--warn)' : 'var(--ok)';
+const meter = (p, color) => `<div class="meter"${color ? ` style="--tone:${color}"` : ''}><i style="width:${Math.max(0, Math.min(100, p * 100))}%"></i></div>`;
 
-// The hero: what this key spent in its window, against its limit.
+// --- What the page shows, from the most to the least asked: today, the money left, the days, where it went, prices.
 function hero(d) {
-  const limit = d.limit, used = limit != null ? limit - (d.limit_remaining ?? limit) : (d.usage_daily ?? 0);
-  const win = WINDOW[d.limit_reset] || (limit != null ? 'no total' : 'hoje');
-  const p = limit ? used / limit : 0;
-  const reset = resetOf(d);
-  const c = 2 * Math.PI * 62;
-  // Pace: what the day closes at if it keeps going like so far (daily limits only; past the first hour).
+  const limit = d.limit, used = limit != null ? limit - (d.limit_remaining ?? limit) : d.usage_daily ?? 0;
+  const p = limit ? used / limit : limit === 0 ? 1 : 0, reset = resetOf(d);
+  const what = limit == null ? 'Gasto de hoje' : { daily: 'Gasto de hoje', weekly: 'Gasto da semana', monthly: 'Gasto do mês' }[d.limit_reset] || 'Gasto desta chave';
+  // When a daily limit runs out at this pace (past the day's first hour).
   const since = (Date.now() - startOfUtcDay()) / 864e5;
-  const pace = d.limit_reset === 'daily' && since > 1 / 24 && used > 0 ? used / since : null;
-  const say = limit == null ? 'Sem limite nesta chave'
-    : p >= 1 ? 'Limite atingido: as chamadas param até zerar'
-    : pace && pace > limit ? `No ritmo de hoje, estoura por volta das ${hm(new Date(startOfUtcDay() + limit / used * since * 864e5))}`
-    : p > .8 ? 'Quase no limite' : p > .6 ? 'Atenção ao gasto' : used === 0 ? 'Nada gasto ainda' : 'Tranquilo';
-  const t = limit == null ? 'var(--accent)' : tone(p);
-  const ring = `<div class="ring"><svg viewBox="0 0 148 148"><circle class="track" cx="74" cy="74" r="62"/><circle class="fill" cx="74" cy="74" r="62" stroke-dasharray="${c}" stroke-dashoffset="${c * (1 - Math.min(1, p || 0))}"/></svg>
-    <div class="mid"><b>${limit ? Math.round(p * 100) + '%' : '∞'}</b><small>${limit ? 'do limite' : 'sem limite'}</small></div></div>`;
-  const chips = [
-    limit != null ? `<span class="chip"><span class="dot"></span>sobra <b>${usd(Math.max(0, limit - used))}</b></span>` : '',
-    reset ? `<span class="chip live" id="reset" data-at="${+reset}"><span class="dot"></span>zera em <b>${left(reset)}</b> · ${reset - Date.now() < 864e5 ? 'às ' + hm(reset) : day(reset)}</span>` : '',
-    pace && limit && pace <= limit ? `<span class="chip">no ritmo, fecha o dia em <b>${usd(pace)}</b></span>` : '',
-  ].join('');
-  // A day's line: how far the UTC day has gone, what part of the limit is gone.
-  const dayLine = d.limit_reset === 'daily' ? `<div class="day"><i style="width:${Math.min(100, since * 100)}%"></i></div>
-    <div class="day-legend"><span>começou às ${hm(new Date(startOfUtcDay()))}</span><span>${Math.round(since * 100)}% do dia passou · ${Math.round(p * 100)}% do limite gasto</span><span>zera às ${hm(new Date(startOfUtcDay() + 864e5))}</span></div>` : '';
-  return `<section class="panel hero" style="--tone:${t}">${ring}<div>
-    <div class="big">${usd(used)}${limit != null ? ` <small>de ${usd(limit)} ${win}</small>` : ` <small>${win}</small>`}</div>
-    <div class="say">${say}</div><div class="chips">${chips}</div>${dayLine}</div></section>`;
+  const out = d.limit_reset === 'daily' && since > 1 / 24 && used > 0 && used < limit && used / since > limit ? new Date(startOfUtcDay() + limit / used * since * 864e5) : null;
+  const say = limit == null ? '' : p >= 1 ? 'Limite atingido' : out ? `Nesse ritmo, acaba às ${hm(out)}` : p > .8 ? 'Quase no limite' : '';
+  const color = limit == null ? 'var(--accent)' : out && p <= .8 ? 'var(--warn)' : tone(p);
+  return `<section class="hero" style="--tone:${color}">
+    <div class="what"><span>${what}</span><span class="state">${say}</span></div>
+    <div class="big">${usd(used)}${limit != null ? ` <small>de ${usd(limit)}</small>` : ''}</div>
+    ${limit != null ? meter(p) : ''}
+    <div class="under">${limit != null ? `<span>Sobram <b>${usd(Math.max(0, limit - used))}</b></span>` : '<span>Esta chave não tem limite</span>'}
+      ${reset ? `<span>Zera em <b id="reset" data-at="${+reset}">${left(reset)}</b></span>` : ''}</div></section>`;
 }
-
-function tiles(d, cr) {
+function three() {
   const out = [];
-  if (d) {
-    if (d.limit_reset !== 'daily') out.push(`<div class="tile"><small>Hoje</small><b>${usd(d.usage_daily)}</b><span>esta chave</span></div>`);
-    out.push(`<div class="tile"><small>Semana</small><b>${usd(d.usage_weekly)}</b><span>mês ${usd(d.usage_monthly)}</span></div>`);
-  }
-  if (cr) {
-    const bal = cr.total_credits - cr.total_usage;
-    // Runway: the balance against the last 30 days' average (the chart's days, else this key's month so far).
-    const daily = days ? days.reduce((a, x) => a + x.v, 0) / 30 : d ? d.usage_monthly / new Date().getUTCDate() : 0;
+  if (me) out.push(['Semana', usd(me.usage_weekly), ''], ['Mês', usd(me.usage_monthly), '']);
+  if (credits) {
+    const bal = credits.total_credits - credits.total_usage;
+    // How long the balance lasts at the last 30 days' average (this key's month when there is no management key).
+    const daily = days && !only ? days.reduce((a, x) => a + x.v, 0) / 30 : me ? me.usage_monthly / new Date().getUTCDate() : 0;
     const run = daily > 0 ? bal / daily : null;
-    out.push(`<div class="tile"><small>Créditos</small><b style="color:${bal < daily * 3 ? 'var(--bad)' : bal < daily * 10 ? 'var(--warn)' : 'inherit'}">${usd(bal)}</b><span>${run != null ? `dá ~${run < 1 ? 'menos de 1 dia' : Math.round(run) + ' dias'} no ritmo` : `de ${usd(cr.total_credits)} comprados`}</span>${barOf(cr.total_usage, cr.total_credits)}</div>`);
+    out.push(['Créditos', usd(bal), run == null ? '' : run < 1 ? 'acabam hoje' : `duram uns ${Math.round(run)} dia${Math.round(run) === 1 ? '' : 's'}`, run != null && run < 3 ? 'var(--bad)' : run != null && run < 7 ? 'var(--warn)' : '']);
   }
-  const free = d?.free_model_daily_requests;
-  if (free) out.push(`<div class="tile"><small>Grátis hoje (:free)</small><b>${num(free.used)} <span>/ ${num(free.limit)}</span></b>${barOf(free.used, free.limit)}</div>`);
-  if (d?.expires_at) out.push(`<div class="tile"><small>Chave expira</small><b>${day(d.expires_at)}</b></div>`);
-  return out.length ? `<div class="tiles">${out.join('')}</div>` : '';
+  const free = me?.free_model_daily_requests, notes = [free?.used ? `Modelos grátis: ${num(free.used)} de ${num(free.limit)} pedidos hoje` : '', me?.expires_at ? `Esta chave expira em ${day(me.expires_at, { year: 'numeric' })}` : ''].filter(Boolean);
+  return (out.length ? `<section class="panel three" style="grid-template-columns:repeat(${out.length},1fr)">${out.map(([n, v, s, c]) => `<div><small>${n}</small><b${c ? ` style="color:${c}"` : ''}>${v}</b><small>${s}</small></div>`).join('')}</section>` : '')
+    + (notes.length ? `<p class="muted" style="margin:0 2px 14px">${notes.join(' · ')}</p>` : '');
 }
-
-// The last 30 days' spend, a bar a day (management key: /activity), today's from the key.
 function chart() {
   if (!days) return '';
-  const max = Math.max(...days.map((x) => x.v), 1e-9);
-  const total = days.reduce((a, x) => a + x.v, 0);
-  const bars = days.map((x, i) => `<div class="${i === days.length - 1 ? 'today' : x.v ? '' : 'zero'}" style="height:${Math.max(3, x.v / max * 100)}%" title="${esc(new Date(x.t).toLocaleDateString('pt-BR', { timeZone: 'UTC', day: '2-digit', month: 'short' }))}: ${usd(x.v)}"></div>`).join('');
-  return block('chart', `Gasto por dia <span class="muted">30 dias · ${usd(total)} · média ${usd(total / 30)}/dia</span>`,
-    `<div class="chart">${bars}</div><div class="chart-legend"><span>${new Date(days[0].t).toLocaleDateString('pt-BR', { timeZone: 'UTC', day: '2-digit', month: 'short' })}</span><span>hoje</span></div>`);
+  const max = Math.max(...days.map((x) => x.v), 1e-9), utc = { timeZone: 'UTC' };
+  return `<section class="panel"><div class="head"><h2>Últimos 30 dias</h2><span class="muted num">${usd(days.reduce((a, x) => a + x.v, 0))}</span></div>
+    <div class="chart">${days.map((x, i) => `<div class="${i === 29 ? 'today' : x.v ? '' : 'zero'}" style="height:${Math.max(4, x.v / max * 100)}%" title="${day(x.t, utc)}: ${usd(x.v)}"></div>`).join('')}</div>
+    <div class="ends"><span>${day(days[0].t, utc)}</span><span>hoje</span></div></section>`;
 }
-
-async function allKeys() {
+function where() {
   if (!mgmtOf()) return '';
-  try {
-    keys = [];
-    // ponytail: pages until one comes back empty (the docs give no page size), 2000 keys at most.
-    for (let page; keys.length < 2000 && (page = await get(`/keys?include_disabled=true&offset=${keys.length}`, mgmtOf())).length;) keys.push(...page);
-    const rows = keys.map((k) => `<tr class="pick${k.disabled ? ' off' : ''}${k.hash === keyFilter ? ' sel' : ''}" data-hash="${esc(k.hash)}" title="Ver os modelos desta chave"><td>${esc(k.name || k.label)}${k.disabled ? ' <span class="muted">(desativada)</span>' : ''}</td>
-      <td class="n">${usd(k.usage_daily)}</td><td class="n">${usd(k.usage_monthly)}</td><td class="n">${k.limit == null ? '—' : usd(k.limit) + ({ daily: '/dia', weekly: '/sem', monthly: '/mês' }[k.limit_reset] || '')}</td>
-      <td class="n">${k.limit == null ? '' : `${barOf(k.limit - (k.limit_remaining ?? k.limit), k.limit, 'width:70px;margin:0 0 0 auto')}`}</td><td class="n">${day(k.last_used_at)}</td></tr>`).join('');
-    return block('keys', `Chaves <span class="muted">${keys.length}</span>`, `<table><tr><th>Nome</th><th class="n">Hoje</th><th class="n">Mês</th><th class="n">Limite</th><th class="n">Uso</th><th class="n">Último uso</th></tr>${rows}</table>`, true);
-  } catch (e) { return block('keys', 'Chaves', failed(e), true); }
-}
-
-let rows = null;
-async function activity() {
-  if (!mgmtOf()) { days = null; return; }
-  try { rows = await get('/activity' + (keyFilter ? `?api_key_hash=${encodeURIComponent(keyFilter)}` : ''), mgmtOf()); }
-  catch (e) { rows = e; }
-  days = null;
-  if (Array.isArray(rows)) {
-    // /activity has whole UTC days up to yesterday; today comes from the key.
-    const by = {};
-    for (const r of rows) { const t = Date.parse(r.date.slice(0, 10) + 'T00:00:00Z'); by[t] = (by[t] || 0) + (r.usage || 0) + (r.byok_usage_inference || 0); }
-    const today = startOfUtcDay();
-    days = Array.from({ length: 30 }, (_, i) => { const t = today - (29 - i) * 864e5; return { t, v: by[t] || 0 }; });
-    if (me && !keyFilter) days[29].v = Math.max(days[29].v, me.usage_daily || 0);
+  let list;
+  if (by === 'keys') {
+    const top = Math.max(...keys.map((k) => k.usage_monthly || 0), 1e-9);
+    list = keys.slice().sort((a, b) => a.disabled - b.disabled || b.usage_monthly - a.usage_monthly).map((k) => {
+      const used = k.limit ? k.limit - (k.limit_remaining ?? k.limit) : null, per = { daily: ' por dia', weekly: ' por semana', monthly: ' por mês' }[k.limit_reset] || '';
+      return `<div class="line${k.disabled ? ' off' : ''}" data-hash="${esc(k.hash)}" tabindex="0" title="Ver o gasto só desta chave"><b class="cut">${esc(k.name || k.label)}${k.disabled ? ' <span class="muted">desativada</span>' : ''}</b>
+        <span class="num"><b>${usd(k.usage_monthly)}</b> <span class="muted">no mês</span></span>${meter((k.usage_monthly || 0) / top)}
+        ${used == null ? '' : `<small class="muted num" style="grid-column:1/-1;${used / k.limit > .8 ? 'color:' + tone(used / k.limit) : ''}">${usd(used)} de ${usd(k.limit)}${per}</small>`}</div>`;
+    });
+  } else {
+    const sum = {};
+    for (const r of rows) {
+      const m = sum[r.model] ||= { model: r.model, requests: 0, usage: 0 };
+      m.requests += r.requests || 0; m.usage += (r.usage || 0) + (r.byok_usage_inference || 0);
+    }
+    const models = Object.values(sum).sort((a, b) => b.usage - a.usage || b.requests - a.requests), top = models[0]?.usage || 1;
+    list = models.map((m) => `<div class="line" title="${esc(m.model)}: ${num(m.requests)} pedidos"><b class="cut">${esc(m.model.split('/').pop())}</b><b class="num">${usd(m.usage)}</b>${meter(m.usage / top)}</div>`);
   }
+  const chosen = keys.find((k) => k.hash === only);
+  return `<section class="panel"><div class="head"><h2>Onde foi o gasto</h2><span class="seg"><button data-by="models" class="${by === 'models' ? 'on' : ''}">Modelos</button><button data-by="keys" class="${by === 'keys' ? 'on' : ''}">Chaves</button></span></div>
+    ${chosen ? `<p style="margin:-4px 0 10px"><button class="only" data-hash="${esc(only)}" title="Voltar a todas as chaves">só ${esc(chosen.name || chosen.label)} ✕</button></p>` : ''}
+    ${(all ? list : list.slice(0, 5)).join('') || '<div class="muted">Nada gasto nos últimos 30 dias. O dia de hoje entra amanhã.</div>'}
+    ${list.length > 5 ? `<button class="more" data-all>${all ? 'Mostrar menos' : `Ver todos (${list.length})`}</button>` : ''}</section>`;
 }
-function models() {
-  if (!mgmtOf()) return '';
-  const pick = `<select id="filter"><option value="">todas as chaves</option>${keys.map((k) => `<option value="${esc(k.hash)}"${k.hash === keyFilter ? ' selected' : ''}>${esc(k.name || k.label)}</option>`).join('')}</select>`;
-  const title = `Modelos usados <span class="muted">30 dias</span>${keys.length ? pick : ''}`;
-  if (!Array.isArray(rows)) return block('activity', title, rows ? failed(rows) : '', true);
-  const by = {};
-  for (const r of rows) {
-    const m = by[r.model] ||= { model: r.model, requests: 0, tokens: 0, usage: 0 };
-    m.requests += r.requests || 0; m.tokens += (r.prompt_tokens || 0) + (r.completion_tokens || 0) + (r.reasoning_tokens || 0); m.usage += (r.usage || 0) + (r.byok_usage_inference || 0);
-  }
-  const list = Object.values(by).sort((a, b) => b.usage - a.usage || b.requests - a.requests);
-  if (!list.length) return block('activity', title, '<div class="muted">Nada usado nos últimos 30 dias (o dia de hoje entra amanhã).</div>', true);
-  const top = list[0].usage || 1;
-  return block('activity', title, `<table><tr><th>Modelo</th><th class="n">Req.</th><th class="n">Tokens</th><th class="n">Custo</th><th></th><th></th></tr>${list.map((m) =>
-    `<tr><td>${esc(m.model)}</td><td class="n">${num(m.requests)}</td><td class="n">${num(m.tokens)}</td><td class="n">${usd(m.usage)}</td><td style="width:70px"><div class="bar" style="margin:0"><i style="width:${m.usage / top * 100}%"></i></div></td><td><button class="x" data-pin="${esc(m.model)}" title="Fixar">📌</button></td></tr>`).join('')}</table>`, true);
-}
-
-const perM = (s) => s == null || s === '' ? '—' : Number(s) < 0 ? 'variável' : usd(Number(s) * 1e6);
-async function pinned() {
-  const list = pins();
-  if (list.length && !catalog) catalog = await get('/models').catch(() => null);
-  const byId = Object.fromEntries((catalog || []).map((m) => [m.id, m]));
-  const rows = list.map((id) => {
-    const m = byId[id];
-    return `<tr><td>${esc(m?.name || id)}<div class="muted">${esc(id)}</div></td><td class="n">${m ? perM(m.pricing?.prompt) : '—'}</td><td class="n">${m ? perM(m.pricing?.completion) : '—'}</td><td class="n">${m ? num(m.context_length) : catalog ? '<span class="err">saiu</span>' : '—'}</td><td><button class="x" data-unpin="${esc(id)}" title="Tirar">×</button></td></tr>`;
+const perM = (s) => s == null || s === '' ? '—' : Number(s) < 0 ? 'varia' : Number(s) === 0 ? 'grátis' : usd(Number(s) * 1e6);
+function prices() {
+  const known = Object.fromEntries((catalog || []).map((m) => [m.id, m]));
+  const list = pins().map((id) => {
+    const m = known[id];
+    return `<div class="price"><b class="cut" style="font-weight:500" title="${esc(id)}">${esc(m?.name || id)}</b><span class="num">${m ? `${perM(m.pricing?.prompt)} <span class="muted">entra</span> &nbsp;${perM(m.pricing?.completion)} <span class="muted">sai</span>` : catalog ? '<span class="err">saiu do OpenRouter</span>' : '—'}</span><button class="icon" data-unpin="${esc(id)}" title="Tirar">${icon('x')}</button></div>`;
   }).join('');
-  const table = list.length ? `<table><tr><th>Modelo</th><th class="n">Entrada /1M</th><th class="n">Saída /1M</th><th class="n">Contexto</th><th></th></tr>${rows}</table>` : '<div class="muted">Fixe os modelos que vocês usam para ver preço e contexto.</div>';
-  return block('pins', `Modelos fixados <span class="muted">${list.length || ''}</span>`, `${table}<form class="add" id="addpin"><input id="model" list="models" placeholder="anthropic/claude-sonnet-5.5"><datalist id="models"></datalist><button>Fixar</button></form>`, true);
+  return `<section class="panel"><div class="head" style="margin-bottom:${list || adding ? 8 : 0}px"><h2>Preços <span class="muted" style="font-weight:400">por 1 milhão de tokens</span></h2><button class="icon" data-add title="Acompanhar um modelo" style="margin:-6px -8px -6px 0">${icon('plus')}</button></div>
+    ${list}${adding ? '<form class="add" id="addpin"><input id="model" list="models" placeholder="Nome do modelo" autocomplete="off"><datalist id="models"></datalist><button class="main">Acompanhar</button></form>' : ''}</section>`;
+}
+function draw() {
+  const typed = $('#model')?.value, setup = !$('#cfg').hidden;
+  $('#out').hidden = setup;
+  $('#out').innerHTML = errors.map((e) => `<p class="err" style="margin:0 2px 12px">${esc(e)}</p>`).join('') + (me ? hero(me) : '') + three() + chart() + where() + prices();
+  if (adding && $('#model')) { fillModels(); if (typed) $('#model').value = typed; }
+}
+function setup(on) {
+  $('#cfg').hidden = !on;
+  if (on) { $('#k').value = keyOf(); $('#m').value = mgmtOf(); }
+  draw();
 }
 
-let running = false;
+// --- Data
+async function allKeys() {
+  const got = [];
+  // ponytail: pages until one comes back empty (the docs give no page size), 2000 keys at most.
+  for (let page; got.length < 2000 && (page = await get(`/keys?include_disabled=true&offset=${got.length}`, mgmtOf())).length;) got.push(...page);
+  return got;
+}
+function perDay() {
+  // /activity has whole UTC days up to yesterday; today comes from the key.
+  const sum = {}, today = startOfUtcDay();
+  for (const r of rows) { const t = Date.parse(r.date.slice(0, 10) + 'T00:00:00Z'); sum[t] = (sum[t] || 0) + (r.usage || 0) + (r.byok_usage_inference || 0); }
+  const last = only ? keys.find((k) => k.hash === only)?.usage_daily : Math.max(me?.usage_daily || 0, keys.reduce((a, k) => a + (k.usage_daily || 0), 0));
+  return Array.from({ length: 30 }, (_, i) => { const t = today - (29 - i) * 864e5; return { t, v: i === 29 ? Math.max(sum[t] || 0, last || 0) : sum[t] || 0 }; });
+}
+let asked = 0;
 async function load() {
-  if (running) return;
-  running = true;
-  $('#when').textContent = 'atualizando…';
-  let top = '', cr = null;
-  const credits = (mgmtOf() || keyOf()) ? get('/credits', mgmtOf() || keyOf()).catch((e) => e) : null;
-  if (keyOf()) {
-    try { me = await get('/key', keyOf()); } catch (e) { me = null; top = block('key', 'Esta chave', failed(e)); }
-  } else me = null;
-  const [c, ks] = await Promise.all([credits, allKeys()]);
-  if (c instanceof Error) top += block('credits', 'Créditos da conta', failed(c)); else cr = c;
-  await activity();
-  const html = top + (me ? hero(me) : '') + tiles(me, cr) + chart() + ks + models() + await pinned();
-  $('#out').innerHTML = html;
-  if (!keyOf() && !mgmtOf()) $('#cfg').hidden = false;
-  $('#when').textContent = 'às ' + hm(new Date()) + (me ? ` · ${esc(me.label)}` : '');
-  running = false;
+  if (!keyOf() && !mgmtOf()) return setup(true);
+  const mine = ++asked, bad = new Set();
+  const take = (p) => p.catch((e) => { bad.add(e.message); return null; });
+  const [k, c, ks, act, cat] = await Promise.all([
+    keyOf() ? take(get('/key', keyOf())) : null,
+    // Without a management key the credits may be refused: that is no error to show.
+    mgmtOf() ? take(get('/credits', mgmtOf())) : get('/credits', keyOf()).catch(() => null),
+    mgmtOf() ? take(allKeys()) : null,
+    mgmtOf() ? take(get('/activity' + (only ? `?api_key_hash=${encodeURIComponent(only)}` : ''), mgmtOf())) : null,
+    pins().length && !catalog ? get('/models').catch(() => null) : catalog,
+  ]);
+  if (mine !== asked) return;
+  me = k; credits = c; keys = ks || []; rows = act || []; catalog = cat; errors = [...bad];
+  days = act ? perDay() : null;
+  $('#refresh').title = `Atualizado às ${hm(new Date())}`;
+  if (!adding || !$('#model')?.value) draw();
 }
-
 async function fillModels() {
-  if (!catalog) catalog = await get('/models').catch(() => null);
+  catalog ||= await get('/models').catch(() => null);
   const dl = $('#models');
   if (dl && catalog && !dl.childElementCount) dl.innerHTML = catalog.map((m) => `<option value="${esc(m.id)}">${esc(m.name)}</option>`).join('');
 }
 
-$('#gear').onclick = () => { $('#cfg').hidden = !$('#cfg').hidden; $('#k').value = keyOf(); $('#m').value = mgmtOf(); };
+$('#gear').onclick = () => setup($('#cfg').hidden);
 $('#refresh').onclick = load;
 $('#cfg').onsubmit = (e) => {
   e.preventDefault();
   localStorage.setItem('openrouter.key', $('#k').value.trim());
   localStorage.setItem('openrouter.mgmt', $('#m').value.trim());
-  $('#cfg').hidden = true;
+  setup(false);
   load();
 };
-$('#out').addEventListener('toggle', (e) => {
-  const f = e.target.dataset?.fold;
-  if (f) { open[f] = e.target.open; localStorage.setItem('openrouter.open', JSON.stringify(open)); }
-}, true);
-$('#out').addEventListener('focusin', (e) => { if (e.target.id === 'model') fillModels(); });
 $('#out').addEventListener('submit', (e) => {
   e.preventDefault();
   const id = $('#model').value.trim();
-  if (id && !pins().includes(id)) { setPins([...pins(), id]); load(); }
+  if (id && !pins().includes(id)) setPins([...pins(), id]);
+  adding = false; draw();
 });
-$('#out').addEventListener('change', (e) => { if (e.target.id === 'filter') { keyFilter = e.target.value; load(); } });
+$('#out').addEventListener('keydown', (e) => { if (e.key === 'Enter' && e.target.matches('.line[data-hash]')) e.target.click(); });
 $('#out').addEventListener('click', (e) => {
-  const t = e.target.closest('[data-pin],[data-unpin],tr[data-hash]');
+  const t = e.target.closest('[data-by],[data-all],[data-add],[data-unpin],[data-hash]');
   if (!t) return;
-  if (t.dataset.pin && !pins().includes(t.dataset.pin)) setPins([...pins(), t.dataset.pin]);
-  else if (t.dataset.unpin) setPins(pins().filter((p) => p !== t.dataset.unpin));
-  else if (t.dataset.hash) keyFilter = keyFilter === t.dataset.hash ? '' : t.dataset.hash;
-  else return;
-  load();
+  const d = t.dataset;
+  if (d.by) { by = d.by; all = false; localStorage.setItem('openrouter.by', JSON.stringify(by)); }
+  else if ('all' in d) all = !all;
+  else if ('add' in d) { adding = !adding; draw(); $('#model')?.focus(); return; }
+  else if (d.unpin) setPins(pins().filter((p) => p !== d.unpin));
+  else { only = only === d.hash ? '' : d.hash; by = 'models'; all = false; load(); }
+  draw();
 });
 // The countdown ticks every 20 s without asking; the data every 2 minutes while the card is shown
 // (GET /key and /credits have a per-IP burst limit), and once the window resets.
 setInterval(() => {
   const r = $('#reset');
   if (!r) return;
-  const at = +r.dataset.at;
-  if (Date.now() >= at) return load();
-  r.querySelector('b').textContent = left(new Date(at));
+  if (Date.now() >= +r.dataset.at) return load();
+  r.textContent = left(new Date(+r.dataset.at));
 }, 20e3);
 setInterval(() => { if (!document.hidden) load(); }, 2 * 60e3);
 load();

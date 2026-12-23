@@ -20,6 +20,16 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.186 (2026-12-23)
+
+### New
+- Extensions now update themselves when Orkestri opens. One that is in use waits for the next start, and one that asks for a new permission still waits for your yes in the store.
+
+### Extensions
+- orkestri.openrouter: OpenRouter 1.2 shows what you spent today and what is left in one look, then where it went.
+- orkestri.gitlab: GitLab 1.2 opens on the newest pipeline, and when it fails one button shows why.
+- orkestri.airflow: Airflow 1.2 has a simpler list, and when a run fails one button opens the log of the task that broke.
+
 ## 0.1.185 (2026-12-23)
 
 ### New

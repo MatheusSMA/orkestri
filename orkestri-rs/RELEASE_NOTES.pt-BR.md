@@ -6,6 +6,16 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.186 (2026-12-23)
+
+### New
+- As extensões agora se atualizam sozinhas quando o Orkestri abre. A que estiver em uso espera a próxima abertura, e a que pedir uma permissão nova continua esperando seu OK na Loja.
+
+### Extensions
+- orkestri.openrouter: OpenRouter 1.2 mostra de cara quanto você gastou hoje e quanto sobra, e depois onde foi o gasto.
+- orkestri.gitlab: GitLab 1.2 abre no pipeline mais novo e, quando ele falha, um botão mostra por quê.
+- orkestri.airflow: Airflow 1.2 tem uma lista mais simples e, quando uma execução falha, um botão abre o log da tarefa que quebrou.
+
 ## 0.1.185 (2026-12-23)
 
 ### New

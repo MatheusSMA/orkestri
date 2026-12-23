@@ -51,6 +51,9 @@ pub struct Extensions {
     /// Own (owner request 2026-11-30, BUGS #419): the index entries "Atualizar todas" still has to install, one at a
     /// time, and the extension whose Desinstalar waits for the person's yes.
     queue: Vec<Value>,
+    /// Own (BUGS #648): the index is being read, or `queue` installed, by the check of each start: nothing is asked and
+    /// no failure is told; what cannot go in by itself stays in the store as before.
+    quiet: bool,
     removing: Option<String>,
     message: Option<(bool, String)>,
     /// Own (item 59): the apps that are a program's window, by card (BUGS #67: one program per card).
@@ -659,7 +662,13 @@ pub(crate) fn seen(app: &mut App, node: &str, workspace: &str) {
 /// asks before an install.
 pub fn frame(app: &mut App, ui: &mut egui::Ui) {
     if !app.extensions.loaded {
+        ork_ext::take_later(&root());
         app.extensions.reload();
+        // Own (BUGS #648): new versions reached only who opened the store and pressed Atualizar: looked for at each start.
+        if !cfg!(test) && !app.extensions.list.is_empty() {
+            load(app);
+            app.extensions.quiet = true;
+        }
         // Own (BUGS #71): the store's own theme choice of before (`state.json` "theme") becomes `appTheme`, once.
         if let Some(old) = app.extensions.state.as_object_mut().and_then(|s| s.remove("theme")) {
             if let Some(key) = old.as_str().filter(|_| app.store.state.preferences["appTheme"].is_null()) {
@@ -681,7 +690,14 @@ pub fn frame(app: &mut App, ui: &mut egui::Ui) {
         }
     }
     match app.extensions.loading.as_ref().map(Receiver::try_recv) {
-        Some(Ok(index)) => (app.extensions.index, app.extensions.loading) = (Some(index), None),
+        Some(Ok(index)) => {
+            // Offline at the start: the store reads it again when it is opened.
+            app.extensions.index = Some(index).filter(|i| i.is_ok() || !app.extensions.quiet);
+            app.extensions.loading = None;
+            if app.extensions.quiet {
+                app.extensions.queue = waiting_updates(app);
+            }
+        }
         Some(Err(std::sync::mpsc::TryRecvError::Disconnected)) => app.extensions.loading = None,
         _ => {}
     }
@@ -698,6 +714,8 @@ pub fn frame(app: &mut App, ui: &mut egui::Ui) {
     if app.extensions.installing.is_none() && app.extensions.asking.is_none() && !app.extensions.queue.is_empty() {
         let entry = app.extensions.queue.remove(0);
         install_entry(app, &entry);
+    } else if app.extensions.loading.is_none() && app.extensions.installing.is_none() && app.extensions.queue.is_empty() {
+        app.extensions.quiet = false;
     }
     let starting = std::mem::take(&mut app.extensions.starting);
     for (key, workspace, at, answer) in starting {
@@ -944,6 +962,9 @@ fn commit(app: &mut App, staged: ork_ext::Staged) {
             if app.extensions.enabled(&id) {
                 contribute(app, &id, true);
             }
+            if update {
+                reload_pages(app, &id);
+            }
             let done = if update { pick(app, "Atualizada:", "Updated:") } else { pick(app, "Instalada:", "Installed:") };
             let text = format!("{done} {id}");
             let going: Vec<&mut Prep> = app.extensions.preparing.iter_mut().filter(|(k, p)| k.starts_with(&format!("{id}/")) && p.answer.is_some()).map(|(_, p)| p).collect();
@@ -971,10 +992,48 @@ fn commit(app: &mut App, staged: ork_ext::Staged) {
 fn offer(app: &mut App, staged: Result<ork_ext::Staged, String>, signed: bool) {
     let had: Vec<Value> = staged.as_ref().ok().and_then(|s| app.extensions.manifest(s.manifest["id"].as_str().unwrap_or_default()))
         .and_then(|m| m["permissions"].as_array().cloned()).unwrap_or_default();
+    if app.extensions.quiet && let Ok(s) = &staged && busy(app, s.manifest["id"].as_str().unwrap_or_default()) {
+        if let Ok(s) = staged && signed && had_all(&s, &had) {
+            let _ = ork_ext::later(&root(), s);
+            app.extensions.pending = ork_ext::pending(&root());
+        }
+        return;
+    }
     match staged {
-        Ok(s) if signed && s.manifest["permissions"].as_array().is_none_or(|p| p.iter().all(|x| had.contains(x))) => commit(app, s),
+        Ok(s) if signed && had_all(&s, &had) => commit(app, s),
+        _ if app.extensions.quiet => {}
         Ok(s) => app.extensions.asking = Some((s, signed)),
         Err(e) => app.extensions.message = Some((true, e)),
+    }
+}
+
+/// Whether a package asks only for what its installed version already had.
+fn had_all(s: &ork_ext::Staged, had: &[Value]) -> bool {
+    s.manifest["permissions"].as_array().is_none_or(|p| p.iter().all(|x| had.contains(x)))
+}
+
+/// Own (BUGS #648): whether something of extension `id` runs now, or may (a card's kernel is not in these lists).
+fn busy(app: &App, id: &str) -> bool {
+    let (e, of) = (&app.extensions, format!("{id}/"));
+    e.running.keys().chain(e.preparing.keys()).chain(e.starting.iter().map(|s| &s.0)).any(|k| k.starts_with(&of))
+        || e.windows.values().any(|w| w.app.starts_with(&of))
+        || e.manifest(id).is_some_and(|m| m["contributes"]["cards"].as_array().is_some_and(|c| !c.is_empty()))
+}
+
+/// Own (BUGS #648): the open cards of extension `id`'s pages show its new version. A card's address is the page's file,
+/// or, once opened on Windows, the https name its folder is served by (`webview::local_page`).
+fn reload_pages(app: &App, id: &str) {
+    let Some(apps) = app.extensions.manifest(id).and_then(|m| m["contributes"]["apps"].as_array()) else { return };
+    let pages: Vec<String> = apps.iter().filter_map(|a| a["page"].as_str()).flat_map(|p| {
+        let file = format!("file:///{}", root().join(id).join(p).to_string_lossy().replace('\\', "/"));
+        [crate::webview::local_page(&file), file.replace("file:////", "file:///")]
+    }).collect();
+    for n in app.store.state.workspaces.iter().filter_map(|w| w["nodes"].as_array()).flatten() {
+        // Linux: a file's address is made with four slashes and read back with three.
+        let url = n["content"]["portal"]["url"].as_str().unwrap_or_default().split('?').next().unwrap_or_default().replace("file:////", "file:///");
+        if let (true, Some(card)) = (pages.contains(&url), n["id"].as_str()) {
+            crate::webview::act(card, crate::webview::Act::Reload);
+        }
     }
 }
 
@@ -1562,11 +1621,16 @@ fn updates(app: &App) -> Vec<Value> {
     }).cloned().collect()
 }
 
+/// Those of `updates` not already waiting for the next start.
+fn waiting_updates(app: &App) -> Vec<Value> {
+    updates(app).into_iter().filter(|e| !app.extensions.pending.iter().any(|p| e["id"] == p.as_str())).collect()
+}
+
 /// Own (owner request 2026-11-30, BUGS #419: "botão de atualizar todas as extensões pra não fazer manualmente"): over
 /// both tabs while any update waits, each installed in turn without asking (`offer`).
 fn update_all(app: &mut App, ui: &mut egui::Ui, x: f32, w: f32, y: &mut f32) {
     let busy = app.extensions.installing.is_some() || !app.extensions.queue.is_empty();
-    let waiting: Vec<Value> = updates(app).into_iter().filter(|e| !app.extensions.pending.iter().any(|p| e["id"] == p.as_str())).collect();
+    let waiting = waiting_updates(app);
     if waiting.is_empty() && !busy {
         return;
     }

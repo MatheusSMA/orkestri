@@ -535,10 +535,33 @@ fn pending_of(root: &Path, id: &str) -> PathBuf {
     root.join(format!(".pending-{id}"))
 }
 
-/// The extensions whose update waits for Orkestri to start again (their old folder was held).
+/// The extensions whose update waits for Orkestri to start again (their old folder was held, or `later`).
 pub fn pending(root: &Path) -> Vec<String> {
     let dirs = fs::read_dir(root).into_iter().flatten().flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
-    dirs.filter_map(|e| e.file_name().to_string_lossy().strip_prefix(".pending-").map(str::to_owned)).collect()
+    dirs.filter_map(|e| {
+        let name = e.file_name().to_string_lossy().into_owned();
+        name.strip_prefix(".pending-").or_else(|| name.strip_prefix(".next-")).map(str::to_owned)
+    }).collect()
+}
+
+/// Own (BUGS #648): an update found while a program of the extension runs: it waits as `.next-<id>` for the next start
+/// (`take_later`), so nothing the person is using stops. `.pending-` would go in at the next `installed`.
+pub fn later(root: &Path, staged: Staged) -> R<()> {
+    let next = root.join(format!(".next-{}", staged.manifest["id"].as_str().unwrap_or_default()));
+    let _ = fs::remove_dir_all(&next);
+    fs::rename(&staged.dir, &next).map_err(|e| e.to_string())
+}
+
+/// At the start, before anything runs: what `later` kept goes in with the `installed` that follows. One whose
+/// extension has gone meanwhile is dropped.
+pub fn take_later(root: &Path) {
+    for e in fs::read_dir(root).into_iter().flatten().flatten() {
+        let Some(id) = e.file_name().to_string_lossy().strip_prefix(".next-").map(str::to_owned) else { continue };
+        let pending = pending_of(root, &id);
+        if !root.join(&id).is_dir() || pending.exists() || fs::rename(e.path(), &pending).is_err() {
+            let _ = fs::remove_dir_all(e.path());
+        }
+    }
 }
 
 /// Renames `from` to `to`, waiting half a second at most while something holds `from`: a program of it that has just
@@ -2029,6 +2052,25 @@ mod tests {
         assert!(installed(&root, "0.1.0").is_empty());
         assert!(uninstall(&root, "..").is_err());
         assert!(uninstall(&root, "orkestri.sepia").is_err(), "not installed");
+    }
+
+    // BUGS #648: an update found by itself while the extension runs waits for the next start, whatever is reloaded
+    // meanwhile; one whose extension was removed is dropped.
+    #[test]
+    fn an_update_kept_for_later_goes_in_at_the_next_start() {
+        let t = Tmp::new();
+        let root = t.0.join("extensions");
+        commit(&root, stage(&root, &package(&t.0, &theme_manifest("1.0.0")), "0.1.0").unwrap()).unwrap();
+        later(&root, stage(&root, &package(&t.0, &theme_manifest("1.1.0")), "0.1.0").unwrap()).unwrap();
+        let version = || installed(&root, "0.1.0").first().map(|(_, m)| m.as_ref().unwrap()["version"].clone());
+        assert_eq!((version(), pending(&root)), (Some(json!("1.0.0")), vec!["orkestri.sepia".to_owned()]));
+        take_later(&root);
+        assert_eq!(version(), Some(json!("1.1.0")));
+        assert!(pending(&root).is_empty());
+        later(&root, stage(&root, &package(&t.0, &theme_manifest("1.2.0")), "0.1.0").unwrap()).unwrap();
+        uninstall(&root, "orkestri.sepia").unwrap();
+        take_later(&root);
+        assert!(version().is_none() && pending(&root).is_empty());
     }
 
     // BUGS #88: a folder a program still works in cannot be replaced or removed: the update waits as `.pending-<id>`

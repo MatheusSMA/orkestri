@@ -142,6 +142,11 @@ pub fn cookies_of(_node: &str, _url: &str, _done: impl FnOnce(Vec<(String, Strin
     false
 }
 
+/// The address a card keeps for a local page: here the `file:///` one itself (Windows serves it by an https name).
+pub fn local_page(url: &str) -> String {
+    url.to_owned()
+}
+
 pub fn act(node: &str, act: Act) -> bool {
     PAGES.with_borrow(|p| {
         let Some(page) = p.get(node) else { return false };

@@ -3,13 +3,14 @@
 Your [Apache Airflow](https://airflow.apache.org/) in an Orkestri card: Airflow 2 (REST API v1) or Airflow 3 (API v2),
 found on its own.
 
-- **DAGs**: totals on top that filter (all, active, running, failed, paused); the DAGs that need a look first (running,
-  failed, active, then paused), each with its last 8 runs as coloured bars, tags, schedule, the last and next run as
-  "há 5 min", "em 2 h", and a switch to pause it; filter by name or tag. ▶ runs one now, with an optional conf (JSON).
-- **A DAG**: its last run, success rate, mean duration and next run on top.
-- Then its newest runs as a grid of its tasks (upstream first, oldest run on the left), colored by state. Click a
-  cell: the run's conf, the task's state, duration and tries, its log per try, and **Limpar** (clears the task and the
-  ones after it, so they run again; a second click confirms).
+- **DAGs**: the ones that need a look first (running, failed, active, then paused), each with its state, its last 8 runs
+  as coloured bars, the last and next run as "há 5 min", "em 2 h", a button to run it now (with an optional JSON conf)
+  and a switch to pause it. Tabs show only the running, failed or paused ones; the search finds a name or a tag.
+- **A DAG**: how its last run went in one word, how many of the last ones worked, how long it takes, when it runs next.
+  When the last run failed, a button opens the log of the task that broke.
+- Then its newest runs as a grid of its tasks (upstream first, oldest run on the left), coloured by state. A press on a
+  cell shows the task, its log per try, and **Rodar de novo** (clears the task and the ones after it, so they run again;
+  a second press confirms).
 - **Refreshes itself** every 5 s while runs are going, every 30 s otherwise.
 - **Agents**: a terminal linked to the card drives it with `orkestri portal eval "Airflow" "await ork.dags()"` and the
   other calls of `AGENTS.md`.

@@ -1,7 +1,7 @@
 {
   "id": "orkestri.airflow",
   "name": "Airflow",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "publisher": "orkestri",
   "description": "Your Apache Airflow in a card (Airflow 2 or 3, found on its own): the DAGs, active or paused, their tags, last run and next run; a DAG's recent runs as a grid of its tasks; run it (with a conf), pause it, clear a task to run it again, read a task's log. Refreshes itself while runs are going; linked agents read and drive it. Uses the computer's Python 3 or the official embeddable Python 3.14.11 (pinned sha256). Not made or endorsed by the Apache Software Foundation.",
   "minAppVersion": "0.1.12",

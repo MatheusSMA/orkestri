@@ -1717,6 +1717,11 @@ opened. Disabled or uninstalled, its rows are gone.
   out, its programs ended, the folder replaced, the new ones put in, then prepared as an install. A signed update that
   asks for no permission the installed version lacked goes in without asking (BUGS #419). "Atualizar todas (N)", over
   both tabs while any update waits, installs each in turn (`extensions::update_all`, the `queue`).
+- **Update by itself** (BUGS #648): each start reads the index and puts in what is newer, under the same rule (signed,
+  no new permission); what would have to ask stays as Atualizar in the store, and nothing is said when offline. An
+  extension with nothing running goes in at once and its open page cards reload; one with a program running, or with a
+  card kind of its own (a kernel may run), waits as `.next-<id>` for the next start (`ork_ext::later`, `take_later`), so
+  nothing in use stops.
 - **Uninstall** asks first ("Desinstalar <name>?"); the switch beside each extension disables it with no question.
 - **Disable / uninstall**: contributions out, its programs ended, its themes leave the theme center (`themes::refresh`);
   uninstall also clears `appTheme` when it named one of its themes, and removes the folder. Enabling it again prepares it
