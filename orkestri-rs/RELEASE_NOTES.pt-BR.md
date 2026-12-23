@@ -9,6 +9,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ## 0.1.185 (2026-12-23)
 
 ### Fixes
+- Espaços compartilhados: quando o link já foi usado ou o outro computador não responde, o Orkestri agora avisa na tela. Cada link entra em um computador só.
 - A atualização não fica mais presa em "Instalando" quando um programa da versão anterior ainda está aberto.
 
 ## 0.1.184 (2026-12-23)

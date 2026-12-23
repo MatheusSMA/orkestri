@@ -23,6 +23,7 @@ outside a bullet list, or an extension bullet without its id.
 ## 0.1.185 (2026-12-23)
 
 ### Fixes
+- Shared workspaces: a link that was already used, or a computer that does not answer, is now told on screen. Each link lets one computer in.
 - An update no longer gets stuck on "Installing" while a program of the version before is still running.
 
 ## 0.1.184 (2026-12-23)

@@ -58,6 +58,13 @@ pub fn frame(app: &mut App, ui: &mut egui::Ui) {
     let Some(c) = get() else { return };
     for (code, detail) in c.notices() {
         let text = match code.as_str() {
+            // Nothing will open it any more, so it does not stay in the list of the settings.
+            "used" => {
+                let host = c.guests().iter().map(|g| g.known()).find(|k| k.key == detail).map(|k| k.host).unwrap_or_default();
+                c.forget(&detail);
+                format!("{host}: {}", pick(app, "este link já foi usado ou venceu. Cada link entra em um computador só: crie outro para este.", "this link was already used or is too old. Each link lets one computer in: make another for this one."))
+            }
+            "unreached" => format!("{detail}: {}", pick(app, "não respondeu. Os dois precisam estar na mesma rede (ou com o acesso de fora ligado) e com o Orkestri aberto. Continuo tentando.", "did not answer. Both must be on the same network (or with access from away on) and have Orkestri open. Still trying.")),
             "dropped" => pick(app, "A conexão caiu: a última mudança não foi para o outro computador.", "The connection dropped: the last change did not reach the other computer.").to_owned(),
             "not-sent" => format!("{} {detail}", pick(app, "Não foi para o outro computador (só arquivos de até 20 MB):", "Not sent to the other computer (only files up to 20 MB):")),
             _ if detail.contains("not-allowed") => pick(app, "Você não tem permissão para isso neste workspace.", "You are not allowed to do that in this workspace.").to_owned(),
@@ -240,7 +247,7 @@ fn made(app: &App, ui: &egui::Ui, id: Id, left: f32, width: f32, mut y: f32, lin
         Ok(None) => { ui.ctx().request_repaint_after(Duration::from_millis(500)); pick(app, "Por enquanto só na rede de casa: o acesso de fora está conectando. Crie outro link em alguns segundos para usar fora.", "Home network only for now: the access from away is connecting. Make another link in a few seconds to use it away.") }
         Err(_) => pick(app, "Só na rede de casa: para usar fora, instale o cloudflared em Configurações › Remoto.", "Home network only: to use it away, install cloudflared in Settings › Remote."),
     };
-    y += crate::ui::lines(ui, left, y, width, 16.0, &format!("{} {away}", pick(app, "Copiado. Vale 24 horas e só para uma pessoa; este computador precisa ficar ligado, com o Orkestri aberto.", "Copied. Good for 24 hours and one person only; this computer must stay on, with Orkestri open.")), sans(11.5, 400.0), t.fg_muted);
+    y += crate::ui::lines(ui, left, y, width, 16.0, &format!("{} {away}", pick(app, "Copiado. Vale 24 horas e entra em um computador só (crie um link para cada); este computador precisa ficar ligado, com o Orkestri aberto.", "Copied. Good for 24 hours and lets one computer in (make a link for each); this computer must stay on, with Orkestri open.")), sans(11.5, 400.0), t.fg_muted);
     y + 12.0
 }
 

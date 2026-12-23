@@ -168,6 +168,25 @@ fn opened(g: &Arc<Guest>, name: &str) -> Value {
 fn seen(g: &Guest, id: &Value) -> Value { g.workspaces().into_iter().find(|w| w["id"] == *id).unwrap_or_default() }
 fn card<'a>(w: &'a Value, kind: &str) -> &'a Value { w["nodes"].as_array().unwrap().iter().find(|n| n["content"]["kind"] == kind).unwrap() }
 
+/// BUGS #645: a link that opens nothing says why, once.
+#[test]
+fn a_link_that_opens_nothing_is_told() {
+    let (_pc, host, road) = pc();
+    let link = door(&host, &road, only(Caps::SEE));
+    let first = Guest::start(laptop(), Known::new(&link));
+    until("online", || first.status() == Status::Online);
+    let seat = laptop();
+    let second = Guest::start(seat.clone(), Known::new(&link));
+    until("told it was used", || seat.notices.lock().unwrap().iter().any(|n| *n == format!("used {}", second.known().key)));
+    assert_eq!(second.status(), Status::Removed);
+
+    let away = Door { addresses: vec!["127.0.0.1:1".into()], ..door(&host, &road, only(Caps::SEE)) };
+    let seat = laptop();
+    let third = Guest::start(seat.clone(), Known::new(&away));
+    until("told it did not answer", || seat.notices.lock().unwrap().iter().any(|n| n == "unreached PC da sala"));
+    for g in [first, second, third] { g.stop(); }
+}
+
 #[test]
 fn the_owners_other_computer_sees_changes_and_types() {
     let (pc, host, road) = pc();

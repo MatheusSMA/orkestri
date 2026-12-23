@@ -456,7 +456,13 @@ impl Guest {
         let mut turn = 0;
         while !self.stopped.load(SeqCst) {
             let reached = self.once();
-            if matches!(self.status(), Status::Removed) { return; }
+            // The first turn of a link just pasted is told (BUGS #645): it said "connecting" and then nothing.
+            let invited = turn == 0 && !reached && self.known().id.starts_with('i');
+            if matches!(self.status(), Status::Removed) {
+                if invited { self.seat.notice("used", &self.known().key); }
+                return;
+            }
+            if invited && self.status() == Status::Offline { self.seat.notice("unreached", &self.known().host); }
             if reached { turn = 0; }
             let wait = [1, 2, 4, 8, 15][turn.min(4)];
             turn += 1;
