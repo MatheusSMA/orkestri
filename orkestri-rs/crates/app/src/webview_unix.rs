@@ -232,6 +232,7 @@ fn bounds(r: Rect, ppp: f32) -> wry::Rect {
 /// After the whole UI is painted: GTK's events served, each wanted page made and placed over its card (hidden while it
 /// is cut by the canvas's edge or a menu covers it); the others closed, except `kept` ones, hidden.
 pub fn frame(ui: &egui::Ui, frame: &mut eframe::Frame, kept: &std::collections::HashSet<String>) {
+    crate::pinch::listen(ui.ctx(), frame);
     if !GTK.get() {
         if let Err(e) = gtk::init() {
             eprintln!("portal pages: GTK not started: {e}");

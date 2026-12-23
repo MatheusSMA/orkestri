@@ -13,7 +13,7 @@ Needs x86_64 and glibc 2.39 or newer (Ubuntu 24.04, Fedora 40, Debian 13 and lat
 Vulkan or OpenGL drivers. It needs WebKitGTK 4.1 for the portals (`libwebkit2gtk-4.1-0` on Ubuntu/Debian,
 `webkit2gtk4.1` on Fedora; GNOME desktops have it; the AppImage says how to install it when it is missing) and
 `libxkbcommon-x11` (`libxkbcommon-x11-0`). Orkestri runs on X11 (XWayland on a Wayland desktop): its portals' pages are
-X11 child windows over their cards. Distributions without FUSE: `./Orkestri-x86_64.AppImage --appimage-extract-and-run`.
+X11 child windows over their cards. A trackpad's pinch needs X.Org or XWayland 21.1 or newer. Distributions without FUSE: `./Orkestri-x86_64.AppImage --appimage-extract-and-run`.
 
 The profile (workspaces, settings, terminals' home) lives in `~/.local/share/orkestri/profiles/orkestri-next`
 (`$XDG_DATA_HOME` when set). Updates replace the AppImage file itself: Settings › Atualizações downloads the signed

@@ -65,6 +65,8 @@ libc = "0.2"
 # Own (BUGS #372): the portals' pages on Linux: WebKitGTK through wry, GTK on the window's thread.
 wry = { version = "0.58", features = ["devtools"] }
 gtk = "0.19"
+# Own (BUGS #637): a trackpad's pinch, which winit does not hand over (pinch_unix.rs); the version winit has.
+x11rb = { version = "0.13", features = ["xinput"] }
 # Own (BUGS #353): Linux: the window on X11 and Wayland, and wgpu's Vulkan and GL back ends.
 eframe = { version = "0.37", default-features = false, features = ["x11", "wayland"] }
 wgpu = { version = "30", default-features = false, features = ["vulkan", "gles"] }

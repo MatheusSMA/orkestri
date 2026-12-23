@@ -4084,6 +4084,7 @@ dependencies = [
  "windows-numerics 0.2.0",
  "windows-sys 0.61.2",
  "wry",
+ "x11rb",
 ]
 
 [[package]]

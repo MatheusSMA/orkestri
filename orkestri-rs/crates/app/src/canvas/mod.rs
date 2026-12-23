@@ -16,6 +16,7 @@ mod minimap;
 mod navigate;
 mod paint;
 pub mod rope;
+mod slide;
 pub mod tilt;
 pub(crate) mod focus; // Own (owner request 2026-11-19, BUGS #84): the bars over a card in focus mode
 
@@ -297,6 +298,7 @@ pub struct Canvas {
     last_camera: ((f64, f64), f64),
     moved_at: f64,
     glide: Option<Glide>,
+    slide: slide::Slide,
     selected: Vec<String>,
     live: HashMap<String, Frame>,
     /// BUGS #571: each notebook's first cell, its bar's name and its grip (as drawn last frame), and its cells: a press
@@ -480,6 +482,7 @@ impl Canvas {
         if preferences["cameraMovement"] == "instant" {
             (self.origin, self.zoom, self.glide) = (origin, zoom, None);
         } else {
+            self.slide = Default::default();
             self.glide = Some(Glide { from: (self.origin, self.zoom), to: (origin, zoom), started: now });
         }
     }
@@ -791,12 +794,17 @@ impl Canvas {
                         MouseWheelUnit::Page => scene.rect.height(),
                     };
                     let step = preferences["zoomStepPercent"].as_f64().filter(|s| *s > 0.0);
-                    self.wheel(scene, p, -delta.x * k, -delta.y * k, *modifiers, step);
+                    // Own (BUGS #637): a part of a notch is a trackpad's: on Linux 40 pixels a notch, near what the fingers
+                    // moved (a notch of 100 ran away from them), and its glide is ours.
+                    let part = |d: f32| (d - d.round()).abs() > 1e-3;
+                    let ours = cfg!(target_os = "linux") && *unit == MouseWheelUnit::Line && (part(delta.x) || part(delta.y));
+                    let k = if ours && !modifiers.ctrl { 40.0 } else { k };
+                    self.wheel(scene, p, -delta.x * k, -delta.y * k, *modifiers, step, now, ours);
                 }
                 // Own (BUGS #512): a trackpad's pinch where the system says so (macOS, Wayland) zooms about the pointer.
                 Event::Zoom(factor) if class != Class::Foreign => {
                     if let Some(p) = ctx.pointer_latest_pos().filter(|p| scene.rect.contains(*p)) {
-                        self.zoom_to(scene.rect, self.zoom * *factor as f64, Some(p));
+                        self.slide.pinch(*factor as f64, p);
                     }
                 }
                 Event::Key { key, pressed: true, modifiers, .. } if !modal && self.menu.is_none() && self.picked.is_none() && !recording
@@ -804,6 +812,11 @@ impl Canvas {
                 _ => {}
             }
         }
+        #[cfg(unix)]
+        if let Some(p) = Some(crate::pinch::take()).filter(|f| *f != 1.0 && class != Class::Foreign && !modal).and_then(|f| Some((f, ctx.pointer_latest_pos().filter(|p| scene.rect.contains(*p))?))) {
+            self.slide.pinch(p.0, p.1);
+        }
+        self.slide_on(scene.rect, &ctx, now);
         if !modal && !typing {
             self.paste(app, &ctx, scene, &events);
         }
@@ -929,6 +942,7 @@ impl Canvas {
         if *class == Class::Foreign || !rect.contains(p) {
             return;
         }
+        self.slide = Default::default(); // a press stops it where it is
         let over = self.overlays.iter().any(|r| r.contains(p));
         let on_map = self.map_open && minimap::panel(rect).contains(p);
         // The middle button moves the view wherever the press lands in the canvas, the minimap too; as measured, a middle
@@ -1306,7 +1320,16 @@ impl Canvas {
     }
 
     /// `step`: the custom zoom step (`zoomStepPercent`), percent points a notch, when it is set.
-    fn wheel(&mut self, scene: &Scene, p: Pos2, dx: f32, dy: f32, m: Modifiers, step: Option<f64>) {
+    /// Own (BUGS #637): this frame's part of what the wheel and the trackpad moved.
+    fn slide_on(&mut self, rect: Rect, ctx: &egui::Context, now: f64) {
+        let Some(step) = self.slide.step(now) else { return };
+        self.origin = (self.origin.0 + step.by.0 / self.zoom, self.origin.1 + step.by.1 / self.zoom);
+        if step.zoom != 1.0 { self.zoom_to(rect, self.zoom * step.zoom, Some(step.about)); }
+        ctx.request_repaint();
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn wheel(&mut self, scene: &Scene, p: Pos2, dx: f32, dy: f32, m: Modifiers, step: Option<f64>, now: f64, glides: bool) {
         // With the middle button held the wheel zooms about the pointer, 12 percent points a tick (owner U22), or the
         // custom step (owner report 2026-12-08, BUGS #522: the step set changed only the keys and buttons).
         if matches!(self.gesture, Some(Gesture::Pan { end: PanEnd::Middle, .. })) {
@@ -1326,12 +1349,14 @@ impl Canvas {
         // it zooms over a card too, but those with a zoom of their own (a sketch, a notebook cell, a page), by as much as
         // it turned: a notch 12 percent (100 is a stop on the way), a pinch's small steps a little each.
         if m.ctrl && !body.is_some_and(|k| matches!(k, "sketch" | "notebookCell" | "portal")) {
+            // Own (BUGS #637): a pinch's small steps are given over a few frames.
+            if dy.abs() < 100.0 { return self.slide.pinch(WHEEL_ZOOM.powf(-dy as f64 / 100.0), p); }
             let z = match step {
                 // Own (BUGS #522): a notch with a custom step moves by it.
-                Some(s) if dy.abs() >= 100.0 => (js_round(self.zoom * 100.0) - (dy as f64 / 100.0).round() * s) / 100.0,
-                _ => self.zoom * WHEEL_ZOOM.powf(-dy as f64 / 100.0),
+                Some(s) => (js_round(self.zoom * 100.0) - (dy as f64 / 100.0).round() * s) / 100.0,
+                None => self.zoom * WHEEL_ZOOM.powf(-dy as f64 / 100.0),
             };
-            self.zoom_to(scene.rect, if dy.abs() >= 100.0 { through_100(self.zoom, z) } else { z }, Some(p));
+            self.zoom_to(scene.rect, through_100(self.zoom, z), Some(p));
             return;
         }
         // A card scrolls its own content.
@@ -1340,7 +1365,7 @@ impl Canvas {
         }
         let sideways = m.shift && dx == 0.0;
         let (dx, dy) = if sideways { (dy, 0.0) } else { (dx, dy) };
-        self.origin = (self.origin.0 + dx as f64 / self.zoom, self.origin.1 + dy as f64 / self.zoom);
+        self.slide.push(dx as f64, dy as f64, now, glides);
         self.glide = None;
     }
 
@@ -1817,7 +1842,7 @@ impl Canvas {
         let map = minimap::fit(&frames, &view);
         let surface = minimap::surface(scene.rect);
         let (x, y) = map.point((p.x - surface.left()) as f64, (p.y - surface.top()) as f64);
-        self.glide = None;
+        (self.glide, self.slide) = (None, Default::default());
         self.origin = minimap::centred_on((x, y), &view);
     }
 
@@ -2001,6 +2026,12 @@ fn whole(frames: &[Frame], view: Rect) -> Option<((f64, f64), f64)> {
 
 #[cfg(test)]
 mod tests {
+    /// The frames until the wheel's movement is given whole.
+    fn settle(c: &mut Canvas, scene: &Scene) {
+        let ctx = egui::Context::default();
+        for i in 0..100 { c.slide_on(scene.rect, &ctx, i as f64 * 16.0); }
+    }
+
     // BUGS #512: a pinch (Control with small wheel steps) zooms by as much as it turned, through 100% without being
     // caught there; a notch of the wheel is still 12 percent; over a terminal it zooms too.
     #[test]
@@ -2013,15 +2044,16 @@ mod tests {
         c.origin = (-2000.0, -2000.0);
         let empty = Pos2::new(900.0, 700.0);
         for _ in 0..10 {
-            c.wheel(&scene, empty, 0.0, -10.0, Modifiers::CTRL, None);
+            c.wheel(&scene, empty, 0.0, -10.0, Modifiers::CTRL, None, 0.0, false);
         }
+        settle(&mut c, &scene);
         assert!((c.zoom - 0.95 * WHEEL_ZOOM).abs() < 1e-9, "ten tenths of a notch are one notch, past 100: {}", c.zoom);
         c.zoom = 1.0;
-        c.wheel(&scene, empty, 0.0, -100.0, Modifiers::CTRL, None);
+        c.wheel(&scene, empty, 0.0, -100.0, Modifiers::CTRL, None, 0.0, false);
         assert!((c.zoom - WHEEL_ZOOM).abs() < 1e-9);
         c.origin = (0.0, 0.0);
         let before = c.zoom;
-        c.wheel(&scene, Pos2::new(200.0, 200.0), 0.0, 100.0, Modifiers::CTRL, None);
+        c.wheel(&scene, Pos2::new(200.0, 200.0), 0.0, 100.0, Modifiers::CTRL, None, 0.0, false);
         assert!(c.zoom < before, "over a terminal's screen the pinch zooms out");
     }
 
@@ -2034,11 +2066,12 @@ mod tests {
         let scene = c.scene(&ws, Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0)));
         let p = Pos2::new(500.0, 400.0);
         c.zoom = 1.5;
-        c.wheel(&scene, p, 0.0, -100.0, Modifiers::CTRL, Some(25.0));
+        c.wheel(&scene, p, 0.0, -100.0, Modifiers::CTRL, Some(25.0), 0.0, false);
         assert!((c.zoom - 1.75).abs() < 1e-9, "{}", c.zoom);
-        c.wheel(&scene, p, 0.0, 200.0, Modifiers::CTRL, Some(25.0));
+        c.wheel(&scene, p, 0.0, 200.0, Modifiers::CTRL, Some(25.0), 0.0, false);
         assert!((c.zoom - 1.25).abs() < 1e-9, "two notches out: {}", c.zoom);
-        c.wheel(&scene, p, 0.0, -10.0, Modifiers::CTRL, Some(25.0));
+        c.wheel(&scene, p, 0.0, -10.0, Modifiers::CTRL, Some(25.0), 0.0, false);
+        settle(&mut c, &scene);
         assert!(c.zoom > 1.25 && c.zoom < 1.3, "a pinch's small step: {}", c.zoom);
     }
 

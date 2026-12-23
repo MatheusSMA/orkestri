@@ -40,6 +40,9 @@ mod webview;
 #[cfg(unix)]
 #[path = "webview_unix.rs"]
 mod webview;
+#[cfg(unix)]
+#[path = "pinch_unix.rs"]
+mod pinch;
 mod gateway;
 mod google; // Own (BUGS #242) // Own (owner request 2026-11-24, BUGS #203): chat bots
 mod voice; // Own (owner request 2026-11-24, BUGS #192): dictation and spoken replies
