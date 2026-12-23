@@ -16,5 +16,6 @@ Your [OpenRouter](https://openrouter.ai) account in an Orkestri card: key limits
 - **Prices** (`GET /api/v1/models`, public): the models you follow (+), input and output per million tokens.
 - Refreshes every 2 minutes while shown (the countdown every 20 s), and with the refresh button. Wears Orkestri's theme
   (`--ork-*`), the system's light or dark one in a plain browser.
+- Takes the card's shape: one column while narrow, two from 760 px, three when wide or low.
 
 Not made or endorsed by OpenRouter.

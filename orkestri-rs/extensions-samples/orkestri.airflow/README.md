@@ -31,6 +31,7 @@ Airflow's API sends no CORS headers, so a page cannot call it from the card. The
 (`${token}`, in the card's address) and its own `Host`, so another site's page cannot use it. Python: the computer's
 Python 3 when it has one on PATH, else the official embeddable Python 3.14.11 from python.org (12.7 MB, pinned
 sha256).
+- Takes the card's shape: one column while narrow; a DAG's state beside its grid from 760 px, the list in two columns from 1100.
 
 Not made or endorsed by the Apache Software Foundation. Apache Airflow and Airflow are trademarks of the Apache Software
 Foundation.

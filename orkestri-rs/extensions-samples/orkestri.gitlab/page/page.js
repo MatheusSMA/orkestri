@@ -41,7 +41,10 @@ function h(tag, attrs, ...kids) {
   return e;
 }
 const app = document.getElementById('app');
-const show = (...els) => { const top = app.scrollTop; app.replaceChildren(h('div', { class: 'page' }, els)); app.scrollTop = top; };
+// The page again, each part scrolled as it was.
+const parts = () => [app, ...app.querySelectorAll('.col')];
+const show = (...els) => { const was = parts().map((x) => x.scrollTop); app.replaceChildren(h('div', { class: 'page' + (view === 'project' ? ' fit' : '') }, els)); parts().forEach((x, i) => { x.scrollTop = was[i] || 0; }); };
+const cols = (...l) => { const c = l.filter(Boolean); return h('div', { class: `cols n${c.length}` }, c.map((x) => h('div', { class: 'col' }, x))); };
 const ago = (t) => {
   const s = (Date.now() - new Date(t)) / 1000;
   return s < 60 ? 'agora' : s < 3600 ? `há ${Math.floor(s / 60)} min` : s < 86400 ? `há ${Math.floor(s / 3600)} h` : `há ${Math.floor(s / 86400)} d`;
@@ -207,17 +210,20 @@ function stageState(js) {
   return ['failed', 'running', 'canceling', 'pending', 'preparing', 'created', 'warn', 'manual', 'canceled'].find((s) => all.includes(s)) || (all.includes('success') ? 'success' : all[0]);
 }
 
+// Side by side there is room: the newest pipeline's stages are always open.
+const wide = matchMedia('(min-width: 760px)');
+wide.addEventListener('change', () => view === 'project' && draw());
 // The newest pipeline, told in one look: its state, its stages, what failed and the way to its log.
 function newest(p) {
-  const list = jobs[p.id] || [], failed = list.filter((j) => j.status === 'failed' && !j.allow_failure), isOpen = open.has(p.id);
+  const list = jobs[p.id] || [], failed = list.filter((j) => j.status === 'failed' && !j.allow_failure), isOpen = wide.matches || open.has(p.id);
   return h('section', { class: `panel now s-${kind(p.status)}` },
     h('div', { class: 'head' },
       h('div', {}, h('h2', {}, LABEL[p.status] || p.status), h('div', { class: 'muted cut' }, `${refOf(p)} · ${ago(p.created_at)}`)), stop(p)),
     list.length > 0 && h('div', { class: 'steps' }, byStage(list).map(([name, js]) => h('div', { class: 's-' + kind(stageState(js)), title: `${name}: ${LABEL[stageState(js)] || stageState(js)}` }, h('i'), h('small', { class: 'cut' }, name)))),
-    list.length > 0 && h('div', { class: 'acts' },
+    (failed.length > 0 || (list.length > 0 && !wide.matches)) && h('div', { class: 'acts' },
       failed.slice(0, 2).map((j) => h('button', { onclick: () => (logJob?.id === j.id ? (logJob = null, draw()) : showLog(j)) }, `Por que ${j.name} falhou?`)),
       st.token && failed.length > 0 && h('button', { onclick: act(`${P()}/pipelines/${p.id}/retry`) }, 'Rodar de novo'),
-      h('button', { onclick: () => { isOpen ? open.delete(p.id) : open.add(p.id); if (isOpen) logJob = null; draw(); } }, isOpen ? 'Esconder etapas' : 'Ver etapas')),
+      !wide.matches && h('button', { onclick: () => { isOpen ? open.delete(p.id) : open.add(p.id); if (isOpen) logJob = null; draw(); } }, isOpen ? 'Esconder etapas' : 'Ver etapas')),
     isOpen && jobList(list), logOf(list));
 }
 
@@ -263,15 +269,15 @@ function draw() {
   const stick = pre && pre.scrollTop + pre.clientHeight >= pre.scrollHeight - 4;
   const body = [error && h('div', { class: 'oops' }, error)];
   if (st.tab === 'mrs') {
-    body.push(h('div', { class: 'list' }, mrs.length ? mrs.map(mrRow) : h('div', { class: 'empty' }, at ? 'Nenhum merge request aberto.' : 'Carregando…')));
+    body.push(cols(h('div', { class: 'list' }, mrs.length ? mrs.map(mrRow) : h('div', { class: 'empty' }, at ? 'Nenhum merge request aberto.' : 'Carregando…'))));
   } else if (!pipelines.length) {
     body.push(!error && h('div', { class: 'empty' }, at ? 'Este projeto ainda não rodou nenhum pipeline.' : 'Carregando…'));
   } else {
     const ended = pipelines.filter((p) => ['success', 'failed'].includes(p.status)), rest = pipelines.slice(1);
-    body.push(newest(pipelines[0]), rest.length > 0 && [
+    body.push(cols(newest(pipelines[0]), rest.length > 0 && [
       h('div', { class: 'past' }, h('span', {}, ended.length ? `${ended.filter((p) => p.status === 'success').length} dos últimos ${ended.length} passaram` : 'Anteriores'),
         h('span', { class: 'dots' }, pipelines.slice().reverse().map((p) => h('i', { class: 's-' + kind(p.status), title: `${refOf(p)}: ${LABEL[p.status] || p.status}, ${ago(p.created_at)}` })))),
-      h('div', { class: 'list' }, rest.map(pipelineRow))]);
+      h('div', { class: 'list' }, rest.map(pipelineRow))]));
   }
   show(h('div', { class: 'top' },
     h('button', { class: 'proj', title: st.project.path_with_namespace + ' (trocar de projeto)', onclick: projects }, h('span', { class: 'cut' }, st.project.name || st.project.path_with_namespace.split('/').pop()), icon('down')),

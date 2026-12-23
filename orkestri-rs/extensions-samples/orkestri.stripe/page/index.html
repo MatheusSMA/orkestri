@@ -11,7 +11,7 @@
   --bad: var(--ork-bad, #ff453a); --warn: var(--ork-warn, #ff9f0a); --run: #4d9fff; --off: #8e8e93; color-scheme: dark; }
 @media (prefers-color-scheme: light) { :root { --bg: var(--ork-bg, #f6f6f7); --panel: var(--ork-panel, #fff); --hover: var(--ork-hover, #0000000d);
   --fg: var(--ork-fg, #1d1d1f); --muted: var(--ork-muted, #6e6e73); --line: var(--ork-line, #e2e2e6); --ok: var(--ork-ok, #28a745); --run: #1f7ae0; color-scheme: light; } }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: color-mix(in srgb, var(--fg) 22%, transparent) transparent; }
 [hidden] { display: none !important; }
 html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13.5px/1.45 "Geist", system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
@@ -40,18 +40,35 @@ input:focus, textarea:focus { outline: 0; border-color: var(--accent); }
 .form h2 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -.01em; } .form p { margin: -8px 0 4px; color: var(--muted); }
 .form label { display: flex; flex-direction: column; gap: 6px; font-weight: 500; } .form small { color: var(--muted); font-size: 12px; font-weight: 400; }
 .form button.main { padding: 9px 14px; }
+/* The page takes the card's shape: stacked while narrow, side by side from 760 px, three columns when it is wide or low. */
+.col { container-type: inline-size; min-width: 0; }
+@media (max-width: 759px) { .cols:not(.all) .extra { display: none; } }
+@media (max-width: 380px) { .page { padding: 10px 12px 16px; } .top { margin-bottom: 8px; } .panel { padding: 13px 14px; border-radius: 13px; } }
+@media (min-width: 760px) {
+  .page { max-width: none; } .more { display: none; }
+  .fit { height: 100vh; display: flex; flex-direction: column; overflow-y: auto; padding-bottom: 14px; }
+  .fit > main, .fit > .cols { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  .cols { display: grid !important; flex: 1; min-height: 0; gap: 0 14px; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); }
+  .cols.n1 { grid-template-columns: minmax(0, 1fr); }
+  .fit .col { overflow-y: auto; border-radius: 16px; } .fit .col:last-child > :last-child, .fit .n3 > :nth-child(2) > :last-child { margin-bottom: 0; }
+  .n3 { grid-template-rows: auto minmax(0, 1fr); } .n3 > :nth-child(1) { grid-area: 1 / 1; } .n3 > :nth-child(2) { grid-area: 2 / 1; } .n3 > :nth-child(3) { grid-area: 1 / 2 / 3; }
+}
+@media (min-width: 1240px), (min-width: 760px) and (max-height: 639px) {
+  .n3 { grid-template: minmax(0, 1fr) / repeat(3, minmax(0, 1fr)); } .n3 > :nth-child(n) { grid-area: auto; }
+}
+@media (max-height: 480px) { .page { padding-top: 8px; } .top { margin-bottom: 6px; } .panel { padding: 12px 16px; } }
 .hero { padding: 4px 2px 22px; }
 .hero .what { color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
-.big { font-size: clamp(38px, 11vw, 56px); font-weight: 650; letter-spacing: -.03em; line-height: 1.12; font-variant-numeric: tabular-nums; margin: 2px 0 14px; }
+.big { font-size: clamp(30px, 12cqi, 56px); font-weight: 650; letter-spacing: -.03em; line-height: 1.12; font-variant-numeric: tabular-nums; margin: 2px 0 14px; }
 .big small { font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
 .under { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 14px; margin-top: 9px; color: var(--muted); }
 .under b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
-.three { display: grid; grid-template-columns: repeat(3, 1fr); padding: 16px 0; }
+.three { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; padding: 16px 0; }
 .three > div { padding: 0 20px; min-width: 0; } .three > div + div { border-left: 1px solid var(--line); }
-.three b { display: block; font-size: 21px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; margin-top: 1px; }
+.three b { display: block; font-size: clamp(16px, 4.8cqi, 21px); font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; margin-top: 1px; }
 .three small { color: var(--muted); font-size: 12.5px; }
-.head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
-.head h2 { font-size: 13.5px; font-weight: 600; margin: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 10px; margin-bottom: 14px; }
+.head h2 { white-space: nowrap; font-size: 13.5px; font-weight: 600; margin: 0; }
 .head .seg { background: color-mix(in srgb, var(--bg) 60%, transparent); }
 .chart { display: flex; align-items: flex-end; gap: 3px; height: 84px; }
 .chart div { flex: 1; min-width: 2px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 50%, transparent); }
@@ -59,7 +76,12 @@ input:focus, textarea:focus { outline: 0; border-color: var(--accent); }
 .chart .zero { background: color-mix(in srgb, var(--fg) 11%, transparent); }
 .ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 7px; }
 .more { background: none; color: var(--muted); padding: 6px 0 0; } .more:hover { background: none; color: var(--fg); }
-@media (max-width: 420px) { .three > div { padding: 0 12px; } .three b { font-size: 16px; } }
+@media (max-height: 480px) { .hero { padding-bottom: 12px; } .big { font-size: clamp(28px, 11cqi, 42px); margin-bottom: 6px; } .todo { padding: 7px 12px; margin-bottom: 8px; } .three { padding: 10px 0; } }
+/* A narrow column: the figures one under the other, the name at the left. */
+@container (max-width: 390px) { .three { grid-auto-flow: row; padding: 8px 0; } .three > div { display: grid; grid-template-columns: 1fr auto; align-items: baseline; padding: 6px 16px; } .three > div + div { border-left: 0; }
+  .three b { font-size: 16px; margin: 0; } .three small:last-child { grid-column: 1 / -1; text-align: right; } .three small:empty { display: none; } }
+/* Side by side, the days take the height that is left. */
+@media (min-width: 760px) { .days { display: flex; flex-direction: column; } .days > .panel:first-child:has(.chart) { flex: 1 1 auto; min-height: 150px; max-height: 340px; display: flex; flex-direction: column; } .days .chart { flex: 1; height: auto; min-height: 56px; } }
 .chip { border-radius: 99px; padding: 1px 9px; font-size: 12px; font-weight: 500; margin-left: 8px; color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
 .todo { display: flex; align-items: center; gap: 10px; padding: 11px 14px; margin-bottom: 12px; border-radius: 12px; color: var(--fg); text-decoration: none; background: color-mix(in srgb, var(--warn) 15%, var(--panel)); }
 .todo svg { color: var(--warn); } .todo:hover { filter: brightness(1.08); }
@@ -72,7 +94,7 @@ code { background: var(--panel); border-radius: 6px; padding: 1px 6px; font-size
 </style>
 </head>
 <body>
-<div class="page">
+<div class="page fit">
 <div class="top"><h1>Stripe<span id="test" class="chip" hidden>modo de teste</span></h1><span id="curs" class="seg" hidden></span><button class="icon" id="refresh" title="Atualizar"></button><button class="icon" id="gear" title="Chave de acesso"></button></div>
 <form id="cfg" class="form" hidden>
   <h2>Conectar ao Stripe</h2><p>Veja quanto vendeu hoje e quanto tem para receber.</p>
@@ -177,15 +199,15 @@ function three() {
   const m = monthly();
   if (m.n) cells.push(['Assinaturas', money(m.v, cur), `por mês, ${plural(m.n, 'ativa', 'ativas')}`, 'Sem contar descontos, períodos de teste e preços por uso ou por faixa']);
   if (balance) { const soon = of(balance.pending); cells.push(['Saldo', money(of(balance.available), cur), soon ? `mais ${money(soon, cur)} a liberar` : 'disponível', 'Já sem as taxas do Stripe']); }
-  return cells.length ? `<section class="panel three" style="grid-template-columns:repeat(${cells.length},1fr)">${cells.map(([n, v, s, t]) => `<div title="${t}"><small>${n}</small><b>${v}</b><small>${s}</small></div>`).join('')}</section>` : '';
+  return cells.length ? `<section class="panel three">${cells.map(([n, v, s, t]) => `<div title="${t}"><small>${n}</small><b>${v}</b><small>${s}</small></div>`).join('')}</section>` : '';
 }
 function chart() {
   if (!balance) return '';
   const days = Array.from({ length: 30 }, (_, i) => { const t = midnight(29 - i); return { t, v: sum(between(t, midnight(28 - i)).filter(sale)) }; });
   const max = Math.max(...days.map((d) => d.v), 1), back = -sum(between(days[0].t).filter((r) => r.reporting_category === 'refund'));
-  return `<section class="panel"><div class="head"><h2>Últimos 30 dias</h2><span class="muted num">${money(days.reduce((a, d) => a + d.v, 0), cur)}${back > 0 ? ` · ${money(back, cur)} devolvidos` : ''}</span></div>
+  return `<section class="panel"><div class="head"><h2>Últimos 30 dias</h2><span class="muted num">${money(days.reduce((a, d) => a + d.v, 0), cur)}</span></div>
     <div class="chart">${days.map((d, i) => `<div class="${d.v <= 0 ? 'zero' : i === 29 ? 'today' : ''}" style="height:${Math.max(4, d.v / max * 100)}%" title="${day(d.t)}: ${money(d.v, cur)}"></div>`).join('')}</div>
-    <div class="ends"><span>${day(days[0].t)}</span><span>hoje</span></div></section>`;
+    <div class="ends"><span>${day(days[0].t)}</span>${back > 0 ? `<span>${money(back, cur)} devolvidos</span>` : ''}<span>hoje</span></div></section>`;
 }
 const WHY = { insufficient_funds: 'sem saldo no cartão', expired_card: 'cartão vencido', incorrect_cvc: 'código de segurança errado', invalid_cvc: 'código de segurança errado', incorrect_number: 'número do cartão errado',
   authentication_required: 'faltou confirmar no banco', processing_error: 'erro ao processar', lost_card: 'cartão bloqueado', stolen_card: 'cartão bloqueado', fraudulent: 'suspeita de fraude', highest_risk_level: 'barrado por risco de fraude' };
@@ -200,14 +222,16 @@ function stateOf(c) {
 }
 function payments() {
   if (!charges) return '';
-  const lines = (all ? charges : charges.slice(0, 6)).map((c) => {
+  const lines = charges.map((c, n) => {
     const [i, tone, say] = stateOf(c), b = c.billing_details || {}, id = typeof c.payment_intent === 'string' ? c.payment_intent : c.id;
-    return out(`pay" style="--tone:${tone}`, `payments/${id}`, `${icon(i)}<b class="cut">${esc(b.name || b.email || c.description || 'Sem nome')}</b><b class="num${c.refunded || c.status === 'failed' ? ' gone' : ''}">${money(c.amount, c.currency)}</b>
+    return out(`pay${n < 6 ? '' : ' extra'}" style="--tone:${tone}`, `payments/${id}`, `${icon(i)}<b class="cut">${esc(b.name || b.email || c.description || 'Sem nome')}</b><b class="num${c.refunded || c.status === 'failed' ? ' gone' : ''}">${money(c.amount, c.currency)}</b>
       <small class="cut">${esc(say || c.description || b.email || 'Pago')}</small><small class="num">${when(c.created * 1000)}</small>`, c.status === 'failed' ? c.outcome?.seller_message || c.failure_message || '' : 'Abrir no Stripe');
   });
   return `<section class="panel"><div class="head" style="margin-bottom:6px"><h2>Últimos pagamentos</h2></div>${lines.join('') || '<div class="muted">Nenhum pagamento ainda.</div>'}
     ${charges.length > 6 ? `<button class="more" data-all>${all ? 'Mostrar menos' : 'Ver mais'}</button>` : ''}</section>`;
 }
+// Up to three columns, one under the other while the card is narrow; an empty one is left out.
+const cols = (a, b, c) => { const l = [a, b, c].filter((x) => x.trim()); return l.length ? `<div class="cols n${l.length}${all ? ' all' : ''}">${l.map((x) => `<div class="col${x === b ? ' days' : ''}">${x}</div>`).join('')}</div>` : ''; };
 function draw() {
   const setup = !$('#cfg').hidden, known = currencies();
   if (!known.includes(cur)) cur = known[0] || 'brl';
@@ -215,8 +239,8 @@ function draw() {
   $('#curs').hidden = setup || known.length < 2;
   $('#curs').innerHTML = known.slice(0, 4).map((c) => `<button data-cur="${esc(c)}" class="${c === cur ? 'on' : ''}">${esc(c.toUpperCase())}</button>`).join('');
   $('#out').hidden = setup;
-  $('#out').innerHTML = errors.map((e) => `<p class="err" style="margin:0 2px 12px">${esc(e)}</p>`).join('') + (balance ? hero() : '') + todo() + three() + chart() + payments()
-    + (missing.length ? `<p class="muted" style="margin:0 2px">Esta chave não mostra tudo. Falta marcar Leitura em: ${missing.map((m) => `<code>${m}</code>`).join(' ')}</p>` : '')
+  $('#out').innerHTML = errors.map((e) => `<p class="err" style="margin:0 2px 12px">${esc(e)}</p>`).join('') + (missing.length ? `<p class="muted" style="margin:0 2px 12px">Esta chave não mostra tudo. Falta marcar Leitura em: ${missing.map((m) => `<code>${m}</code>`).join(' ')}</p>` : '')
+    + cols((balance ? hero() : '') + todo() + three(), chart(), payments())
     || '<p class="muted">Carregando…</p>';
 }
 function setup(on) {

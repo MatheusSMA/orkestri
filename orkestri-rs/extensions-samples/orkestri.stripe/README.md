@@ -19,5 +19,6 @@ payments.
 - More than one currency: buttons on top pick which one to show; nothing is converted.
 - Refreshes every 2 minutes while shown (subscriptions every 10) and with the refresh button. It reads 1000 entries of
   a list at most; past that, the month says so. Wears Orkestri's theme (`--ork-*`), the system's in a plain browser.
+- Takes the card's shape: one column while narrow, two from 760 px, three when wide or low.
 
 Not made or endorsed by Stripe.

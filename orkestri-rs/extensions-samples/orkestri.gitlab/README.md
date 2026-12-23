@@ -19,3 +19,4 @@ GitLab.
   opens the log of the job that broke. Below, how many of the last ones passed, and one row a pipeline (its number and
   commit in the tooltip); a press opens its jobs.
 - It wears Orkestri's theme (`--ork-*`), the system's light or dark one in a plain browser. Links do not leave the card (a GitLab page would replace it).
+- Takes the card's shape: one column while narrow; from 760 px the newest pipeline, its stages open, beside the others.
