@@ -25,7 +25,7 @@ fn panel_height(tab: &str) -> f32 {
     // The last row's 4 below collapses with the 4 above the actions.
     -4.0 + match tab {
         "notes" => 6.0 * FIELD,
-        "terminals" => FIELD,
+        "terminals" => 3.0 * FIELD,
         "portals" => 2.0 * FIELD,
         // The preview's `.ork-dialog p` margin of 12 below (it wins over .ork-font-preview's 8).
         _ => 5.0 * FIELD + 16.25 + 18.0 + 12.0,
@@ -67,10 +67,16 @@ fn choice(app: &mut App, ui: &mut egui::Ui, f: &mut Flow, label: &str, key: &str
 }
 
 fn size(app: &mut App, ui: &mut egui::Ui, f: &mut Flow, key: &str) {
-    let d = texts(app, "defaults");
+    let label = texts(app, "defaults")("size");
+    sized(app, ui, f, label, key, key);
+}
+
+/// `size` under its own name; while `key` is not set, the size of `other` shows.
+fn sized(app: &mut App, ui: &mut egui::Ui, f: &mut Flow, label: &str, key: &str, other: &str) {
     let p = app.store.state.preferences.clone();
-    let (w, h) = (p[key]["width"].as_f64().unwrap_or(0.0), p[key]["height"].as_f64().unwrap_or(0.0));
-    let outs = field(app, ui, f, d("size"), &[key], vec![
+    let now = if p[key].is_object() { &p[key] } else { &p[other] };
+    let (w, h) = (now["width"].as_f64().unwrap_or(0.0), now["height"].as_f64().unwrap_or(0.0));
+    let outs = field(app, ui, f, label, &[key], vec![
         Ctl::Stepper(Step::new(w, "").limits(SIZE_STEP, 160.0, 4000.0)),
         Ctl::Stepper(Step::new(h, "").limits(SIZE_STEP, 100.0, 4000.0)),
     ]);
@@ -186,6 +192,8 @@ fn body(app: &mut App, ui: &mut egui::Ui, content: Rect, tab: &'static str) {
         }
         "terminals" => {
             size(app, ui, &mut f, "defaultTerminalSize");
+            // Own (owner request 2026-12-23, BUGS #653): the size of the terminals that show a panel (a mod).
+            sized(app, ui, &mut f, crate::cards::tools::pick(app, "Tamanho dos mods", "Mods' size"), "defaultModSize", "defaultTerminalSize");
             // Own (owner request 2026-11-29, BUGS #394): where a Maestro's recruits go (core recruitment.rs `placement`).
             let d = texts(app, "defaults");
             let value = app.store.state.preferences["terminalPlacement"].as_str().unwrap_or("freeSpace").to_owned();

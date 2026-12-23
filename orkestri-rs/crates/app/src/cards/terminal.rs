@@ -2460,7 +2460,9 @@ pub fn toolbar_of(app: &mut App, ui: &mut egui::Ui, workspace_id: &str, node: &V
 /// terminal's id is the card's (newNode gives both one id): `fields.id` when the canvas passes it, else a new one.
 pub fn create(app: &App, fields: &Value) -> ((f64, f64), Value) {
     let preferences = &app.store.state.preferences;
-    let size = &preferences["defaultTerminalSize"];
+    // Own (BUGS #653): a responsibility that shows a panel (a mod) has a size of its own, when one was chosen.
+    let role = app.terminals.pending_role.as_ref().filter(|(name, _)| fields["name"] == name.as_str()).map_or(Value::Null, |(_, r)| json!(r));
+    let size = ork_core::host::management::mod_size(preferences, &role).unwrap_or_else(|| preferences["defaultTerminalSize"].clone());
     let id = fields["id"].as_str().map(str::to_owned).unwrap_or_else(ork_core::random_uuid);
     let workspace = app.active_id().map(|w| workspace_of(app, w)).unwrap_or(Value::Null);
     let folder = fields["workingDirectory"].as_str().filter(|f| !f.is_empty()).or(workspace["workingDirectory"].as_str().filter(|f| !f.is_empty()));

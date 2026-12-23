@@ -137,6 +137,12 @@ fn card_items(c: &Canvas, app: &App, scene: &Scene, node: &Value) -> Option<Vec<
         }
         "terminal" => {
             let tid = f["id"].clone();
+            // Own (owner request 2026-12-23, BUGS #653): on an agent's panel (a mod) the size is the mods' own, not every terminal's.
+            let size = if f["modHidden"] != true && crate::cards::terminal::panel_of(app, f).is_object() {
+                Item::row(crate::cards::tools::pick(app, "Usar Este Tamanho nos Mods", "Use This Size for Mods"), Act::Call("preferences.set", vec![json!({ "defaultModSize": { "width": num(frame.width), "height": num(frame.height) } })]))
+            } else {
+                use_size("defaultTerminalSize")
+            };
             let mut v = vec![
                 Item::row(x.get("menuCopy"), tell("ork-terminal-copy")),
                 Item::row(x.get("paste"), tell("ork-terminal-paste")),
@@ -153,7 +159,7 @@ fn card_items(c: &Canvas, app: &App, scene: &Scene, node: &Value) -> Option<Vec<
                 Item::row(x.get("menuUnload"), Act::Change("terminal.unload", vec![tid.clone()])).disabled(f["isUnloaded"] == true),
                 // As measured (run vela-chat): the whole chat of the terminal is cleared from its menu, and it asks first.
                 Item::row(x.get("menuClearChat"), Act::ClearChat(tid.as_str().unwrap_or_default().to_owned())),
-                Item::sub(x.get("menuDefaults"), vec![use_size("defaultTerminalSize"), Item::not(x.get("menuUseFont")), Item::not(x.get("menuUseTheme"))]),
+                Item::sub(x.get("menuDefaults"), vec![size, Item::not(x.get("menuUseFont")), Item::not(x.get("menuUseTheme"))]),
                 Item::separator(),
                 copy_item,
                 duplicate,

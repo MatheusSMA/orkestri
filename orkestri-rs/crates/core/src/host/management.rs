@@ -35,10 +35,18 @@ fn refuse<T>(status: u16, body: &str) -> R<T> { Err(Fail::Reply(reply(status, bo
 
 fn frame_of(node: &Value) -> Value { json!({ "x": node["frame"][0][0], "y": node["frame"][0][1], "width": node["frame"][1][0], "height": node["frame"][1][1] }) }
 fn same_name(a: &str, b: &str) -> bool { crate::jtrim(a).to_lowercase() == crate::jtrim(b).to_lowercase() }
+/// Own (BUGS #653): the size chosen for a new terminal of `role` when that role shows a panel (a mod); None: no such size.
+pub fn mod_size(prefs: &Value, role: &Value) -> Option<Value> {
+    let size = &prefs["defaultModSize"];
+    let shows = arr(prefs, "rolePresets").iter().any(|r| role.is_string() && r["id"] == *role && arr(r, "mods").iter().any(|m| m["name"] == r["mod"]));
+    (shows && size["width"].is_number() && size["height"].is_number()).then(|| json!({ "width": size["width"], "height": size["height"] }))
+}
 /// Own (owner request 2026-12-18, BUGS #623): the size of a recruit: the last one a terminal of its role was given
-/// (`size` of the role), else the Maestro's.
-fn recruit_size(roles: &[Value], role: &Value, manager: &Value) -> Value {
-    let kept = roles.iter().find(|r| role.is_string() && r["id"] == *role).map(|r| &r["size"]).filter(|s| s[0].is_number() && s[1].is_number());
+/// (`size` of the role), else the Maestro's. Own (owner request 2026-12-23, BUGS #653): the size chosen for the panels
+/// (`defaultModSize`) comes first for a role that shows one.
+fn recruit_size(prefs: &Value, role: &Value, manager: &Value) -> Value {
+    if let Some(size) = mod_size(prefs, role) { return size; }
+    let kept = arr(prefs, "rolePresets").iter().find(|r| role.is_string() && r["id"] == *role).map(|r| &r["size"]).filter(|s| s[0].is_number() && s[1].is_number());
     let size = kept.unwrap_or(&manager["frame"][1]);
     json!({ "width": size[0], "height": size[1] })
 }
@@ -131,7 +139,7 @@ impl Management {
             "presets": presets, "roles": or(&prefs["rolePresets"], json!([])), "existingTerminalNames": arr(w, "nodes").iter().filter_map(terminal_of).map(|t| t["name"].clone()).collect::<Vec<_>>(), "home": self.home }))?;
         if !plan["roleId"].is_null() && !self.d.has_roles() { return refuse(409, "Assigning a role is not available in this version. Recruit without --role."); }
         let manager_node = Self::node_of(w, &m["id"]).cloned().unwrap_or(Value::Null);
-        let placed = self.ask("recruitFrame", json!({ "managerFrame": frame_of(&manager_node), "recruitSize": recruit_size(arr(&prefs, "rolePresets"), &plan["roleId"], &manager_node),
+        let placed = self.ask("recruitFrame", json!({ "managerFrame": frame_of(&manager_node), "recruitSize": recruit_size(&prefs, &plan["roleId"], &manager_node),
             "occupiedFrames": arr(w, "nodes").iter().filter(|n| **n != manager_node).map(frame_of).collect::<Vec<_>>(), "isCrossFloor": false, "isCrossWorkspace": false,
             // Own (BUGS #394): the shape recruits follow, and the Maestro's recruits so far (its connected terminals).
             "placement": or(&prefs["terminalPlacement"], json!("freeSpace")),
@@ -600,10 +608,14 @@ mod tests {
     // BUGS #623.
     #[test]
     fn a_recruit_takes_the_last_size_of_its_role_or_the_maestros() {
-        let roles = [json!({ "id": "r1", "size": [900, 700] }), json!({ "id": "r2" })];
+        let roles = json!({ "rolePresets": [{ "id": "r1", "size": [900, 700] }, { "id": "r2" }] });
         let maestro = json!({ "frame": [[0, 0], [640, 440]] });
         assert_eq!(super::recruit_size(&roles, &json!("r1"), &maestro), json!({ "width": 900, "height": 700 }));
         for role in [json!("r2"), json!("gone"), Value::Null] { assert_eq!(super::recruit_size(&roles, &role, &maestro), json!({ "width": 640, "height": 440 })); }
+        // BUGS #653: the size chosen for the panels, for a role that shows one only.
+        let chosen = json!({ "defaultModSize": { "width": 320, "height": 474 }, "rolePresets": [{ "id": "r1", "size": [900, 700], "mod": "Review", "mods": [{ "name": "Review" }] }, { "id": "r2", "size": [500, 400], "mod": null, "mods": [{ "name": "Review" }] }] });
+        assert_eq!(super::recruit_size(&chosen, &json!("r1"), &maestro), json!({ "width": 320, "height": 474 }));
+        assert_eq!(super::recruit_size(&chosen, &json!("r2"), &maestro), json!({ "width": 500, "height": 400 }));
     }
 
     // BUGS #298: what a card brought from Maestri carries empty (a null, false or {} place) is no remote place.

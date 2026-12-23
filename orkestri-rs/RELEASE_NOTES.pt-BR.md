@@ -6,6 +6,11 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.187 (2026-12-23)
+
+### New
+- Os mods têm um tamanho padrão só deles, separado do dos terminais: clique direito no mod, Padrões para Novos Elementos, Usar Este Tamanho nos Mods; ou em Configurações, Padrões dos itens, Terminais.
+
 ## 0.1.186 (2026-12-23)
 
 ### New

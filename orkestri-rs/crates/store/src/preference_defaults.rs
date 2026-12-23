@@ -49,6 +49,7 @@ pub fn preference_defaults() -> Map<String, Value> {
         "zoomStepPercent": null,                 // null: zoom moves through fixed levels
         "selectionIndicatorStyle": "dashedBorder",
         "defaultTerminalSize": { "width": 800, "height": 500 },
+        "defaultModSize": null,                  // Own (owner request 2026-12-23, BUGS #653): the size of a new terminal whose role shows a panel (a mod); null: the role's last one
         "defaultTerminalFontSize": 13,           // copied into a terminal when it is created
         "defaultTerminalFontFamily": null,       // null: the interface's own terminal font
         "defaultTerminalTheme": "system",        // 'system' follows the app's theme; 'dark' or 'light' fixes it
