@@ -27,6 +27,7 @@ pub fn preference_defaults() -> Map<String, Value> {
         "modules": { "drawing": true, "fileTree": true, "portal": true, "bands": true, "floors": true, "routines": true, "partituras": true, "tasks": true, "checklist": true, "calendar": true, "device": true, "git": true, "diff": true, "apiClient": true, "imageFlow": true, "bot": true, "design": true, "sketch": true, "lead": true },
         "simpleSidebar": "agents",                // Own (owner request 2026-11-20, BUGS #111): the simple view's sidebar lists 'agents' or 'workspaces'
         "coopFolded": [],                         // Own (owner request 2026-12-22, BUGS #638): the computers whose shared workspaces are folded away in the sidebar
+        "coopNames": {},                          // Own (owner request 2026-12-23, BUGS #642): what this person calls each of those computers, by which it is
         // Git hosts: the choice of each workspace, by its id
         "gitHosts": { "workspaces": {} },
         "canvasBackground": "grid",

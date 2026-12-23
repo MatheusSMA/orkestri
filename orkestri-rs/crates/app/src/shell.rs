@@ -27,6 +27,13 @@ enum Target {
     Workspace(Value),
     Group(Value),
     Folder(Value),
+    /// Own (BUGS #642): another computer whose workspaces are listed: which (`id`) and its name here.
+    Computer(Value),
+}
+
+/// The menu of computer `id`, called `name` here.
+pub fn computer_menu(app: &mut App, at: Pos2, id: &str, name: &str) {
+    app.shell.menu = Some((crate::menu::Menu::new(at), Target::Computer(json!({ "id": id, "name": name }))));
 }
 
 /// A box of one name (GroupDialog): what it makes or renames.
@@ -36,6 +43,7 @@ enum Naming {
     RenameGroup(String),
     NewFolder { group: Option<String>, after: Option<String> },
     RenameFolder(String),
+    RenameComputer(String),
 }
 
 enum Asking {
@@ -1245,6 +1253,7 @@ fn menus(app: &mut App, ui: &mut egui::Ui) {
             items[3].danger = true;
             items
         }
+        Target::Computer(_) => rows(&[x.get("rename")]),
         Target::Folder(_) => {
             let to = std::iter::once(Item::row(x.get("ungrouped"), 100)).chain(groups.iter().enumerate().map(|(k, g)| Item::row(g["name"].as_str().unwrap_or_default(), 101 + k))).collect();
             vec![Item::row(x.get("newWorkspaceRow"), 0), Item::sub(x.get("folderMoveTo"), to), Item::row(x.get("rename"), 2), Item::row(x.get("folderDelete"), 3).danger()]
@@ -1293,6 +1302,7 @@ fn menus(app: &mut App, ui: &mut egui::Ui) {
         (Target::Workspace(w), 13) => crate::coop::ui::ask_share(app, &id_of(&w), &name_of(&w)),
         (Target::Workspace(w), 14) => if let Some(c) = crate::coop::get() { c.forget(w["coop"]["key"].as_str().unwrap_or_default()); },
         (Target::Workspace(w), 12) => app.shell.asking = Some(Asking::Workspace(id_of(&w), name_of(&w))),
+        (Target::Computer(c), _) => app.shell.naming = Some((Naming::RenameComputer(id_of(&c)), name_of(&c), true)),
         (Target::Group(_) | Target::Folder(_), 0) => app.creating = true,
         (Target::Group(g), 1) => app.shell.naming = Some((Naming::NewFolder { group: Some(id_of(&g)), after: None }, x.get("rowNewFolder").to_owned(), true)),
         (Target::Group(g), 2) => app.shell.naming = Some((Naming::RenameGroup(id_of(&g)), name_of(&g), true)),
@@ -1355,11 +1365,19 @@ fn boxes_layer(app: &mut App, ui: &mut egui::Ui) {
             Naming::RenameGroup(_) => (x.get("rename"), x.get("save"), x.get("groupName")),
             Naming::NewFolder { .. } => (x.get("rowNewFolder"), x.get("create"), x.get("folderName")),
             Naming::RenameFolder(_) => (x.get("rename"), x.get("save"), x.get("folderName")),
+            Naming::RenameComputer(_) => (x.get("rename"), x.get("save"), if x.english { "Computer name" } else { "Nome do computador" }),
         };
         match boxes::name_box(app, ui, title, action, label, &mut name, &mut fresh) {
             Some(true) => {
                 let name = name.trim().to_owned();
+                if let Naming::RenameComputer(id) = &naming {
+                    let mut names = app.store.state.preferences["coopNames"].as_object().cloned().unwrap_or_default();
+                    names.insert(id.clone(), json!(name));
+                    let _ = app.store.set_preferences(json!({ "coopNames": names }));
+                    return;
+                }
                 let (call, args) = match &naming {
+                    Naming::RenameComputer(_) => return,
                     Naming::NewGroup => ("sidebar.createGroup", vec![json!(name)]),
                     Naming::RenameGroup(id) => ("sidebar.renameGroup", vec![json!(id), json!(name)]),
                     Naming::NewFolder { group, after } => ("sidebar.createFolder", vec![json!(name), json!(after), json!(group)]),

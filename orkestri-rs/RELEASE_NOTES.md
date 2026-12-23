@@ -22,6 +22,9 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.183 (2026-12-23)
 
+### New
+- Shared workspaces: right-click a computer in the sidebar to give it a name of your own.
+
 ### Fixes
 - Shared workspaces: two computers with the same name are no longer joined into one in the sidebar.
 - Shared workspaces: the simple view lists the ones you have not opened yet too, with "Open".

@@ -8,6 +8,9 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.183 (2026-12-23)
 
+### New
+- Espaços compartilhados: clique com o botão direito num computador da barra lateral para dar a ele o nome que quiser.
+
 ### Fixes
 - Espaços compartilhados: dois computadores com o mesmo nome não se juntam mais em um só na barra lateral.
 - Espaços compartilhados: o modo simples também lista os que você ainda não abriu, com "Abrir".

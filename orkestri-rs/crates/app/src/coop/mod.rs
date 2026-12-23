@@ -516,8 +516,10 @@ pub fn cell(id: &str) -> Option<crate::notebook::Live> {
 pub fn remote(w: &Value) -> Option<&str> { w["coop"]["host"].as_str() }
 /// Which computer that is, whatever it is called (BUGS #641).
 pub fn computer(w: &Value) -> Option<&str> { w["coop"]["computer"].as_str() }
-/// What computer `id` is called among `all`: its name, with a number when another before it has the same.
-pub fn called(all: &[Value], id: &str) -> String {
+/// What computer `id` is called among `all`: what this person named it (`names`, the preference `coopNames`), else its
+/// own name, with a number when another before it has the same.
+pub fn called(names: &Value, all: &[Value], id: &str) -> String {
+    if let Some(name) = names[id].as_str().filter(|n| !n.is_empty()) { return name.to_owned(); }
     let mut seen: Vec<(&str, &str)> = vec![];
     for one in all.iter().filter_map(|w| Some((computer(w)?, remote(w)?))) { if !seen.iter().any(|s| s.0 == one.0) { seen.push(one); } }
     let Some(at) = seen.iter().position(|s| s.0 == id) else { return String::new() };
@@ -533,7 +535,9 @@ mod tests {
     fn two_computers_of_one_name_are_two() {
         let w = |computer: &str, host: &str| serde_json::json!({ "coop": { "computer": computer, "host": host } });
         let all = [serde_json::json!({ "id": "local" }), w("a", "PC"), w("b", "PC"), w("a", "PC"), w("c", "Note")];
-        assert_eq!(["a", "b", "c", "gone"].map(|id| super::called(&all, id)), ["PC", "PC (2)", "Note", ""]);
+        let called = |names: serde_json::Value| ["a", "b", "c", "gone"].map(|id| super::called(&names, &all, id));
+        assert_eq!(called(serde_json::Value::Null), ["PC", "PC (2)", "Note", ""]);
+        assert_eq!(called(serde_json::json!({ "b": "Sala", "c": "" })), ["PC", "Sala", "Note", ""], "the person's own name (BUGS #642)");
     }
 
     /// BUGS #640: a picture of a note is found by its place's number, whatever stands around it.

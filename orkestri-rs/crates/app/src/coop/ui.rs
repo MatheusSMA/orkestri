@@ -259,7 +259,9 @@ pub fn settings(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     for g in c.guests() {
         let k = g.known();
         let (status, _) = word(app, &g.status());
-        if clicked(crate::ui::row(app, ui, f, &k.host, Some(&status), false, button(pick(app, "Esquecer", "Forget")))) { c.forget(&k.key); }
+        // One not reached yet lists no workspaces: it goes by its own name.
+        let host = Some(called(app, &k.computer())).filter(|n| !n.is_empty()).unwrap_or(k.host);
+        if clicked(crate::ui::row(app, ui, f, &host, Some(&status), false, button(pick(app, "Esquecer", "Forget")))) { c.forget(&k.key); }
     }
     let present = c.host.present();
     for (id, m) in c.host.book().members {
@@ -279,7 +281,7 @@ pub fn settings(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
 /// them away and back, kept in the preference `coopFolded`. Answers where it ends and whether they show.
 // ponytail: a computer is known by its name; two of the same name share a row.
 pub fn computer_row(app: &mut App, ui: &egui::Ui, left: f32, width: f32, y: f32, id: &str, count: usize) -> (f32, bool) {
-    let host = &super::called(&app.store.state.workspaces, id);
+    let host = &called(app, id);
     let t = app.theme;
     let folded: Vec<Value> = app.store.state.preferences["coopFolded"].as_array().cloned().unwrap_or_default();
     let open = !folded.iter().any(|h| h == id);
@@ -295,6 +297,7 @@ pub fn computer_row(app: &mut App, ui: &egui::Ui, left: f32, width: f32, y: f32,
     if !open { right -= draw::text(ui, right, mid - 7.0, 14.0, &count.to_string(), sans(10.0, 500.0), t.fg_muted, Align2::RIGHT_TOP, None) + 6.5; }
     let name = row.left() + 24.5 + 13.0 + 6.5;
     draw::text(ui, name, mid - 7.7, 15.4, host, sans(12.0, 600.0), if online { t.sidebar_fg } else { t.fg_muted }, Align2::LEFT_TOP, Some((right - name).max(0.0)));
+    if r.secondary_clicked() && let Some(at) = r.interact_pointer_pos() { crate::shell::computer_menu(app, at, id, host); }
     if r.clicked() {
         let mut next: Vec<Value> = folded.into_iter().filter(|h| h != id).collect();
         if open { next.push(id.into()); }
@@ -303,9 +306,12 @@ pub fn computer_row(app: &mut App, ui: &egui::Ui, left: f32, width: f32, y: f32,
     (row.bottom(), open)
 }
 
+/// What computer `id` is called here.
+fn called(app: &App, id: &str) -> String { super::called(&app.store.state.preferences["coopNames"], &app.store.state.workspaces, id) }
+
 /// The mark of a remote workspace at the right of its row: the computer it runs on. How much room it took.
 pub fn row_mark(app: &mut App, ui: &egui::Ui, w: &Value, right: f32, mid: f32) -> f32 {
-    let Some(host) = remote(w) else { return 0.0 };
+    let Some(host) = super::computer(w).map(|id| called(app, id)) else { return 0.0 };
     let t = app.theme;
     let online = w["coop"]["online"] == true;
     let r = Rect::from_center_size(Pos2::new(right - 7.0, mid), Vec2::splat(14.0));
@@ -323,7 +329,7 @@ pub fn card(app: &mut App, ui: &mut egui::Ui, card: &Card) -> bool {
     // Who may not see the files gets the placeholder in place of a tree that answers no.
     let files = w.is_some_and(|w| w["coop"]["caps"]["total"] == true || w["coop"]["caps"]["files"] == true);
     if ork_coop::policy::DRAWN.contains(&kind) && (kind != "fileTree" || files) { return false; }
-    let host = w.and_then(|w| remote(w)).unwrap_or_default().to_owned();
+    let host = w.and_then(super::computer).map(|id| called(app, id)).unwrap_or_default();
     let (t, z, r) = (app.theme, card.zoom, card.rect);
     draw::rounded(ui, r, 8.125 * z, t.bg, Stroke::new(z, t.border));
     if pictured(app, ui, card, kind) { return true; }
@@ -464,7 +470,8 @@ fn away(app: &App, ui: &egui::Ui, rect: Rect, g: &ork_coop::guest::Guest) {
     let t = app.theme;
     let painter = ui.painter().with_clip_rect(rect);
     painter.rect_filled(rect, 0.0, t.canvas_bg.gamma_multiply(0.55));
-    let host = g.known().host;
+    let k = g.known();
+    let host = Some(called(app, &k.computer())).filter(|n| !n.is_empty()).unwrap_or(k.host);
     let (title, line) = match &status {
         Status::Offline | Status::Connecting => (format!("{host} {}", pick(app, "está fora do ar", "is offline")), pick(app, "Reconectando sozinho. Ele precisa estar ligado, com o Orkestri aberto.", "Reconnecting by itself. It must be on, with Orkestri open.").to_owned()),
         other => (host, word(app, other).0),
