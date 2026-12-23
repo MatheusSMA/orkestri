@@ -724,6 +724,11 @@ fn pane_ui(s: &mut State, app: &mut App, ui: &mut egui::Ui, ws: &Value, l: &Layo
     }
     let card = cards::Card { workspace_id: wid, node, rect: r, zoom: 1.0, selected: focused };
     cards::paint(app, ui, &card);
+    // Own (BUGS #652): the card's X closes the pane (the only one: back to the canvas), never the card. The request was
+    // left for the canvas, which deleted the card once back there.
+    if cards::asked_delete(ui.ctx()).is_some() {
+        s.asked = Some(if many { Act::Close(i) } else { Act::Canvas(id.to_owned()) });
+    }
     if node["isRedacted"] == true && !matches!(kind_of(node), "band" | "textBlock") {
         // Desfocar: the content stays covered, as on the canvas; the eye uncovers it.
         let body = Rect::from_min_max(Pos2::new(r.left(), r.top() + crate::canvas::header_height(kind_of(node)) as f32), r.max);

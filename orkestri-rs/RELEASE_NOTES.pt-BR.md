@@ -12,6 +12,9 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 - As extensões agora se atualizam sozinhas quando o Orkestri abre. A que estiver em uso espera a próxima abertura, e a que pedir uma permissão nova continua esperando seu OK na Loja.
 - OpenRouter, GitLab, Airflow e Stripe agora se ajustam ao tamanho do card: em coluna quando ele é estreito, lado a lado quando é largo.
 
+### Fixes
+- No modo foco e na tela toda, o X agora só sai do modo. No modo fácil, ele fecha só o painel, ou volta para o canvas quando só há um. O terminal não é mais apagado.
+
 ### Extensions
 - orkestri.openrouter: OpenRouter 1.2 mostra de cara quanto você gastou hoje e quanto sobra, e depois onde foi o gasto.
 - orkestri.gitlab: GitLab 1.2 abre no pipeline mais novo e, quando ele falha, um botão mostra por quê.

@@ -137,13 +137,15 @@ pub fn shows_trash(app: &App) -> bool {
     app.store.state.preferences["cardCloseButtons"] != "x"
 }
 
-/// The X of a card's header at `rect` (none while only the trash is kept): pressed, the card goes as by its trash.
+/// The X of a card's header at `rect` (none while only the trash is kept): pressed, the card goes as by its trash. Own
+/// (owner request 2026-12-23, BUGS #652): in focus mode it only leaves the mode, in the simple view it only closes the
+/// pane (who draws the card there takes `asked_delete`).
 pub fn close_x(app: &mut App, ui: &egui::Ui, rect: egui::Rect, z: f32, node: &str) {
     if !shows_x(app) {
         return;
     }
     let t = app.theme;
-    let hit = ui.interact(rect, egui::Id::NULL.with(("card-close", node)), egui::Sense::click()).on_hover_text(if app.texts.english { "Close" } else { "Fechar" });
+    let hit = ui.interact(rect, egui::Id::NULL.with(("card-close", node)), egui::Sense::click()).on_hover_text(if app.focus.on() { crate::focus::leave_tip(app) } else if app.texts.english { "Close" } else { "Fechar" });
     if hit.hovered() {
         crate::draw::fill(ui, rect, 6.0 * z, t.bg_hover);
     }

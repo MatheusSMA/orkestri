@@ -1089,21 +1089,32 @@ pub fn caption_ink(ctx: &egui::Context) -> Color32 {
 /// stays under a backdrop and the system draws its buttons over the page. `ink`: the buttons' glyphs.
 pub fn window_bar(ui: &mut egui::Ui, window: Rect, ink: Color32) {
     title_strip(ui, window);
-    window_buttons(ui, window, ink);
+    window_buttons(ui, window, ink, None);
 }
 
 /// The window's own buttons (minimise, maximise, close), drawn as the system draws them over the 38 px strip.
 pub fn caption_buttons(app: &mut App, ui: &mut egui::Ui, window: Rect) {
-    window_buttons(ui, window, app.theme.fg);
+    window_buttons(ui, window, app.theme.fg, None);
 }
 
-fn window_buttons(ui: &mut egui::Ui, window: Rect, ink: Color32) {
+/// Own (owner request 2026-12-23, BUGS #652): the same in focus mode, where the X only leaves the mode: whether it was
+/// pressed.
+pub fn caption_buttons_in_focus(app: &mut App, ui: &mut egui::Ui, window: Rect) -> bool {
+    window_buttons(ui, window, app.theme.fg, Some(crate::focus::leave_tip(app)))
+}
+
+/// `leaves`: the X closes nothing and says this; the answer is whether it was pressed.
+fn window_buttons(ui: &mut egui::Ui, window: Rect, ink: Color32, leaves: Option<&str>) -> bool {
+    let mut left = false;
     let maximized = ui.ctx().input(|i| i.viewport().maximized.unwrap_or(false));
     let glyphs = ['\u{E921}', if maximized { '\u{E923}' } else { '\u{E922}' }, '\u{E8BB}'];
     for (i, glyph) in glyphs.into_iter().enumerate() {
         let rect = Rect::from_min_size(Pos2::new(window.right() - CAPTION_WIDTH + i as f32 * CAPTION_BUTTON, window.top()), Vec2::new(CAPTION_BUTTON, crate::theme::TITLEBAR_HEIGHT));
-        let response = ui.interact(rect, ui.scope_id().with(("caption", i)), Sense::click());
+        let mut response = ui.interact(rect, ui.scope_id().with(("caption", i)), Sense::click());
         let close = i == 2;
+        if let (true, Some(tip)) = (close, leaves) {
+            response = response.on_hover_text(tip);
+        }
         let (paper, ink) = match (close, response.is_pointer_button_down_on(), response.hovered()) {
             (true, true, _) => (Color32::from_rgb(0xf1, 0x70, 0x7a), Color32::WHITE),
             (true, false, true) => (Color32::from_rgb(0xc4, 0x2b, 0x1c), Color32::WHITE),
@@ -1133,6 +1144,10 @@ fn window_buttons(ui: &mut egui::Ui, window: Rect, ink: Color32) {
             }
         }
         if response.clicked() {
+            if close && leaves.is_some() {
+                left = true;
+                continue;
+            }
             let command = match i {
                 0 => egui::ViewportCommand::Minimized(true),
                 1 => egui::ViewportCommand::Maximized(!maximized),
@@ -1141,6 +1156,7 @@ fn window_buttons(ui: &mut egui::Ui, window: Rect, ink: Color32) {
             ui.ctx().send_viewport_cmd(command);
         }
     }
+    left
 }
 
 /// `.ork-notice`: a refused action, at 56 from the top of the main area in its middle, with the button that dismisses it.
@@ -1459,6 +1475,29 @@ pub const TERMINAL_ICONS: [&str; 39] = ["terminal", "sparkles", "brain", "shield
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // BUGS #652: in focus mode the window's X only leaves the mode; it closed Orkestri with every terminal in it.
+    #[test]
+    fn the_x_of_the_window_closes_nothing_in_focus_mode() {
+        use egui::{Event, PointerButton, RawInput, ViewportCommand};
+        let run = |leaves: Option<&str>| {
+            let ctx = egui::Context::default();
+            let window = Rect::from_min_size(Pos2::ZERO, Vec2::new(1280.0, 800.0));
+            let at = Pos2::new(1280.0 - 23.0, 19.0);
+            let (mut left, mut closed) = (false, false);
+            for (i, press) in [None, Some(true), Some(false)].into_iter().enumerate() {
+                let mut events = vec![Event::PointerMoved(at)];
+                events.extend(press.map(|pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers: Default::default() }));
+                let input = RawInput { screen_rect: Some(window), time: Some(i as f64 * 0.05), events, ..Default::default() };
+                let mut out = ctx.run_ui(input, |ui| left |= window_buttons(ui, window, Color32::WHITE, leaves));
+                out.textures_delta.clear();
+                closed |= out.viewport_output[&egui::ViewportId::ROOT].commands.contains(&ViewportCommand::Close);
+            }
+            (left, closed)
+        };
+        assert_eq!(run(Some("Sair do modo foco")), (true, false));
+        assert_eq!(run(None), (false, true), "outside it, it closes the window");
+    }
 
     fn ws(id: &str) -> Value {
         json!({ "workspace": { "id": id } })

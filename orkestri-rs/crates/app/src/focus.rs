@@ -4,7 +4,8 @@
 // back as it was (pan, zoom, selection) when the mode ends. The bars come back while the pointer is near their edge
 // (`reveal`): the top brings the card's title bar and, under it, the window's controls, the tool bar and the card's own
 // bar; the left brings the sidebar. One Escape stays the card's (its terminal, its page, its program); two within
-// DOUBLE_ESC end the mode, as do a double press on the title bar and the key again.
+// DOUBLE_ESC end the mode, as do a double press on the title bar, the key again and any X: the card's or the window's
+// (owner request 2026-12-23, BUGS #652: it never closes the card, nor Orkestri).
 use crate::App;
 use crate::settings::shortcuts as keymap;
 use eframe::egui::{self, Event, Id, Key, Order, PointerButton, Pos2, Rect, Sense, UiBuilder, Vec2};
@@ -39,6 +40,17 @@ pub struct Focus {
     left: bool,
     /// Held while focus mode is on: dropped, the hook goes.
     _hook: Option<hook::Hook>,
+}
+
+impl Focus {
+    pub fn on(&self) -> bool {
+        self.card.is_some()
+    }
+}
+
+/// What an X says in focus mode.
+pub fn leave_tip(app: &App) -> &'static str {
+    crate::cards::tools::pick(app, "Sair do modo foco", "Leave focus mode")
 }
 
 /// A card painted last frame (`cards::paint`): its workspace and node, its title bar on screen, whether it is selected.
@@ -205,6 +217,8 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, window: Rect) -> bool {
     leave |= !full && grow >= 1.0 && pressed_out;
     app.canvas.paper(app, w, &node, r, 1.0, true);
     crate::cards::paint(app, w, &crate::cards::Card { workspace_id: &wid, node: &node, rect: r, zoom: 1.0, selected: true });
+    // Own (BUGS #652): the card's X leaves the mode. The request was left for the canvas, which deleted the card once back.
+    leave |= crate::cards::asked_delete(&ctx).is_some();
     // A page or a program's window at the window's edge would keep the pointer from Orkestri: a strip of paper stays
     // (at the top only when no address bar is there).
     if matches!(kind.as_str(), "portal" | "appWindow") {
@@ -243,7 +257,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, window: Rect) -> bool {
         // window a glyph alone would not cut it).
         let caption = Rect::from_min_size(Pos2::new(band.right() - crate::shell::CAPTION_WIDTH, band.top()), Vec2::new(crate::shell::CAPTION_WIDTH, crate::theme::TITLEBAR_HEIGHT));
         crate::draw::glass(&bars, caption, &t);
-        crate::shell::caption_buttons(app, &mut bars, band);
+        leave |= crate::shell::caption_buttons_in_focus(app, &mut bars, band);
         leave |= crate::canvas::focus::bars(app, &mut bars, band, &id, ws["simpleView"]["mode"] == "simple");
     }
     if left > 0.0 {

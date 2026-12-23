@@ -26,6 +26,9 @@ outside a bullet list, or an extension bullet without its id.
 - Extensions now update themselves when Orkestri opens. One that is in use waits for the next start, and one that asks for a new permission still waits for your yes in the store.
 - OpenRouter, GitLab, Airflow and Stripe now fit the card: stacked when it is narrow, side by side when it is wide.
 
+### Fixes
+- In focus mode and full window, the X now only leaves the mode. In the simple view it closes only the pane, or goes back to the canvas when there is just one. It no longer deletes the terminal.
+
 ### Extensions
 - orkestri.openrouter: OpenRouter 1.2 shows what you spent today and what is left in one look, then where it went.
 - orkestri.gitlab: GitLab 1.2 opens on the newest pipeline, and when it fails one button shows why.
