@@ -1,0 +1,26 @@
+{
+  "id": "orkestri.stripe",
+  "name": "Stripe",
+  "version": "1.0.0",
+  "publisher": "orkestri",
+  "author": "Stripe",
+  "authorUrl": "https://docs.stripe.com/api",
+  "description": "A card with your Stripe account: today's sales, this month, what subscriptions bring in a month, the balance, a bar for each of the last 30 days and the latest payments, with why one failed. Disputes to answer and late subscriptions come first. It only reads, with a restricted key that stays on this computer. Not made or endorsed by Stripe.",
+  "minAppVersion": "0.1.102",
+  "icon": "icon.png",
+  "kinds": [
+    "app"
+  ],
+  "permissions": [],
+  "agents": false,
+  "contributes": {
+    "apps": [
+      {
+        "id": "stripe",
+        "name": "Stripe",
+        "icon": "chart-column",
+        "page": "page/index.html"
+      }
+    ]
+  }
+}

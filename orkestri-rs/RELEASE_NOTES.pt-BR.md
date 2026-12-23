@@ -15,6 +15,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 - orkestri.openrouter: OpenRouter 1.2 mostra de cara quanto você gastou hoje e quanto sobra, e depois onde foi o gasto.
 - orkestri.gitlab: GitLab 1.2 abre no pipeline mais novo e, quando ele falha, um botão mostra por quê.
 - orkestri.airflow: Airflow 1.2 tem uma lista mais simples e, quando uma execução falha, um botão abre o log da tarefa que quebrou.
+- orkestri.stripe: Stripe é nova: vendas de hoje, saldo, assinaturas e últimos pagamentos em um card. Ela só lê, não mexe em nada.
 
 ## 0.1.185 (2026-12-23)
 

@@ -29,6 +29,7 @@ outside a bullet list, or an extension bullet without its id.
 - orkestri.openrouter: OpenRouter 1.2 shows what you spent today and what is left in one look, then where it went.
 - orkestri.gitlab: GitLab 1.2 opens on the newest pipeline, and when it fails one button shows why.
 - orkestri.airflow: Airflow 1.2 has a simpler list, and when a run fails one button opens the log of the task that broke.
+- orkestri.stripe: Stripe is new: today's sales, the balance, subscriptions and the latest payments in one card. It only reads.
 
 ## 0.1.185 (2026-12-23)
 

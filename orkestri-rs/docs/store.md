@@ -1314,6 +1314,10 @@ inside shapes, redo.
 - `orkestri.openrouter` (`extensions-samples/orkestri.openrouter`): a page app, no agents. OpenRouter answers any
   origin. An API key gives `/api/v1/key` (limit, usage, free tier) and `/credits`; a management key adds `/keys`
   (every key's spend and limit) and `/activity` (usage by model, last 30 days); `/models` is the pinned models' prices.
+- `orkestri.stripe` (`extensions-samples/orkestri.stripe`, owner 2026-12-23, BUGS #650): a page app, no agents. Stripe's
+  `/v1` answers any origin, so the page calls it with a restricted key, `GET` only; it refuses `sk_live_`. Sales are the
+  balance transactions whose `reporting_category` is `charge` (and `charge_failure`), summed by local day; `Stripe-Version`
+  is pinned in the page. Its README lists the permissions.
 - `orkestri.airflow` (`extensions-samples/orkestri.airflow`): a web app, because Airflow sends no CORS headers and a page
   has no fetch bridge. `server.py` (standard library; the computer's Python 3 or the pinned embeddable one) serves the
   page and forwards `/af/api/*` and `/af/auth/token` to the Airflow the page names, only with the card's token and its

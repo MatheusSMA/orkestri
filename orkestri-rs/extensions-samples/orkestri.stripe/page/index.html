@@ -1,0 +1,275 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Stripe</title>
+<style>
+/* Orkestri gives its theme as --ork-* (BUGS #617); the fallbacks are for a plain browser. */
+:root { --bg: var(--ork-bg, #1c1c1e); --panel: var(--ork-panel, #29292c); --hover: var(--ork-hover, #ffffff0f); --fg: var(--ork-fg, #f5f5f7);
+  --muted: var(--ork-muted, #a1a1a8); --line: var(--ork-line, #3a3a3e); --accent: var(--ork-accent, #7c6cf0); --ok: var(--ork-ok, #30d158);
+  --bad: var(--ork-bad, #ff453a); --warn: var(--ork-warn, #ff9f0a); --run: #4d9fff; --off: #8e8e93; color-scheme: dark; }
+@media (prefers-color-scheme: light) { :root { --bg: var(--ork-bg, #f6f6f7); --panel: var(--ork-panel, #fff); --hover: var(--ork-hover, #0000000d);
+  --fg: var(--ork-fg, #1d1d1f); --muted: var(--ork-muted, #6e6e73); --line: var(--ork-line, #e2e2e6); --ok: var(--ork-ok, #28a745); --run: #1f7ae0; color-scheme: light; } }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); font: 13.5px/1.45 "Geist", system-ui, "Segoe UI", sans-serif; -webkit-font-smoothing: antialiased; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { border: 0; border-radius: 9px; background: var(--panel); padding: 7px 14px; cursor: pointer; font-weight: 500; white-space: nowrap; transition: background .15s, filter .15s, color .15s; }
+button:hover { background: color-mix(in srgb, var(--fg) 12%, var(--panel)); }
+button.main { background: var(--accent); color: #fff; font-weight: 600; } button.main:hover { filter: brightness(1.12); }
+button.icon { display: inline-grid; place-items: center; width: 32px; height: 32px; padding: 0; flex: none; background: none; color: var(--muted); }
+button.icon:hover { background: var(--hover); color: var(--fg); }
+button:focus-visible, [tabindex]:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+svg.i { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; display: block; }
+input, textarea { width: 100%; background: var(--panel); border: 1px solid transparent; border-radius: 9px; padding: 8px 11px; }
+input:focus, textarea:focus { outline: 0; border-color: var(--accent); }
+::placeholder { color: var(--muted); }
+.page { max-width: 780px; margin: 0 auto; padding: 14px 20px 28px; }
+.top { display: flex; align-items: center; gap: 4px; min-height: 34px; margin-bottom: 14px; }
+.top h1 { font-size: 15px; font-weight: 600; margin: 0; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.muted { color: var(--muted); } .err { color: var(--bad); } .num { font-variant-numeric: tabular-nums; }
+.cut { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.panel { background: var(--panel); border-radius: 16px; padding: 18px 20px; margin-bottom: 12px; }
+.seg { display: inline-flex; background: var(--panel); border-radius: 10px; padding: 3px; gap: 2px; }
+.seg button { background: none; border-radius: 8px; padding: 4px 12px; color: var(--muted); }
+.seg button:hover { color: var(--fg); }
+.seg button.on { background: color-mix(in srgb, var(--fg) 14%, var(--panel)); color: var(--fg); }
+.seg b { font-weight: 600; margin-left: 4px; font-variant-numeric: tabular-nums; }
+.form { max-width: 380px; margin: 6vh auto 0; display: flex; flex-direction: column; gap: 14px; }
+.form h2 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: -.01em; } .form p { margin: -8px 0 4px; color: var(--muted); }
+.form label { display: flex; flex-direction: column; gap: 6px; font-weight: 500; } .form small { color: var(--muted); font-size: 12px; font-weight: 400; }
+.form button.main { padding: 9px 14px; }
+.hero { padding: 4px 2px 22px; }
+.hero .what { color: var(--muted); display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.big { font-size: clamp(38px, 11vw, 56px); font-weight: 650; letter-spacing: -.03em; line-height: 1.12; font-variant-numeric: tabular-nums; margin: 2px 0 14px; }
+.big small { font-size: 16px; font-weight: 400; letter-spacing: 0; color: var(--muted); }
+.under { display: flex; justify-content: space-between; flex-wrap: wrap; gap: 2px 14px; margin-top: 9px; color: var(--muted); }
+.under b { color: var(--fg); font-weight: 600; font-variant-numeric: tabular-nums; }
+.three { display: grid; grid-template-columns: repeat(3, 1fr); padding: 16px 0; }
+.three > div { padding: 0 20px; min-width: 0; } .three > div + div { border-left: 1px solid var(--line); }
+.three b { display: block; font-size: 21px; font-weight: 600; letter-spacing: -.01em; font-variant-numeric: tabular-nums; margin-top: 1px; }
+.three small { color: var(--muted); font-size: 12.5px; }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
+.head h2 { font-size: 13.5px; font-weight: 600; margin: 0; }
+.head .seg { background: color-mix(in srgb, var(--bg) 60%, transparent); }
+.chart { display: flex; align-items: flex-end; gap: 3px; height: 84px; }
+.chart div { flex: 1; min-width: 2px; border-radius: 4px; background: color-mix(in srgb, var(--accent) 50%, transparent); }
+.chart div:hover, .chart .today { background: var(--accent); }
+.chart .zero { background: color-mix(in srgb, var(--fg) 11%, transparent); }
+.ends { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; margin-top: 7px; }
+.more { background: none; color: var(--muted); padding: 6px 0 0; } .more:hover { background: none; color: var(--fg); }
+@media (max-width: 420px) { .three > div { padding: 0 12px; } .three b { font-size: 16px; } }
+.chip { border-radius: 99px; padding: 1px 9px; font-size: 12px; font-weight: 500; margin-left: 8px; color: var(--warn); background: color-mix(in srgb, var(--warn) 16%, transparent); }
+.todo { display: flex; align-items: center; gap: 10px; padding: 11px 14px; margin-bottom: 12px; border-radius: 12px; color: var(--fg); text-decoration: none; background: color-mix(in srgb, var(--warn) 15%, var(--panel)); }
+.todo svg { color: var(--warn); } .todo:hover { filter: brightness(1.08); }
+.pay { display: grid; grid-template-columns: 18px minmax(0, 1fr) auto; align-items: center; gap: 1px 11px; padding: 8px; margin: 0 -8px; border-radius: 9px; color: inherit; text-decoration: none; }
+.pay:hover { background: var(--hover); } .pay > svg { grid-row: 1 / 3; color: var(--tone); }
+.pay b { font-weight: 500; } .pay .num { text-align: right; } .pay small { font-size: 12px; color: var(--muted); } .pay .gone { text-decoration: line-through; color: var(--muted); }
+code { background: var(--panel); border-radius: 6px; padding: 1px 6px; font-size: 12px; user-select: all; }
+.form a { color: var(--accent); }
+.codes { display: flex; flex-wrap: wrap; gap: 5px; }
+</style>
+</head>
+<body>
+<div class="page">
+<div class="top"><h1>Stripe<span id="test" class="chip" hidden>modo de teste</span></h1><span id="curs" class="seg" hidden></span><button class="icon" id="refresh" title="Atualizar"></button><button class="icon" id="gear" title="Chave de acesso"></button></div>
+<form id="cfg" class="form" hidden>
+  <h2>Conectar ao Stripe</h2><p>Veja quanto vendeu hoje e quanto tem para receber.</p>
+  <label>Chave restrita <input id="k" type="password" placeholder="rk_live_…" autocomplete="off" spellcheck="false"></label>
+  <span id="no" class="err" hidden></span>
+  <button class="main">Salvar</button>
+  <small class="muted">Crie a chave em <a href="https://dashboard.stripe.com/apikeys" target="_blank" rel="noreferrer">Chaves de API</a>, com permissões personalizadas. Procure por estas quatro e marque só Leitura:</small>
+  <span class="codes"><code>balance_read</code><code>charge_read</code><code>subscription_read</code><code>dispute_read</code></span>
+  <small class="muted">A chave fica só neste computador. Este card só lê: não cobra, não devolve e não muda nada.</small>
+</form>
+<main id="out"></main>
+</div>
+<script>
+const API = 'https://api.stripe.com/v1/', VERSION = '2026-12-16.endive';
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+// Stripe counts in the currency's smallest unit; these have none, or three places (docs.stripe.com/currencies).
+const ZERO = new Set('bif clp djf gnf jpy kmf krw mga pyg rwf vnd vuv xaf xof xpf'.split(' ')), THREE = new Set('bhd jod kwd omr tnd'.split(' '));
+const money = (n, cur) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: cur.toUpperCase() }).format(n / (ZERO.has(cur) ? 1 : THREE.has(cur) ? 1000 : 100));
+const plural = (n, one, many) => `${new Intl.NumberFormat('pt-BR').format(n)} ${n === 1 ? one : many}`;
+const day = (t) => new Date(t).toLocaleDateString('pt-BR', { day: 'numeric', month: 'short' }).replace('.', '');
+const hm = (t) => new Date(t).toLocaleTimeString('pt-BR', { hour: '2-digit', minute: '2-digit' });
+const midnight = (back = 0) => { const d = new Date(); d.setHours(0, 0, 0, 0); d.setDate(d.getDate() - back); return +d; };
+const when = (t) => t >= midnight() ? hm(t) : t >= midnight(1) ? `ontem, ${hm(t)}` : day(t);
+// Lucide glyphs (ISC), as in the rest of Orkestri.
+const ICON = { refresh: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8M21 3v5h-5M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16M8 16H3v5"/>',
+  gear: '<path d="M20 7h-9M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>', ok: '<circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/>',
+  bad: '<circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/>', wait: '<circle cx="12" cy="12" r="10"/><path d="M12 6v6l4 2"/>', back: '<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  alert: '<path d="m21.7 18-8-14a2 2 0 0 0-3.4 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.7-3M12 9v4M12 17h.01"/>' };
+const icon = (n) => `<svg class="i" viewBox="0 0 24 24">${ICON[n]}</svg>`;
+$('#refresh').innerHTML = icon('refresh'); $('#gear').innerHTML = icon('gear');
+
+const keyOf = () => localStorage.getItem('stripe.key') || '';
+let balance = null, rows = [], full = true, charges = null, subs = null, subsAt = 0, disputes = null, errors = [], missing = [];
+let cur = localStorage.getItem('stripe.currency') || '', all = false;
+
+// Only ever reads: every call is a GET.
+async function get(path, params = {}) {
+  let r;
+  try { r = await fetch(`${API}${path}?${new URLSearchParams(params)}`, { headers: { Authorization: `Bearer ${keyOf()}`, 'Stripe-Version': VERSION } }); } catch { throw new Error('Sem conexão com o Stripe.'); }
+  const j = await r.json().catch(() => ({}));
+  if (r.ok) return j;
+  if (r.status === 403) throw Object.assign(new Error('sem permissão'), { denied: true });
+  throw new Error(r.status === 401 ? 'A chave não foi aceita. Confira em Chave de acesso.' : r.status === 429 ? 'O Stripe pediu para esperar um pouco. Tento de novo em 2 minutos.' : j.error?.message || `O Stripe respondeu ${r.status}.`);
+}
+// ponytail: 1000 of a list at most; past that the page says the sum is partial. Stripe's reports would lift it.
+async function list(path, params, stop = () => false) {
+  const got = [];
+  for (let after; got.length < 1000;) {
+    const p = await get(path, { limit: 100, ...params, ...(after ? { starting_after: after } : {}) });
+    for (const x of p.data) { if (stop(x)) return { got, whole: true }; got.push(x); }
+    if (!p.has_more || !p.data.length) return { got, whole: true };
+    after = p.data.at(-1).id;
+  }
+  return { got, whole: false };
+}
+
+// --- The sums
+// A sale is what the customer paid, before Stripe's fee; a bank debit that bounces later is taken back.
+const sale = (r) => ['charge', 'charge_failure'].includes(r.reporting_category);
+const sum = (l) => l.reduce((a, r) => a + r.amount, 0);
+const between = (from, to = Infinity) => rows.filter((r) => r.currency === cur && r.created * 1000 >= from && r.created * 1000 < to);
+const MONTHS = { day: 12 / 365, week: 12 / 52, month: 1, year: 12 };
+// What the subscriptions bring in a month, as Stripe counts it: active and past due, no trials, no metered prices.
+// Discounts and prices in tiers are left out (the tooltip says so).
+function monthly() {
+  let v = 0, n = 0;
+  for (const s of subs || []) {
+    if (!['active', 'past_due'].includes(s.status) || s.currency !== cur) continue;
+    n++;
+    for (const { price: p, quantity } of s.items.data) {
+      if (p?.recurring && p.recurring.usage_type !== 'metered') v += Number(p.unit_amount_decimal ?? p.unit_amount ?? 0) * (quantity ?? 1) / (MONTHS[p.recurring.interval] * p.recurring.interval_count);
+    }
+  }
+  return { v: Math.round(v), n };
+}
+function currencies() {
+  const n = {};
+  for (const b of [...(balance?.available || []), ...(balance?.pending || [])]) n[b.currency] ??= 0;
+  for (const s of subs || []) n[s.currency] ??= 0;
+  for (const r of rows) n[r.currency] = (n[r.currency] || 0) + 1;
+  return Object.keys(n).sort((a, b) => n[b] - n[a]);
+}
+
+// --- What the page shows, from the most to the least asked: today, what needs you, the money, the days, the payments.
+const dash = (p) => `https://dashboard.stripe.com/${balance?.livemode === false ? 'test/' : ''}${p}`;
+const out = (cls, href, body, tip = '') => `<a class="${cls}" href="${esc(dash(href))}" target="_blank" rel="noreferrer" title="${esc(tip)}">${body}</a>`;
+function hero() {
+  const today = between(midnight()).filter(sale), before = between(midnight(1), midnight()).filter(sale), n = today.filter((r) => r.amount > 0).length;
+  return `<section class="hero"><div class="what"><span>Vendas de hoje</span></div><div class="big">${money(sum(today), cur)}</div>
+    <div class="under"><span>${n ? `<b>${plural(n, 'pagamento', 'pagamentos')}</b>` : 'Nenhum pagamento ainda'}</span><span>Ontem <b>${money(sum(before), cur)}</b></span></div></section>`;
+}
+function todo() {
+  const open = (disputes || []).filter((d) => ['needs_response', 'warning_needs_response'].includes(d.status));
+  const due = Math.min(...open.map((d) => d.evidence_details?.due_by || Infinity)), late = (subs || []).filter((s) => s.status === 'past_due').length;
+  return (open.length ? out('todo', 'disputes', `${icon('alert')}<span>${plural(open.length, 'contestação', 'contestações')} para responder${due < Infinity ? ` até ${day(due * 1000)}` : ''}</span>`) : '')
+    + (late ? out('todo', 'subscriptions?status=past_due', `${icon('alert')}<span>${plural(late, 'assinatura', 'assinaturas')} com pagamento atrasado</span>`) : '');
+}
+function three() {
+  const cells = [], of = (l) => (l || []).filter((b) => b.currency === cur).reduce((a, b) => a + b.amount, 0), first = new Date(midnight()).setDate(1);
+  if (balance) cells.push(['Este mês', money(sum(between(first).filter(sale)), cur), full ? 'em vendas' : 'últimos 1000 lançamentos', '']);
+  const m = monthly();
+  if (m.n) cells.push(['Assinaturas', money(m.v, cur), `por mês, ${plural(m.n, 'ativa', 'ativas')}`, 'Sem contar descontos, períodos de teste e preços por uso ou por faixa']);
+  if (balance) { const soon = of(balance.pending); cells.push(['Saldo', money(of(balance.available), cur), soon ? `mais ${money(soon, cur)} a liberar` : 'disponível', 'Já sem as taxas do Stripe']); }
+  return cells.length ? `<section class="panel three" style="grid-template-columns:repeat(${cells.length},1fr)">${cells.map(([n, v, s, t]) => `<div title="${t}"><small>${n}</small><b>${v}</b><small>${s}</small></div>`).join('')}</section>` : '';
+}
+function chart() {
+  if (!balance) return '';
+  const days = Array.from({ length: 30 }, (_, i) => { const t = midnight(29 - i); return { t, v: sum(between(t, midnight(28 - i)).filter(sale)) }; });
+  const max = Math.max(...days.map((d) => d.v), 1), back = -sum(between(days[0].t).filter((r) => r.reporting_category === 'refund'));
+  return `<section class="panel"><div class="head"><h2>Últimos 30 dias</h2><span class="muted num">${money(days.reduce((a, d) => a + d.v, 0), cur)}${back > 0 ? ` · ${money(back, cur)} devolvidos` : ''}</span></div>
+    <div class="chart">${days.map((d, i) => `<div class="${d.v <= 0 ? 'zero' : i === 29 ? 'today' : ''}" style="height:${Math.max(4, d.v / max * 100)}%" title="${day(d.t)}: ${money(d.v, cur)}"></div>`).join('')}</div>
+    <div class="ends"><span>${day(days[0].t)}</span><span>hoje</span></div></section>`;
+}
+const WHY = { insufficient_funds: 'sem saldo no cartão', expired_card: 'cartão vencido', incorrect_cvc: 'código de segurança errado', invalid_cvc: 'código de segurança errado', incorrect_number: 'número do cartão errado',
+  authentication_required: 'faltou confirmar no banco', processing_error: 'erro ao processar', lost_card: 'cartão bloqueado', stolen_card: 'cartão bloqueado', fraudulent: 'suspeita de fraude', highest_risk_level: 'barrado por risco de fraude' };
+function stateOf(c) {
+  if (c.status === 'failed') return ['bad', 'var(--bad)', `Falhou: ${WHY[c.outcome?.reason] || WHY[c.failure_code] || 'recusado pelo banco'}`];
+  if (c.status === 'pending') return ['wait', 'var(--warn)', 'Aguardando confirmação'];
+  if (c.disputed) return ['alert', 'var(--warn)', 'Contestado'];
+  if (c.refunded) return ['back', 'var(--off)', 'Devolvido'];
+  if (c.amount_refunded) return ['ok', 'var(--ok)', `${money(c.amount_refunded, c.currency)} devolvidos`];
+  if (!c.captured) return ['wait', 'var(--warn)', 'Autorizado, falta capturar'];
+  return ['ok', 'var(--ok)', ''];
+}
+function payments() {
+  if (!charges) return '';
+  const lines = (all ? charges : charges.slice(0, 6)).map((c) => {
+    const [i, tone, say] = stateOf(c), b = c.billing_details || {}, id = typeof c.payment_intent === 'string' ? c.payment_intent : c.id;
+    return out(`pay" style="--tone:${tone}`, `payments/${id}`, `${icon(i)}<b class="cut">${esc(b.name || b.email || c.description || 'Sem nome')}</b><b class="num${c.refunded || c.status === 'failed' ? ' gone' : ''}">${money(c.amount, c.currency)}</b>
+      <small class="cut">${esc(say || c.description || b.email || 'Pago')}</small><small class="num">${when(c.created * 1000)}</small>`, c.status === 'failed' ? c.outcome?.seller_message || c.failure_message || '' : 'Abrir no Stripe');
+  });
+  return `<section class="panel"><div class="head" style="margin-bottom:6px"><h2>Últimos pagamentos</h2></div>${lines.join('') || '<div class="muted">Nenhum pagamento ainda.</div>'}
+    ${charges.length > 6 ? `<button class="more" data-all>${all ? 'Mostrar menos' : 'Ver mais'}</button>` : ''}</section>`;
+}
+function draw() {
+  const setup = !$('#cfg').hidden, known = currencies();
+  if (!known.includes(cur)) cur = known[0] || 'brl';
+  $('#test').hidden = balance?.livemode !== false;
+  $('#curs').hidden = setup || known.length < 2;
+  $('#curs').innerHTML = known.slice(0, 4).map((c) => `<button data-cur="${esc(c)}" class="${c === cur ? 'on' : ''}">${esc(c.toUpperCase())}</button>`).join('');
+  $('#out').hidden = setup;
+  $('#out').innerHTML = errors.map((e) => `<p class="err" style="margin:0 2px 12px">${esc(e)}</p>`).join('') + (balance ? hero() : '') + todo() + three() + chart() + payments()
+    + (missing.length ? `<p class="muted" style="margin:0 2px">Esta chave não mostra tudo. Falta marcar Leitura em: ${missing.map((m) => `<code>${m}</code>`).join(' ')}</p>` : '')
+    || '<p class="muted">Carregando…</p>';
+}
+function setup(on) {
+  $('#cfg').hidden = !on; $('#no').hidden = true;
+  if (on) $('#k').value = keyOf();
+  draw();
+}
+
+// --- Data
+let asked = 0;
+async function load() {
+  if (!keyOf()) return setup(true);
+  const mine = ++asked, bad = new Set(), no = new Set();
+  const take = (perm, p) => p.catch((e) => { e.denied ? no.add(perm) : bad.add(e.message); return null; });
+  // The month so far or 30 days, whichever is longer. Once read, only what is newer is asked for.
+  const from = Math.min(midnight(29), new Date(midnight()).setDate(1)), seen = new Set(rows.map((r) => r.id));
+  const [b, tx, ch, su, di] = await Promise.all([
+    take('balance_read', get('balance')),
+    take('balance_read', list('balance_transactions', { 'created[gte]': Math.floor(from / 1000) }, (r) => seen.has(r.id))),
+    take('charge_read', get('charges', { limit: 30 })),
+    Date.now() - subsAt > 10 * 60e3 ? take('subscription_read', list('subscriptions', {})) : { got: subs },
+    take('dispute_read', list('disputes', {}, (d) => d.created * 1000 < midnight(120))),
+  ]);
+  if (mine !== asked) return;
+  balance = b && tx ? b : null; charges = ch?.data || null; disputes = di?.got || null; errors = [...bad]; missing = [...no];
+  if (su?.got && su.got !== subs) { subs = su.got; subsAt = Date.now(); }
+  if (tx) { rows = [...tx.got, ...rows].filter((r) => r.created * 1000 >= from); full = tx.whole && (full || !seen.size); }
+  $('#refresh').title = `Atualizado às ${hm(Date.now())}`;
+  draw();
+}
+function forget() { balance = charges = subs = disputes = null; rows = []; full = true; subsAt = 0; errors = []; missing = []; }
+
+$('#gear').onclick = () => setup($('#cfg').hidden);
+$('#refresh').onclick = () => { subsAt = 0; load(); };
+$('#cfg').onsubmit = (e) => {
+  e.preventDefault();
+  const k = $('#k').value.trim();
+  // A live secret key can move money: this page never keeps one.
+  const no = /^sk_live_/.test(k) ? 'Essa é a chave secreta, que pode tudo na conta. Crie uma chave restrita (rk_live_…), só de leitura.' : k && !/^(rk_(live|test)|sk_test)_/.test(k) ? 'A chave começa com rk_live_ ou rk_test_.' : '';
+  $('#no').textContent = no; $('#no').hidden = !no;
+  if (no) return;
+  if (k !== keyOf()) { localStorage.setItem('stripe.key', k); forget(); }
+  setup(false);
+  load();
+};
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-cur],[data-all]');
+  if (!t) return;
+  if (t.dataset.cur) { cur = t.dataset.cur; localStorage.setItem('stripe.currency', cur); } else all = !all;
+  draw();
+});
+setInterval(() => { if (!document.hidden && $('#cfg').hidden) load(); }, 2 * 60e3);
+load();
+</script>
+</body>
+</html>
