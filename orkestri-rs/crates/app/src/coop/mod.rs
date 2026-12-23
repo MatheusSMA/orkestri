@@ -167,6 +167,55 @@ pub fn landed(to: &str) -> Vec<Landed> {
     *all = rest;
     mine
 }
+/// The terminals of this computer sized by who uses them from another (BUGS #635): the last one to use it sizes it.
+static SIZED: Mutex<std::collections::BTreeSet<String>> = Mutex::new(std::collections::BTreeSet::new());
+/// Whether terminal `id` keeps the size someone elsewhere gave it: until they stop watching it.
+pub fn sized(id: &str, manager: &Manager) -> bool {
+    let mut sized = SIZED.lock().unwrap();
+    sized.contains(id) && (manager.watched(id) || !sized.remove(id))
+}
+/// It is used here again: its card sizes it.
+pub fn unsize(id: &str) { SIZED.lock().unwrap().remove(id); }
+/// Terminal `id` of another computer sized to where it is shown here.
+pub fn size(id: &str, cols: usize, rows: usize) {
+    if let (Some(guest), Some((workspace, _))) = (of(id), place("")) { guest.act(&workspace, id, json!({ "size": [cols, rows] })); }
+}
+
+/// What terminal `id` of another computer reaches, as `orkestri list` there says it (BUGS #636): the last that came, asked
+/// for again 2 s after. None: a terminal of this computer.
+pub fn targets(id: &str) -> Option<Value> {
+    static LAST: Mutex<Option<(String, Option<std::time::Instant>, Value)>> = Mutex::new(None);
+    let guest = of(id)?;
+    let (workspace, _) = place("")?;
+    let mut last = LAST.lock().unwrap();
+    if last.as_ref().is_none_or(|l| l.0 != id) { *last = Some((id.to_owned(), Some(std::time::Instant::now() - std::time::Duration::from_secs(3)), Value::Null)); }
+    let l = last.as_mut()?;
+    // None while it is asked for, and for good once refused (an older Orkestri there).
+    if l.1.is_some_and(|at| at.elapsed().as_secs() >= 2) {
+        l.1 = None;
+        let id = id.to_owned();
+        std::thread::spawn(move || {
+            let answer = guest.ask(&workspace, &id, json!({ "targets": true }));
+            if let Some(l) = LAST.lock().unwrap().as_mut().filter(|l| l.0 == id) {
+                match answer {
+                    Ok(v) => (l.1, l.2) = (Some(std::time::Instant::now()), v),
+                    Err(e) if e.starts_with("coop: ") => l.1 = Some(std::time::Instant::now()),
+                    Err(_) => {}
+                }
+            }
+            if let Some(c) = get() { c.side.wake(); }
+        });
+    }
+    Some(l.2.clone())
+}
+/// What a terminal reaches, for another computer: names and ids, nothing of a blurred card.
+fn names_only(reach: Value, document: &Value) -> Value {
+    let blurred: Vec<&Value> = document["nodes"].as_array().into_iter().flatten().filter(|n| n["isRedacted"] == true).flat_map(|n| [&n["id"], &n["content"]["terminal"]["id"]]).filter(|i| i.is_string()).collect();
+    let rows = |k: &str| reach[k].as_array().into_iter().flatten().filter(|r| !blurred.contains(&&r["id"]) && !blurred.contains(&&r["target"]))
+        .map(|r| json!({ "id": r["id"], "name": r["name"], "kind": r["kind"], "target": r["target"], "members": if blurred.is_empty() { r["members"].clone() } else { Value::Null } })).collect::<Vec<_>>();
+    json!({ "terminals": rows("terminals"), "notes": rows("notes"), "portals": rows("portals"), "links": rows("links") })
+}
+
 /// Where a pasted picture is written before it is handed over.
 pub fn waiting_room() -> PathBuf { std::env::temp_dir().join("orkestri-coop") }
 
@@ -220,6 +269,10 @@ impl Desk for Side {
             drop(crate::notebook::run(crate::notebook::run_of(document, chain, &ids, |_, f| f["code"].as_str().unwrap_or_default().to_owned())));
         } else if what.get("interrupt").is_some() { crate::notebook::interrupt(&chain()); }
         else if what.get("restart").is_some() { crate::notebook::restart(&chain()); }
+        else if let Some([cols, rows]) = what["size"].as_array().and_then(|s| <&[Value; 2]>::try_from(s.as_slice()).ok()) {
+            let (Some(m), Some(cols), Some(rows)) = (Desk::terminals(self), cols.as_i64(), rows.as_i64()) else { return };
+            if m.resize(card, cols, rows).is_ok() { SIZED.lock().unwrap().insert(card.to_owned()); self.wake(); }
+        }
         else if what["wake"] == true {
             let awake = json!({ "content": { "kind": "portal", "patch": { "isUnloaded": false, "status": "idle" } } });
             let _ = self.w.call("node.patch", vec![document["id"].clone(), json!(card), awake], document["generation"].as_str().map(str::to_owned));
@@ -253,6 +306,7 @@ impl Desk for Side {
             std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
             return Ok(json!(file.to_string_lossy()));
         }
+        if what["targets"] == true { return Ok(names_only(self.w.reachable(card)?, document)); }
         let text = self.w.page_step(card, crate::portal_ops::Step::Eval(SELECTED.into()))?;
         if what.get("cut").is_some() && text.as_str().is_some_and(|t| !t.is_empty()) { let _ = crate::portal_ops::run("key", &[json!("Delete")], &|step| self.w.page_step(card, step)); }
         Ok(text)
@@ -436,6 +490,19 @@ pub fn remote(w: &Value) -> Option<&str> { w["coop"]["host"].as_str() }
 
 #[cfg(test)]
 mod tests {
+    use serde_json::json;
+
+    /// BUGS #636: the @ list of a terminal goes to the other computer without its commands, paths and blurred cards.
+    #[test]
+    fn what_a_terminal_reaches_goes_as_names() {
+        let document = json!({ "nodes": [{ "id": "n1", "isRedacted": true, "content": { "terminal": { "id": "t1" } } }, { "id": "n2" }] });
+        let reach = json!({ "self": { "command": "x" }, "terminals": [{ "id": "t1", "name": "Segredo" }, { "id": "t2", "name": "Dev", "command": "claude --token x" }], "notes": [],
+            "portals": [], "links": [{ "id": "l", "target": "n1", "name": "a" }, { "id": "m", "target": "n2", "name": "b", "path": "C:/x" }] });
+        let got = super::names_only(reach, &document).to_string();
+        assert!(got.contains("Dev") && got.contains("\"n2\""), "{got}");
+        assert!(["Segredo", "token", "C:/x", "n1"].iter().all(|s| !got.contains(s)), "{got}");
+    }
+
     /// A file handed over never leaves its folder: only a plain name is kept of what the guest calls it.
     #[test]
     fn a_file_of_another_computer_takes_a_plain_name() {

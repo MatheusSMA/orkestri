@@ -341,7 +341,10 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, main: Rect) -> bool {
     let Some(ws) = writable(app) else { return false };
     let mut s = std::mem::take(&mut app.simple);
     let on = view(&mut s, &ws).on;
-    if on {
+    // Own (BUGS #635): of another computer and not here yet: with no cards its pages would lose them all.
+    if on && ws["coop"]["opened"] == false {
+        draw::fill(ui, main, 0.0, app.theme.background);
+    } else if on {
         frame(&mut s, app, ui, main, &ws);
     } else {
         s.live.clear();

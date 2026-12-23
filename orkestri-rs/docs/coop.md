@@ -38,6 +38,10 @@ a checklist) is made only by full control.
 - Copy and paste use the guest's own clipboard. A picture or file (up to 20 MB) pasted in a terminal, its chat or the
   canvas is handed over to the workspace's folder on the host and its path there is used: "Terminais" for a terminal,
   full control for the canvas. Both computers need 0.1.181. A picture pasted inside a note is not handed over yet.
+- A terminal has one size for everybody: the one of the last computer to use it (typing or pressing in it; a wider place,
+  as the simple view, takes it at once). Where it does not fit it is drawn smaller. It takes "Terminais".
+- The simple view of a shared workspace (on or off, pages, panes) is each computer's own, kept with its access.
+- `@` in a terminal lists what it is linked to on the host, by name; a blurred card is left out.
 - As a name only: extension windows, bots and any other kind.
 
 ## How it travels

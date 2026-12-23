@@ -6,6 +6,16 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.182 (2026-12-22)
+
+### New
+- O canvas se move e dá zoom com suavidade no trackpad; no Linux ele também continua deslizando depois que você solta os dedos.
+
+### Fixes
+- Espaço compartilhado: no modo simples os terminais se ajustam ao painel, e o modo fica guardado ao reabrir o Orkestri. Atualize os dois computadores.
+- Espaço compartilhado: o `@` do terminal lista as conexões. Atualize os dois computadores.
+- Linux: a pinça no trackpad dá zoom no canvas.
+
 ## 0.1.181 (2026-12-22)
 
 ### New

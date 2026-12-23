@@ -484,6 +484,9 @@ impl Manager {
         if let Some(session) = self.inner.state.lock().unwrap().sessions.get_mut(terminal_id) { session.watchers.retain(|w| w.key != key); }
     }
 
+    /// Whether anyone elsewhere watches it.
+    pub fn watched(&self, terminal_id: &str) -> bool { self.inner.state.lock().unwrap().sessions.get(terminal_id).is_some_and(|s| !s.watchers.is_empty()) }
+
     /// Own (coop): a terminal of another Orkestri shown here: no process, its screen fed through what this returns and
     /// what is typed into it given to `pty`. Never ended, harvested or counted as this computer's.
     pub fn attach(&self, terminal_id: &str, pty: Arc<dyn Pty>) -> Result<Feed, Error> {

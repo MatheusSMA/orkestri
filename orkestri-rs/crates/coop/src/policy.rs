@@ -126,6 +126,7 @@ pub fn act(kind: &str, what: &Value) -> Option<Need> {
     match (kind, name) {
         ("notebookCell", "run" | "interrupt" | "restart") => Some(Notebooks),
         ("portal", "mouse" | "key" | "text" | "wake") => Some(Pages),
+        ("terminal", "size") => Some(Terminals),
         _ => None,
     }
 }
@@ -135,7 +136,7 @@ pub fn act(kind: &str, what: &Value) -> Option<Need> {
 pub fn ask(kind: &str, what: &Value) -> Option<Need> {
     let name = what.as_object().filter(|o| o.len() == 1)?.keys().next()?.as_str();
     match (kind, name) {
-        ("terminal", "put") => Some(Terminals),
+        ("terminal", "put" | "targets") => Some(Terminals),
         ("", "put") => Some(Total),
         ("portal", "copy" | "cut") => Some(Pages),
         _ => None,
@@ -477,6 +478,10 @@ mod tests {
         assert!(!allows(Caps { files: true, canvas: true, ..Caps::SEE }, ask("terminal", &put)) && !allows(Caps::TOTAL, ask("stickyNote", &put)));
         assert!(allows(pages, ask("portal", &json!({ "copy": true }))) && !allows(TERM, ask("portal", &json!({ "copy": true }))));
         assert!(!allows(Caps::TOTAL, act("terminal", &put)), "only as one that is answered");
+        // Its size, and what is linked to it: with typing in it.
+        let (size, targets) = (json!({ "size": [80, 24] }), json!({ "targets": true }));
+        assert!(allows(TERM, act("terminal", &size)) && !allows(Caps { canvas: true, files: true, pages: true, ..Caps::SEE }, act("terminal", &size)) && !allows(Caps::TOTAL, act("portal", &size)));
+        assert!(allows(TERM, ask("terminal", &targets)) && !allows(Caps { canvas: true, files: true, pages: true, ..Caps::SEE }, ask("terminal", &targets)));
         assert!(allows(Caps::TOTAL, act("portal", &json!({ "text": "x" }))) && !allows(TERM, act("portal", &json!({ "text": "x" }))));
         for (kind, what) in [("portal", run.clone()), ("terminal", json!({ "text": "x" })), ("notebookCell", json!({ "run": [], "text": "x" })), ("notebookCell", json!("run"))] { assert!(!allows(Caps::TOTAL, act(kind, &what)), "{kind} {what}"); }
         assert!(allows(Caps::SEE, picture("file")) && !allows(TERM, picture("portal")) && !allows(Caps::TOTAL, picture("bot")));

@@ -38,11 +38,13 @@ pub trait Seat: Send + Sync + 'static {
 
 /// A host this computer may enter.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Known { pub key: String, pub id: String, pub secret: Secret, pub host: String, pub addresses: Vec<String>, pub beacon: String, #[serde(default)] pub last: Option<String> }
+pub struct Known { pub key: String, pub id: String, pub secret: Secret, pub host: String, pub addresses: Vec<String>, pub beacon: String, #[serde(default)] pub last: Option<String>,
+    /// The simple view of each of its workspaces (the host's id), as this computer left it: never the host's own.
+    #[serde(default)] pub views: HashMap<String, Value> }
 
 impl Known {
     pub fn new(door: &Door) -> Known {
-        Known { key: crate::random::<4>().iter().map(|b| format!("{b:02x}")).collect(), id: door.id.clone(), secret: door.secret, host: door.host.clone(), addresses: door.addresses.clone(), beacon: door.beacon.clone(), last: None }
+        Known { key: crate::random::<4>().iter().map(|b| format!("{b:02x}")).collect(), id: door.id.clone(), secret: door.secret, host: door.host.clone(), addresses: door.addresses.clone(), beacon: door.beacon.clone(), last: None, views: HashMap::new() }
     }
     /// What every id of this host starts with here, so it never meets one of this computer (a copied profile has them).
     fn prefix(&self) -> String { format!("coop-{}-", self.key) }
@@ -120,7 +122,7 @@ fn ids_in(v: &Value, out: &mut HashSet<String>) {
     match v {
         Value::Array(items) => items.iter().for_each(|i| ids_in(i, out)),
         Value::Object(map) => {
-            if let Some(id) = map.get("id").and_then(Value::as_str).filter(|s| an_id(s)) { out.insert(id.into()); }
+            for k in ["id", "target"] { if let Some(id) = map.get(k).and_then(Value::as_str).filter(|s| an_id(s)) { out.insert(id.into()); } }
             map.values().for_each(|i| ids_in(i, out));
         }
         _ => {}
@@ -248,6 +250,7 @@ impl Guest {
         };
         let online = s.status == Some(Status::Online);
         w["coop"] = json!({ "host": self.known.lock().unwrap().host, "key": self.known.lock().unwrap().key, "online": online, "opened": s.copies.contains_key(id), "caps": listed["caps"] });
+        if let Some(view) = self.known.lock().unwrap().views.get(id) { w["simpleView"] = view.clone(); }
         w
     }
 
@@ -267,7 +270,11 @@ impl Guest {
                 }
                 return Ok(json!(true));
             }
-            "workspace.setSimpleView" => return Ok(json!(true)),
+            "workspace.setSimpleView" => {
+                let known = { let mut k = self.known.lock().unwrap(); k.views.insert(id, mine.get(1).cloned().unwrap_or_default()); k.clone() };
+                self.seat.keep(&known);
+                return Ok(json!(true));
+            }
             "note.read" => {
                 let s = self.state.lock().unwrap();
                 let texts = s.copies.get(&id).and_then(|c| c.view["noteTexts"].as_array());
@@ -372,8 +379,9 @@ impl Guest {
             return Err("coop: offline".into());
         }
         let answer = told.recv_timeout(Duration::from_secs(120)).unwrap_or_else(|_| Err("coop: no answer".into()));
-        self.state.lock().unwrap().answers.remove(&ask);
-        answer
+        let mut s = self.state.lock().unwrap();
+        s.answers.remove(&ask);
+        answer.map(|v| self.inward(v, &s.native))
     }
     /// What cell `card` prints while it runs there.
     pub fn cell(&self, card: &str) -> Option<Value> { self.state.lock().unwrap().cells.get(card).cloned() }

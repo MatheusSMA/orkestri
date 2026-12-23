@@ -68,6 +68,8 @@ pub struct View {
     pub files: Option<fn() -> Vec<String>>,
     /// Own (BUGS #426): the cell the pointer's motion was last reported at (a program that asked for every motion).
     mouse_cell: Option<(usize, usize)>,
+    /// Own (BUGS #635): the size last asked of the other computer, and when.
+    sized: Option<((usize, usize), f64)>,
 }
 
 /// The id that holds a terminal's keyboard focus (pool.focus gives it).
@@ -419,11 +421,35 @@ impl View {
         if rect.width() / zoom >= 20.0 && rect.height() / zoom >= 20.0 {
             let (cols, rows) = fit(rect.size() / zoom, cell, look.padding);
             let now = manager.with_screen(id, |term| (term.grid().columns(), term.grid().screen_lines()));
-            if now.is_some_and(|now| now != (cols, rows)) {
+            if now.is_some_and(|now| now != (cols, rows)) && !crate::coop::sized(id, manager) {
                 let _ = manager.resize(id, cols as i64, rows as i64);
             }
         }
         cell
+    }
+
+    /// Own (BUGS #635): a terminal two computers show has one size: of the last one to use it. Answers the zoom to draw it
+    /// at: smaller where the other's size does not fit.
+    fn shared(&mut self, ui: &egui::Ui, rect: Rect, zoom: f32, id: &str, manager: &Manager, look: &Look, cell: Vec2, keyboard: bool, response: &egui::Response) -> f32 {
+        let far = crate::coop::of(id).is_some();
+        if !far && !crate::coop::sized(id, manager) || rect.width() / zoom < 20.0 || rect.height() / zoom < 20.0 { return zoom; }
+        let used = response.is_pointer_button_down_on() || keyboard && (!self.focused || ui.input(|i| i.events.iter().any(|e| matches!(e, Event::Key { .. } | Event::Text(_) | Event::Paste(_)))));
+        if !far && used { crate::coop::unsize(id); return zoom; }
+        let Some(now) = manager.with_screen(id, |term| (term.grid().columns(), term.grid().screen_lines())) else { return zoom };
+        let here = fit(rect.size() / zoom, cell, look.padding);
+        // A wider place (the simple view) takes its size at once; a smaller one only when used, or a look would shrink the
+        // screen of who works there. A column of difference is the fonts' rounding.
+        let time = ui.input(|i| i.time);
+        let moved = self.sized.is_none_or(|(was, _)| was != here) && (keyboard || here.0 > now.0 + 2);
+        if far && now != here && (used || moved) {
+            if self.sized.is_none_or(|(_, at)| time - at > 0.15) {
+                self.sized = Some((here, time));
+                crate::coop::size(id, here.0, here.1);
+            } else { ui.ctx().request_repaint_after(std::time::Duration::from_millis(160)); }
+        }
+        let whole = Vec2::new(now.0 as f32, now.1 as f32) * cell + look.padding * 2.0;
+        let k = (rect.width() / zoom / whole.x).min(rect.height() / zoom / whole.y);
+        if k < 0.98 { zoom * k } else { zoom }
     }
 
     pub fn show(&mut self, ui: &mut egui::Ui, rect: Rect, zoom: f32, id: &str, manager: &Manager, look: &Look) -> egui::Response {
@@ -454,6 +480,7 @@ impl View {
                 ui.ctx().request_repaint();
             }
         }
+        let zoom = self.shared(ui, rect, zoom, id, manager, look, cell, keyboard, &response);
         let screen = Rect::from_min_size(rect.min + look.padding.floor() * zoom, Vec2::ZERO);
         let painter = ui.painter_at(rect);
         let mut send = String::new();

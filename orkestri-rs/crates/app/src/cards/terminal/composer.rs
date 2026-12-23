@@ -119,6 +119,10 @@ pub fn targets_of(reach: &Value, ws: &Value, preferences: &Value) -> Vec<Target>
 /// What `@` can name from terminal `terminal_id` of workspace `workspace`: `targets_of` the core's answer, asked again
 /// 2 s after it was last asked.
 pub fn targets(app: &mut App, workspace: &str, terminal_id: &str) -> Vec<Target> {
+    if let Some(reach) = crate::coop::targets(terminal_id) {
+        let ws = app.store.state.workspaces.iter().find(|w| w["id"] == workspace).cloned().unwrap_or(Value::Null);
+        return targets_of(&reach, &ws, &app.store.state.preferences);
+    }
     let stale = app.terminals.composer.reach.as_ref().is_none_or(|(id, at, _)| id != terminal_id || at.elapsed().as_secs_f32() >= 2.0);
     if stale {
         let reach = app.store.call("composer.targets", vec![json!(terminal_id)]).unwrap_or(Value::Null);

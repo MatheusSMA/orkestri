@@ -20,6 +20,16 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.182 (2026-12-22)
+
+### New
+- The canvas moves and zooms smoothly on a trackpad; on Linux it also glides on after you lift your fingers.
+
+### Fixes
+- Shared workspace: in the simple view terminals fit their pane, and the view is remembered when you reopen Orkestri. Update both computers.
+- Shared workspace: `@` in a terminal lists its connections. Update both computers.
+- Linux: pinching on the trackpad zooms the canvas.
+
 ## 0.1.181 (2026-12-22)
 
 ### New

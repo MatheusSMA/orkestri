@@ -451,7 +451,7 @@ impl Host {
                 let Some(w) = self.card_of(g, &workspace, &card, |kind| policy::act(kind, &what)) else { return };
                 let name = self.book.lock().unwrap().members.get(&g.member).map(|m| m.name.clone()).unwrap_or_default();
                 // Presses and keys are not written down one by one, and what is typed never is.
-                if let Some(k) = what.as_object().and_then(|o| o.keys().next()).filter(|k| !matches!(k.as_str(), "mouse" | "key" | "text")) { self.desk.log(&name, &format!("{k} {card}")); }
+                if let Some(k) = what.as_object().and_then(|o| o.keys().next()).filter(|k| !matches!(k.as_str(), "mouse" | "key" | "text" | "size")) { self.desk.log(&name, &format!("{k} {card}")); }
                 self.desk.act(&w, &card, &what);
             }
             ToHost::Ask { id, workspace, card, what } => {
@@ -459,7 +459,7 @@ impl Host {
                     else { self.card_of(g, &workspace, &card, |kind| policy::ask(kind, &what)) };
                 let answer = w.ok_or_else(|| "not-allowed".to_owned()).and_then(|w| {
                     let name = self.book.lock().unwrap().members.get(&g.member).map(|m| m.name.clone()).unwrap_or_default();
-                    if let Some(k) = what.as_object().and_then(|o| o.keys().next()) { self.desk.log(&name, &format!("{k} {card}")); }
+                    if let Some(k) = what.as_object().and_then(|o| o.keys().next()).filter(|k| *k != "targets") { self.desk.log(&name, &format!("{k} {card}")); }
                     self.desk.ask(&w, &card, &what)
                 });
                 let (ok, error) = match answer { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
