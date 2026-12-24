@@ -45,6 +45,9 @@ impl Slide {
         self.moves.clear();
     }
 
+    /// The fingers left it moving.
+    pub fn gliding(&self) -> bool { self.speed.is_some() }
+
     /// This frame's part; None once it is at rest.
     pub fn step(&mut self, now: f64) -> Option<Step> {
         if self.left == (0.0, 0.0) && self.zoom == 0.0 && self.moves.is_empty() && self.speed.is_none() { self.last = None; return None; }

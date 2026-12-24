@@ -299,6 +299,8 @@ pub struct Canvas {
     moved_at: f64,
     glide: Option<Glide>,
     slide: slide::Slide,
+    /// BUGS #656: the wheel or trackpad is moving the view: where the pointer was when that began, and its last step.
+    rolling: Option<(Pos2, f64)>,
     selected: Vec<String>,
     live: HashMap<String, Frame>,
     /// BUGS #571: each notebook's first cell, its bar's name and its grip (as drawn last frame), and its cells: a press
@@ -785,7 +787,7 @@ impl Canvas {
                 Event::PointerButton { pos, button, pressed: false, .. } => self.released(app, scene, *pos, *button),
                 Event::MouseWheel { unit, delta, modifiers, .. } => {
                     let Some(p) = ctx.pointer_latest_pos().filter(|p| scene.rect.contains(*p)) else { continue };
-                    if class == Class::Foreign && !self.overlays.iter().any(|r| r.contains(p)) {
+                    if class == Class::Foreign && !self.overlays.iter().any(|r| r.contains(p)) && !self.rolls(p, now) {
                         continue;
                     }
                     let k = match unit {
@@ -817,6 +819,13 @@ impl Canvas {
             self.slide.pinch(p.0, p.1);
         }
         self.slide_on(scene.rect, &ctx, now);
+        // Own (BUGS #656): while the view is being moved, the card that comes under the pointer does not take the wheel.
+        if ctx.pointer_latest_pos().is_some_and(|p| self.rolls(p, now)) {
+            ctx.input_mut(|i| {
+                i.events.retain(|e| !matches!(e, Event::MouseWheel { .. }));
+                i.smooth_scroll_delta = Vec2::ZERO;
+            });
+        }
         if !modal && !typing {
             self.paste(app, &ctx, scene, &events);
         }
@@ -856,7 +865,7 @@ impl Canvas {
         // Resting the pointer on a card selects it, when the preference asks for that.
         if preferences["focusNodeOnHover"] == true {
             // Own (BUGS #200): over a bar (the tools, a card's tools) or another window the card under it is not hovered.
-            let over = foreign || self.overlays.iter().any(|r| r.contains(p));
+            let over = foreign || self.rolls(p, now) || self.overlays.iter().any(|r| r.contains(p));
             let id = if over { None } else { self.card_at(scene, p).map(|i| id_of(&scene.cards[i].0)) };
             if id != self.hover.0 {
                 self.hover = (id, now);
@@ -943,7 +952,7 @@ impl Canvas {
         if *class == Class::Foreign || !rect.contains(p) {
             return;
         }
-        self.slide = Default::default(); // a press stops it where it is
+        (self.slide, self.rolling) = (Default::default(), None); // a press stops it where it is
         let over = self.overlays.iter().any(|r| r.contains(p));
         let on_map = self.map_open && minimap::panel(rect).contains(p);
         // The middle button moves the view wherever the press lands in the canvas, the minimap too; as measured, a middle
@@ -1320,7 +1329,12 @@ impl Canvas {
         }
     }
 
-    /// `step`: the custom zoom step (`zoomStepPercent`), percent points a notch, when it is set.
+    /// Own (BUGS #656): the wheel still belongs to the view it began to move: no pause yet (or it glides on), and the
+    /// pointer where it was (two fingers on a trackpad leave it there).
+    fn rolls(&self, p: Pos2, now: f64) -> bool {
+        self.rolling.is_some_and(|(at, last)| p.distance(at) <= 10.0 && (now - last < 250.0 || self.slide.gliding()))
+    }
+
     /// Own (BUGS #637): this frame's part of what the wheel and the trackpad moved.
     fn slide_on(&mut self, rect: Rect, ctx: &egui::Context, now: f64) {
         let Some(step) = self.slide.step(now) else { return };
@@ -1329,6 +1343,7 @@ impl Canvas {
         ctx.request_repaint();
     }
 
+    /// `step`: the custom zoom step (`zoomStepPercent`), percent points a notch, when it is set.
     #[allow(clippy::too_many_arguments)]
     fn wheel(&mut self, scene: &Scene, p: Pos2, dx: f32, dy: f32, m: Modifiers, step: Option<f64>, now: f64, glides: bool) {
         // With the middle button held the wheel zooms about the pointer, 12 percent points a tick (owner U22), or the
@@ -1342,14 +1357,16 @@ impl Canvas {
         if self.map_open && minimap::panel(scene.rect).contains(p) {
             return;
         }
-        // The card whose content is under the pointer (not its header).
-        let body = self.card_at(scene, p).map(|i| &scene.cards[i]).filter(|(node, f)| {
+        let rolls = self.rolls(p, now);
+        // The card whose content is under the pointer (not its header); none while the view is being moved.
+        let body = self.card_at(scene, p).filter(|_| !rolls).map(|i| &scene.cards[i]).filter(|(node, f)| {
             bare(kind_of(node)) || ((p.y - self.rect_of(scene.rect, f).top()) as f64) >= paint::header_height(kind_of(node)) * self.zoom
         }).map(|(node, _)| kind_of(node));
         // Own (owner request 2026-12-07, BUGS #512): Control with the wheel is also a trackpad's pinch (Windows sends it so):
         // it zooms over a card too, but those with a zoom of their own (a sketch, a notebook cell, a page), by as much as
         // it turned: a notch 12 percent (100 is a stop on the way), a pinch's small steps a little each.
         if m.ctrl && !body.is_some_and(|k| matches!(k, "sketch" | "notebookCell" | "portal")) {
+            self.rolling = Some((self.rolling.filter(|_| rolls).map_or(p, |r| r.0), now));
             // Own (BUGS #637): a pinch's small steps are given over a few frames.
             if dy.abs() < 100.0 { return self.slide.pinch(WHEEL_ZOOM.powf(-dy as f64 / 100.0), p); }
             let z = match step {
@@ -1364,6 +1381,7 @@ impl Canvas {
         if body.is_some() {
             return;
         }
+        self.rolling = Some((self.rolling.filter(|_| rolls).map_or(p, |r| r.0), now));
         let sideways = m.shift && dx == 0.0;
         let (dx, dy) = if sideways { (dy, 0.0) } else { (dx, dy) };
         self.slide.push(dx as f64, dy as f64, now, glides);
@@ -2070,6 +2088,29 @@ mod tests {
         let before = c.zoom;
         c.wheel(&scene, Pos2::new(200.0, 200.0), 0.0, 100.0, Modifiers::CTRL, None, 0.0, false);
         assert!(c.zoom < before, "over a terminal's screen the pinch zooms out");
+    }
+
+    // BUGS #656: a card that comes under the pointer while the view is being moved does not take the wheel; after a pause,
+    // or with the pointer moved, it does.
+    #[test]
+    fn a_card_coming_under_the_pointer_does_not_stop_the_view() {
+        let ws = serde_json::json!({ "id": "w", "nodes": [{ "id": "t", "content": { "kind": "terminal" }, "frame": { "x": 0, "y": 300, "width": 400, "height": 4000 } }] });
+        let mut c = Canvas::default();
+        c.reset(&ws);
+        (c.zoom, c.origin) = (1.0, (0.0, 0.0));
+        let p = Pos2::new(200.0, 200.0);
+        let mut roll = |c: &mut Canvas, p: Pos2, now: f64, dy: f32| {
+            let scene = c.scene(&ws, Rect::from_min_size(Pos2::ZERO, Vec2::new(1000.0, 800.0)));
+            let was = c.origin.1;
+            c.wheel(&scene, p, 0.0, dy, Modifiers::NONE, None, now, false);
+            for i in 0..100 { c.slide_on(scene.rect, &egui::Context::default(), now + i as f64 * 8.0); }
+            c.origin.1 - was
+        };
+        for i in 0..20 { assert!((roll(&mut c, p, i as f64 * 16.0, 40.0) - 40.0).abs() < 1e-6, "step {i} moves the view"); }
+        assert_eq!(roll(&mut c, p, 1000.0, 40.0), 0.0, "after a pause the terminal under the pointer scrolls");
+        c.origin = (0.0, 0.0);
+        assert!(roll(&mut c, p, 2000.0, 40.0) > 0.0);
+        assert_eq!(roll(&mut c, Pos2::new(200.0, 500.0), 2016.0, 40.0), 0.0, "the pointer taken to the terminal: it scrolls");
     }
 
     // BUGS #522: with a custom zoom step a notch of Control and the wheel moves by it; a pinch's small steps stay small.

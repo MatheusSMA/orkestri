@@ -20,6 +20,11 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.189 (2026-12-24)
+
+### Fixes
+- Moving the canvas on a trackpad no longer stops or slides away when a terminal or another card passes under the pointer.
+
 ## 0.1.188 (2026-12-24)
 
 ### Fixes
