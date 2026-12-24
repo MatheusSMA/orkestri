@@ -138,7 +138,7 @@ fn card_items(c: &Canvas, app: &App, scene: &Scene, node: &Value) -> Option<Vec<
         "terminal" => {
             let tid = f["id"].clone();
             // Own (owner request 2026-12-23, BUGS #653): on an agent's panel (a mod) the size is the mods' own, not every terminal's.
-            let size = if f["modHidden"] != true && crate::cards::terminal::panel_of(app, f).is_object() {
+            let size = if f["modHidden"] != true && crate::cards::terminal::panel_of(app, ws, f).is_object() {
                 Item::row(crate::cards::tools::pick(app, "Usar Este Tamanho nos Mods", "Use This Size for Mods"), Act::Call("preferences.set", vec![json!({ "defaultModSize": { "width": num(frame.width), "height": num(frame.height) } })]))
             } else {
                 use_size("defaultTerminalSize")

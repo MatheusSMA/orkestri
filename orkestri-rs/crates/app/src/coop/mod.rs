@@ -264,6 +264,7 @@ impl Desk for Side {
         result
     }
     fn terminals(&self) -> Option<Manager> { self.w.service().map(|s| s.manager().clone()) }
+    fn roles(&self) -> Vec<Value> { ork_core::host::Desktop::preferences(&*self.w)["rolePresets"].as_array().cloned().unwrap_or_default() }
     fn name(&self) -> String { self.hostname() }
     fn version(&self) -> String { Side::version(self) }
     fn addresses(&self) -> Vec<String> { addresses() }
@@ -435,6 +436,7 @@ pub fn heard(name: &str, payload: &Value) {
     let Some(c) = get() else { return };
     match name {
         "workspace.onChanged" | "note.onChanged" => if let Some(id) = payload["workspaceId"].as_str() { c.host.told(id); },
+        "preferences.onChanged" => c.host.told_roles(),
         "terminal.onSessionState" if payload["running"] == true => if let Some(id) = payload["terminalId"].as_str() { c.host.started(id); },
         _ => {}
     }

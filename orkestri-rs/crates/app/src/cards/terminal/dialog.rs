@@ -108,11 +108,12 @@ pub fn symbol_glyph(icon: &Value) -> Option<&'static str> {
     symbols().find(|(id, _)| icon == *id).map(|(_, g)| *g)
 }
 
-/// The responsibility assigned to a terminal, as the preference `rolePresets` holds it.
-pub fn role_of<'a>(terminal: &Value, preferences: &'a Value) -> Option<&'a Value> {
+/// The responsibility assigned to a terminal, as the preference `rolePresets` holds it. Own (BUGS #655): in a workspace of
+/// another computer it is that computer's (`roles`, `ork_coop::policy::roles`).
+pub fn role_of<'a>(workspace: &'a Value, terminal: &Value, preferences: &'a Value) -> Option<&'a Value> {
     let id = &terminal["assignedRoleId"];
     if !id.is_string() { return None }
-    preferences["rolePresets"].as_array()?.iter().find(|r| same_id(&r["id"], id))
+    [&workspace["roles"], &preferences["rolePresets"]].into_iter().filter_map(Value::as_array).flatten().find(|r| same_id(&r["id"], id))
 }
 
 /// The glyph of a terminal's own icon, or None when it has none the app knows.

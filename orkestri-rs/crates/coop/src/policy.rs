@@ -307,6 +307,17 @@ pub fn shown(document: &Value, caps: Caps) -> Value {
     out.into()
 }
 
+/// The roles the terminals of `shown` have, out of `presets` (the host's own list): what the guest's window draws of one,
+/// its tag and the panel its terminals show. Its prompt and its other panels stay home.
+pub fn roles(shown: &Value, presets: &[Value]) -> Vec<Value> {
+    let had: Vec<&str> = shown["nodes"].as_array().into_iter().flatten().filter_map(|n| n["content"]["terminal"]["assignedRoleId"].as_str()).collect();
+    presets.iter().filter(|r| r["id"].as_str().is_some_and(|id| had.iter().any(|h| h.eq_ignore_ascii_case(id)))).map(|r| {
+        let mut role = only(r, &["id", "name", "color", "icon", "mod"]);
+        role.insert("mods".into(), r["mods"].as_array().into_iter().flatten().filter(|m| m["name"] == r["mod"]).map(|m| Value::Object(only(m, &["name", "panel"]))).collect());
+        role.into()
+    }).collect()
+}
+
 /// Cards the guest's window draws from what travels. Any other is its name and its place there.
 pub const DRAWN: [&str; 9] = ["fileTree", "stickyNote", "noteStack", "textBlock", "tasks", "checklist", "band", "terminal", "notebookCell"];
 
@@ -315,7 +326,7 @@ pub const DRAWN: [&str; 9] = ["fileTree", "stickyNote", "noteStack", "textBlock"
 pub fn harmless(document: &Value) -> Value {
     let near = |v: &mut Map<String, Value>, keys: &[&str]| for k in keys { if v.get(*k).and_then(Value::as_str).is_some_and(far) { v.insert((*k).into(), Value::Null); } };
     let mut out = only(document, &TOP);
-    for k in ["workingDirectory", "floors", "noteTexts"] { if let Some(v) = document.get(k) { out.insert(k.into(), v.clone()); } }
+    for k in ["workingDirectory", "floors", "noteTexts", "roles"] { if let Some(v) = document.get(k) { out.insert(k.into(), v.clone()); } }
     near(&mut out, &["workingDirectory", "icon"]);
     out.insert("nodes".into(), document["nodes"].as_array().into_iter().flatten().map(|n| {
         let mut card = only(n, &NODE);
@@ -361,6 +372,17 @@ mod tests {
         }
         assert_eq!(missing, Vec::<&str>::new(), "say in policy.rs what each of these takes");
         for name in RULES.iter().map(|r| r.0).chain(NEVER.iter().copied()) { assert!(ork_desktop::contract::method(name).is_some(), "{name} is gone from the desktop"); }
+    }
+
+    /// BUGS #655: the tag and the panel of a role are the host's: they travel, its prompt does not.
+    #[test]
+    fn a_role_travels_as_its_tag_and_its_panel() {
+        let mut d = doc();
+        d["nodes"][1]["content"]["terminal"]["assignedRoleId"] = json!("R");
+        let presets = [json!({ "id": "r", "name": "Review", "color": "#f00", "icon": "x", "prompt": "SEGREDO", "mod": "A", "mods": [{ "name": "A", "panel": { "title": "A" } }, { "name": "B", "panel": { "title": "SEGREDO" } }] }), json!({ "id": "outra", "name": "SEGREDO" })];
+        assert_eq!(roles(&shown(&d, Caps::SEE), &presets), [json!({ "id": "r", "name": "Review", "color": "#f00", "icon": "x", "mod": "A", "mods": [{ "name": "A", "panel": { "title": "A" } }] })]);
+        d["nodes"][1]["isRedacted"] = json!(true);
+        assert!(roles(&shown(&d, Caps::TOTAL), &presets).is_empty(), "a blurred card says nothing");
     }
 
     #[test]

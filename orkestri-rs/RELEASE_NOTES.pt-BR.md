@@ -6,6 +6,11 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.188 (2026-12-24)
+
+### Fixes
+- O espaço compartilhado mostra a etiqueta da responsabilidade e os mods dos terminais também no outro computador. Os dois computadores precisam desta versão.
+
 ## 0.1.187 (2026-12-23)
 
 ### New

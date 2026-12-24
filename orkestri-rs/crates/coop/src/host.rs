@@ -26,6 +26,8 @@ pub trait Desk: Send + Sync + 'static {
     /// A method of the contract, as the window calls it.
     fn call(&self, method: &str, args: Vec<Value>, generation: Option<String>) -> Result<Value, String>;
     fn terminals(&self) -> Option<Manager>;
+    /// The roles this computer has (`rolePresets`).
+    fn roles(&self) -> Vec<Value> { vec![] }
     /// This computer's name, the app's version and the addresses it can be reached at now.
     fn name(&self) -> String;
     fn version(&self) -> String;
@@ -227,6 +229,11 @@ impl Host {
     pub fn told(&self, id: &str) {
         if !self.guests.lock().unwrap().is_empty() { let _ = self.changed.lock().unwrap().send(id.into()); }
     }
+    /// The roles may have changed: every workspace someone has open is looked at again.
+    pub fn told_roles(&self) {
+        let open: HashSet<String> = self.of(None).iter().flat_map(|g| g.open.lock().unwrap().keys().cloned().collect::<Vec<_>>()).collect();
+        for id in open { self.told(&id); }
+    }
     /// Terminal `id` started: who waits for it sees it.
     pub fn started(&self, id: &str) {
         for g in self.of(None) {
@@ -277,6 +284,7 @@ impl Host {
         let now = self.desk.workspace(id).map(Arc::new);
         match &now { Some(w) => drop(self.seen.lock().unwrap().insert(id.into(), w.clone())), None => drop(self.seen.lock().unwrap().remove(id)) }
         let texts = now.as_ref().map(|w| self.texts(w)).unwrap_or_default();
+        let roles = self.desk.roles();
         for g in self.of(None).iter().filter(|g| only.is_none_or(|o| Arc::ptr_eq(o, g))) {
             self.settle(g);
             let mut open = g.open.lock().unwrap();
@@ -287,7 +295,7 @@ impl Host {
                 self.list_to(g);
                 continue;
             };
-            let shown = with_texts(policy::shown(w, caps), &texts);
+            let shown = with_more(policy::shown(w, caps), &texts, &roles);
             let change = diff::between(before, &shown);
             if change.as_object().is_some_and(|c| c.is_empty()) { continue; }
             let of = |v: &Value| v["generation"].as_str().unwrap_or_default().to_owned();
@@ -484,7 +492,7 @@ impl Host {
         match ask {
             ToHost::Open { workspace } => {
                 let Some((w, caps)) = self.desk.workspace(&workspace).zip(self.caps(&g.member, &workspace)) else { return self.list_to(g) };
-                let shown = with_texts(policy::shown(&w, caps), &self.texts(&w));
+                let shown = with_more(policy::shown(&w, caps), &self.texts(&w), &self.desk.roles());
                 self.seen.lock().unwrap().insert(workspace.clone(), Arc::new(w));
                 let mut open = g.open.lock().unwrap();
                 g.out.send(&ToGuest::Document { workspace: workspace.clone(), generation: shown["generation"].as_str().unwrap_or_default().into(), document: shown.clone() });
@@ -574,7 +582,9 @@ impl Host {
     }
 }
 
-fn with_texts(mut shown: Value, texts: &[Value]) -> Value {
+/// What is not in the document itself: the words of its notes and the roles of its terminals.
+fn with_more(mut shown: Value, texts: &[Value], roles: &[Value]) -> Value {
+    shown["roles"] = policy::roles(&shown, roles).into();
     shown["noteTexts"] = texts.into();
     shown
 }

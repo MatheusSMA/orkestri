@@ -20,6 +20,11 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.188 (2026-12-24)
+
+### Fixes
+- A shared workspace shows the terminals' role tags and their mods on the other computer too. Both computers need this version.
+
 ## 0.1.187 (2026-12-23)
 
 ### New

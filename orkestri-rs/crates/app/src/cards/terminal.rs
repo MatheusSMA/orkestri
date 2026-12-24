@@ -885,7 +885,7 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
             paint_glyph(&mut app.glyphs, ui, "crown", Pos2::new(title_rect.left() + w + 5.0 * z, title_rect.top() + 0.5 * z), 11.0 * z, 2.0, MAESTRO_GOLD);
         }
         // Own (owner request 2026-12-04, BUGS #502): the terminal's responsibility, a tag in its colour after the name.
-        if let Some(role) = dialog::role_of(terminal, &preferences) {
+        if let Some(role) = dialog::role_of(&workspace, terminal, &preferences) {
             let left = title_rect.left() + w + (if crown { 22.0 } else { 6.0 }) * z;
             let font = sans(9.0 * z, 500.0);
             let name = role["name"].as_str().unwrap_or_default();
@@ -897,7 +897,8 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
                 paint_glyph(&mut app.glyphs, ui, dialog::symbol_glyph(&role["icon"]).unwrap_or("contact"), Pos2::new(tag.left() + 5.0 * z, tag.top() + 2.5 * z), 10.0 * z, 2.0, color);
                 draw::text(ui, tag.left() + 19.0 * z, tag.top() + 1.0 * z, 13.0 * z, name, font, color, Align2::LEFT_TOP, Some(text_w + 0.5 * z));
                 let hint = tools::pick(app, "Ver e editar a responsabilidade", "View and edit the role");
-                if ui.interact(tag, Id::NULL.with(("terminal-role", &node_id)), Sense::click()).on_hover_text(hint).clicked() {
+                // Another computer's role is edited there.
+                if crate::coop::remote(&workspace).is_none() && ui.interact(tag, Id::NULL.with(("terminal-role", &node_id)), Sense::click()).on_hover_text(hint).clicked() {
                     crate::settings::edit_role(app, role);
                 }
             }
@@ -1008,7 +1009,7 @@ pub fn paint(app: &mut App, ui: &mut egui::Ui, card: &Card) {
             chat_view(app, ui, card, screen);
         }
         // Own (owner request 2026-12-16, BUGS #566): the agent's panel (`orkestri mod`) over its screen, until put away.
-        let panel = panel_of(app, &card.node["content"]["terminal"]);
+        let panel = panel_of(app, card.workspace_id, &card.node["content"]["terminal"]);
         if panel.is_object() && card.node["content"]["terminal"]["modHidden"] != true {
             panel_view(app, ui, card, screen, &panel);
         }
@@ -1349,13 +1350,12 @@ pub fn chat_font_size(terminal: &Value, preferences: &Value) -> f32 {
 /// panel an agent keeps over its terminal (`orkestri mod`, `modPanel`), drawn here, no web page: its title, a row of tiles
 /// (a state each: pass, fail, warn, run, idle; a detail under it), a progress bar, a text in a box and a list.
 /// The panel a terminal shows: its own (`modPanel`), else its role's default (BUGS #578: `mods`, `mod` of its role).
-pub fn panel_of(app: &App, terminal: &Value) -> Value {
+pub fn panel_of(app: &App, workspace: &str, terminal: &Value) -> Value {
     if terminal["modPanel"].is_object() {
         return terminal["modPanel"].clone();
     }
-    let roles = app.store.state.preferences["rolePresets"].as_array().map_or(&[][..], Vec::as_slice);
-    let role = roles.iter().find(|r| terminal["assignedRoleId"].is_string() && r["id"] == terminal["assignedRoleId"]);
-    role.and_then(|r| r["mods"].as_array()?.iter().find(|m| m["name"] == r["mod"]).map(|m| m["panel"].clone())).unwrap_or(Value::Null)
+    let workspace = app.store.state.workspaces.iter().find(|w| w["id"] == workspace).unwrap_or(&Value::Null);
+    dialog::role_of(workspace, terminal, &app.store.state.preferences).and_then(|r| r["mods"].as_array()?.iter().find(|m| m["name"] == r["mod"]).map(|m| m["panel"].clone())).unwrap_or(Value::Null)
 }
 
 fn panel_view(app: &mut App, ui: &mut egui::Ui, card: &Card, rect: Rect, panel: &Value) {
@@ -2428,7 +2428,7 @@ pub fn toolbar_of(app: &mut App, ui: &mut egui::Ui, workspace_id: &str, node: &V
         command(app, workspace_id, node, "chat");
     }
     // Own (BUGS #566): the agent's panel, once it made one: shown by default, put away and back here.
-    if panel_of(app, terminal).is_object() {
+    if panel_of(app, workspace_id, terminal).is_object() {
         let shown = terminal["modHidden"] != true;
         if bar.tool(app, ui, "layout-grid", if shown { l.show_terminal } else { l.panel }, shown, false).is_some_and(|r| r.clicked()) {
             patch(app, workspace_id, &node_id, json!({ "modHidden": shown }));
