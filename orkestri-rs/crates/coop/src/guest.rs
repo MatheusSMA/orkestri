@@ -97,6 +97,8 @@ struct State {
     list: Vec<Value>,
     copies: HashMap<String, Copy>,
     active: Option<String>,
+    /// The workspaces the phone looks at (Wire), whatever the window shows, and when it last did.
+    also: HashMap<String, Instant>,
     /// Ids made here: they keep the name the window knows them by.
     native: HashSet<String>,
     out: Option<Outbox>,
@@ -106,10 +108,22 @@ struct State {
     pictures: HashMap<(String, String), Arc<Vec<u8>>>,
     /// When each picture was asked for, and whether it came.
     asked: HashMap<(String, String), (Instant, bool)>,
-    /// What running cells print, by card (as it is named here).
-    cells: HashMap<String, Value>,
+    /// What running cells print, by workspace, by card (as it is named here).
+    cells: HashMap<String, HashMap<String, Value>>,
     /// The files of the notes whose words changed since the window was last told.
     words: Vec<(String, String)>,
+}
+
+/// How long a workspace the phone looked at stays open after its last look.
+const LOOKED: Duration = Duration::from_secs(60);
+
+impl State {
+    fn is_open(&self, id: &str) -> bool { self.active.as_deref() == Some(id) || self.also.contains_key(id) }
+    /// The workspace of card or terminal `id` (as it is named here): the one shown first.
+    fn place(&self, id: &str) -> Option<String> {
+        let holds = |w: &&String| self.copies.get(*w).is_some_and(|c| c.view["nodes"].as_array().into_iter().flatten().any(|n| n["id"] == id || n["content"]["terminal"]["id"] == id));
+        self.active.iter().chain(self.also.keys()).chain(self.copies.keys()).find(holds).cloned()
+    }
 }
 
 pub struct Guest {
@@ -307,7 +321,7 @@ impl Guest {
         let Some(place) = crate::policy::place(method) else { return Err("coop: not-here".into()) };
         let workspace = match place {
             crate::policy::Place::Workspace => id,
-            crate::policy::Place::Terminal => self.state.lock().unwrap().active.clone().unwrap_or_default(),
+            crate::policy::Place::Terminal => { let s = self.state.lock().unwrap(); s.place(&first).or_else(|| s.active.clone()).unwrap_or_default() }
         };
         let ask = self.next.fetch_add(1, SeqCst);
         // A folder or a file opened in a tree of the host is the one thing the window waits for, a moment.
@@ -358,14 +372,53 @@ impl Guest {
         let before = self.state.lock().unwrap().active.take();
         if let Some(old) = before { self.shut(&old); }
     }
+    /// This host is forgotten here: nothing of it stays open.
+    pub fn quit(&self) {
+        let also: Vec<String> = self.state.lock().unwrap().also.drain().map(|a| a.0).collect();
+        self.leave();
+        for id in also { self.shut(&id); }
+    }
+    /// The phone looks at workspace `id` (as it is named here): open beside what the window shows, until `LOOKED` after
+    /// the last look.
+    pub fn look(&self, id: &str) {
+        let id = self.plain(id);
+        let new = { let mut s = self.state.lock().unwrap(); let shown = s.active.as_deref() == Some(id.as_str()); s.also.insert(id.clone(), Instant::now()).is_none() && !shown };
+        if new { self.say(&ToHost::Open { workspace: id }); }
+    }
+    /// Whether workspace `id` (as it is named here) is open here, on the window or the phone: what is held of another is old.
+    pub fn shows(&self, id: &str) -> bool { self.state.lock().unwrap().is_open(&self.plain(id)) }
+    /// What the phone no longer looks at is closed.
+    fn unlook(&self) {
+        let old: Vec<String> = { let mut s = self.state.lock().unwrap(); let old: Vec<String> = s.also.iter().filter(|(_, at)| at.elapsed() >= LOOKED).map(|a| a.0.clone()).collect(); for id in &old { s.also.remove(id); } old };
+        for id in old { self.shut(&id); }
+    }
+    /// Closes workspace `id`, unless the window or the phone still looks at it.
     fn shut(&self, id: &str) {
+        {
+            let mut s = self.state.lock().unwrap();
+            if s.is_open(id) { return; }
+            let named = format!("{}{id}", self.prefix);
+            s.pointers.retain(|_, p| p.workspace != named);
+        }
         self.say(&ToHost::Close { workspace: id.into() });
-        let feeds: Vec<String> = { let mut s = self.state.lock().unwrap(); s.pointers.clear(); s.feeds.drain().map(|f| f.0).collect() };
-        for t in feeds {
+        self.unwatch();
+    }
+    /// The terminals that run in the workspaces open here.
+    fn wanted(s: &State) -> HashSet<String> {
+        s.copies.iter().filter(|(id, _)| s.is_open(id)).flat_map(|(_, c)| c.view["nodes"].as_array().into_iter().flatten())
+            .filter(|n| n["content"]["kind"] == "terminal" && n["content"]["terminal"]["isUnloaded"] != true)
+            .filter_map(|n| n["content"]["terminal"]["id"].as_str().map(str::to_owned)).collect()
+    }
+    /// The terminals of no workspace open here are watched no more.
+    fn unwatch(&self) {
+        let gone: Vec<String> = { let mut s = self.state.lock().unwrap(); let wanted = Self::wanted(&s); let gone: Vec<String> = s.feeds.keys().filter(|t| !wanted.contains(*t)).cloned().collect(); for t in &gone { s.feeds.remove(t); } gone };
+        for t in gone {
             self.say(&ToHost::Unwatch { terminal: self.plain(&t) });
             if let Some(m) = self.seat.terminals() { m.detach(&t); }
         }
     }
+    /// The workspace of card or terminal `id`, both as they are named here.
+    pub fn workspace_of(&self, id: &str) -> Option<String> { self.state.lock().unwrap().place(id).map(|w| format!("{}{w}", self.prefix)) }
 
     /// Where this computer's pointer is on workspace `id` (as it is named here).
     pub fn point(&self, id: &str, at: Option<(f32, f32)>) {
@@ -402,7 +455,7 @@ impl Guest {
         answer.map(|v| self.inward(v, &s.native))
     }
     /// What cell `card` prints while it runs there.
-    pub fn cell(&self, card: &str) -> Option<Value> { self.state.lock().unwrap().cells.get(card).cloned() }
+    pub fn cell(&self, card: &str) -> Option<Value> { self.state.lock().unwrap().cells.values().find_map(|c| c.get(card)).cloned() }
 
     // ---- the copy ----
 
@@ -429,22 +482,12 @@ impl Guest {
         for (w, file) in words { self.seat.note(&format!("{}{w}", self.prefix), &file); }
     }
 
-    /// The terminals of the workspace shown are watched; those gone from it are not.
+    /// The terminals of the workspaces open here are watched; those gone from them are not.
     fn follow(self: &Arc<Self>) {
         let Some(m) = self.seat.terminals() else { return };
-        let (wanted, had): (HashSet<String>, Vec<String>) = {
-            let s = self.state.lock().unwrap();
-            let Some(c) = s.active.as_ref().and_then(|a| s.copies.get(a)) else { return };
-            let wanted = c.view["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] == "terminal" && n["content"]["terminal"]["isUnloaded"] != true)
-                .filter_map(|n| n["content"]["terminal"]["id"].as_str().map(str::to_owned)).collect();
-            (wanted, s.feeds.keys().cloned().collect())
-        };
-        for t in had.iter().filter(|t| !wanted.contains(*t)) {
-            self.state.lock().unwrap().feeds.remove(t);
-            m.detach(t);
-            self.say(&ToHost::Unwatch { terminal: self.plain(t) });
-        }
-        for t in wanted.iter().filter(|t| !had.contains(t)) { self.attach(&m, t); self.say(&ToHost::Watch { terminal: self.plain(t) }); }
+        self.unwatch();
+        let new: Vec<String> = { let s = self.state.lock().unwrap(); Self::wanted(&s).into_iter().filter(|t| !s.feeds.contains_key(t)).collect() };
+        for t in new { self.attach(&m, &t); self.say(&ToHost::Watch { terminal: self.plain(&t) }); }
     }
     fn attach(self: &Arc<Self>, m: &Manager, t: &str) {
         m.detach(t);
@@ -528,6 +571,7 @@ impl Guest {
         let mut pinged = Instant::now();
         run(ws, sealed, &out, |bytes| if let Some(m) = unpack::<ToGuest>(&bytes) { self.heard(m, &out) }, || {
             if pinged.elapsed() >= PING { pinged = Instant::now(); out.send(&ToHost::Ping); }
+            self.unlook();
         });
         let dropped = {
             let mut s = self.state.lock().unwrap();
@@ -555,8 +599,8 @@ impl Guest {
                     k.clone()
                 };
                 self.seat.keep(&k);
-                let active = { let mut s = self.state.lock().unwrap(); s.out = Some(out.clone()); s.status = Some(Status::Online); s.active.clone() };
-                if let Some(id) = active { self.say(&ToHost::Open { workspace: id }); }
+                let open: HashSet<String> = { let mut s = self.state.lock().unwrap(); s.out = Some(out.clone()); s.status = Some(Status::Online); s.active.iter().chain(s.also.keys()).cloned().collect() };
+                for id in open { self.say(&ToHost::Open { workspace: id }); }
                 self.seat.changed(None);
             }
             ToGuest::Outdated { older } => self.status_is(Status::Outdated(older)),
@@ -570,9 +614,12 @@ impl Guest {
                     let mut s = self.state.lock().unwrap();
                     let camera = s.copies.remove(&workspace).and_then(|c| c.camera);
                     s.copies.insert(workspace.clone(), Copy { base: document, ahead: vec![], view: Value::Null, camera });
-                    // The terminals are asked for again: the connection, or the workspace shown, is new.
-                    let shown: Vec<String> = s.feeds.drain().map(|f| f.0).collect();
-                    (self.redraw(&mut s, &workspace), shown)
+                    let generation = self.redraw(&mut s, &workspace);
+                    // Its terminals are asked for again: the connection, or its being open, is new. Those of another
+                    // workspace open here go on as they are.
+                    let shown: Vec<String> = s.feeds.keys().filter(|t| s.place(t).as_ref() == Some(&workspace)).cloned().collect();
+                    for t in &shown { s.feeds.remove(t); }
+                    (generation, shown)
                 };
                 if let Some(m) = self.seat.terminals() { for t in shown { m.detach(&t); } }
                 self.follow();
@@ -623,7 +670,7 @@ impl Guest {
                 {
                     let mut s = self.state.lock().unwrap();
                     let cells = payload["cells"].as_object().into_iter().flatten().map(|(id, v)| (self.named(id, &s.native), v.clone())).collect();
-                    s.cells = cells;
+                    s.cells.insert(payload["workspace"].as_str().unwrap_or_default().to_owned(), cells);
                 }
                 self.seat.moved();
             }

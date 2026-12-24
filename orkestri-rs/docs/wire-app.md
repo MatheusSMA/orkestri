@@ -26,11 +26,13 @@ So a change to how the desktop makes, links or edits a card reaches the phone wi
 
 ## Endpoints
 
-- `GET /api/workspaces`: `{ workspaces: [{ id, name, active, cards }], kinds: [{ kind, name, w, h }], version }`.
+- `GET /api/workspaces`: `{ workspaces: [{ id, name, active, cards, host, offline }], kinds: [{ kind, name, w, h }], version }`.
   `kinds` is what the phone's "Criar" sheet offers (`PHONE_KINDS`, minus kinds of modules that are off).
 - `GET /api/workspace?id=&etag=`: the workspace's cards (`id, kind, x, y, w, h, z, title` plus per kind: `term`
   for a terminal, `text` for a note, a text, a portal's url, a folder's path, `items` for a checklist), its links
   between two cards (`id, a, b`), `generation` and `etag`. With the current `etag` it answers `{ unchanged: true }`.
+  One of another computer (`host` in the list, BUGS #658) is opened by being asked for: `{ opening: true }` until it comes,
+  and it closes 60 s after the last ask (`GET /api/terminals?ws=<id>` counts as one).
 - `POST /api/ops`: `{ workspace, ops: [...] }` → `{ ids, errors: [{ at, error }], snapshot }`.
 - `GET /api/terminals`: every terminal with `workspaceId`, `state` (`ask` while a question waits on its screen,
   else working / ready / fresh / idle / stopped), `label`, `question` and the last lines of its screen (`tail`).

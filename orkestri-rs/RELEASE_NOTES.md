@@ -22,6 +22,9 @@ outside a bullet list, or an extension bullet without its id.
 
 ## 0.1.190 (2026-12-24)
 
+### New
+- Orkestri Wire on the phone opens the workspaces of other computers connected to your PC: canvas, terminals, notes and portals, without changing what the PC shows. Each has the name of its computer.
+
 ### Fixes
 - With Link ends set to Where dropped, a connection stays where you drop it in a shared workspace too, and on cards of a group. The line no longer passes behind the card it ends on.
 

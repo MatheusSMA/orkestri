@@ -8,6 +8,9 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ## 0.1.190 (2026-12-24)
 
+### New
+- O Orkestri Wire no celular abre os workspaces de outros computadores conectados ao seu PC: canvas, terminais, notas e portais, sem mudar o que o PC mostra. Cada um traz o nome do computador dele.
+
 ### Fixes
 - Com a Ponta da conexão em Onde soltar, a conexão fica onde você soltou também no espaço compartilhado e nos cards de um grupo. A linha não passa mais por trás do card em que termina.
 

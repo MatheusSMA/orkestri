@@ -509,8 +509,11 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
     let query = |k: &str| job.query.split('&').find_map(|kv| kv.strip_prefix(&format!("{k}="))).map(decode).unwrap_or_default();
     match job.path.as_str() {
         "/api/terminals" => {
+            // Own (BUGS #658): the workspace the phone is on stays open on its computer while only its terminals are shown.
+            crate::coop::look(&query("ws"));
             let mut out = vec![];
-            for w in &app.store.state.workspaces {
+            // One of another computer only while it is open: closed, its terminals would read as stopped, and so as done.
+            for w in app.store.state.workspaces.iter().filter(|w| crate::coop::current(w)) {
                 for n in w["nodes"].as_array().into_iter().flatten() {
                     let t = &n["content"]["terminal"];
                     if t["id"].as_str().is_none() {
@@ -526,8 +529,11 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
         }
         // Own (BUGS #335): the workspaces, the card kinds the phone can make (with their size, for its own copy) and the version.
         "/api/workspaces" => {
-            let list: Vec<Value> = app.store.state.workspaces.iter().filter(|w| w["readOnly"] != true).map(|w| json!({ "id": w["id"], "name": w["name"],
-                "active": w["id"].as_str() == app.active_id(), "cards": w["nodes"].as_array().map_or(0, Vec::len) })).collect();
+            // Own (BUGS #658): one of another computer with that computer's name, as the PC's list calls it.
+            let all = &app.store.state.workspaces;
+            let host = |w: &Value| crate::coop::computer(w).map(|c| crate::coop::called(&app.store.state.preferences["coopNames"], all, c));
+            let list: Vec<Value> = all.iter().filter(|w| w["readOnly"] != true).map(|w| json!({ "id": w["id"], "name": w["name"],
+                "active": w["id"].as_str() == app.active_id(), "cards": w["nodes"].as_array().map_or(0, Vec::len), "host": host(w), "offline": w["coop"]["online"] == false })).collect();
             let kinds: Vec<Value> = PHONE_KINDS.iter().filter_map(|(kind, name)| {
                 let ((w, h), _) = crate::cards::create(app, kind, &json!({ "id": "" }))?;
                 Some(json!({ "kind": kind, "name": name, "w": w, "h": h }))
@@ -542,6 +548,11 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             let Some(ws) = app.store.state.workspaces.iter().find(|w| w["id"] == id.as_str() && w["readOnly"] != true).cloned() else {
                 return (404, "text/plain", b"no workspace".to_vec());
             };
+            // Own (BUGS #658): one of another computer comes when it is looked at: until then there is nothing to show.
+            crate::coop::look(&id);
+            if ws["coop"]["opened"] == false {
+                return ok(json!({ "opening": true }));
+            }
             let snap = snapshot(&ws, &mut |n| live(app, ui, &id, n));
             if snap["etag"] == query("etag").as_str() {
                 return ok(json!({ "unchanged": true, "etag": snap["etag"] }));
@@ -618,7 +629,7 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
                 // The workspace as the ops before this one left it.
                 let ws = app.store.state.workspaces.iter().find(|w| w["id"] == ws_id.as_str()).cloned().unwrap_or_default();
                 let done = check(raw, &ws).and_then(|op| apply(app, &ws, op, &mut ids));
-                if let Err(e) = done {
+                if let Err(e) = done.map_err(crate::coop::in_words) {
                     errors.push(json!({ "at": i, "error": e }));
                 }
             }
@@ -673,7 +684,7 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             }
             match app.store.call("prompter.deliver", vec![json!(id), json!(prompt), parts]) {
                 Ok(_) => ok(json!({ "ok": true })),
-                Err(e) => (500, "text/plain", e.into_bytes()),
+                Err(e) => (500, "text/plain", crate::coop::in_words(e).into_bytes()),
             }
         }
         // Own (BUGS #341): the Lead's `@` tree: workspaces, their terminals, what each is connected to.
@@ -797,6 +808,10 @@ fn live(app: &mut App, ui: &egui::Ui, ws: &str, n: &Value) -> Value {
 /// agent's own transcript and the chat's), for its card on the phone's canvas. Read again at most every 5 s, and at most
 /// `CHAT_READS` terminals a snapshot (a chat file holds the whole history).
 fn recent_chat(app: &mut App, ws: &str, id: &str) -> Value {
+    // One of another computer (BUGS #658): the window does not wait for it, and the phone reads its screen instead.
+    if crate::coop::of(id).is_some() {
+        return Value::Null;
+    }
     let mut cache = CHATS.lock().unwrap();
     let kept = cache.get(id).map(|(at, v)| (at.elapsed() < Duration::from_secs(5), v.clone()));
     if let Some((true, v)) = kept {
@@ -1208,6 +1223,26 @@ fn pen_item(points: &[[f64; 2]], color: &str, width: f64) -> Option<Value> {
         "points": all.iter().map(|p| [p[0] - origin[0], p[1] - origin[1]]).collect::<Vec<_>>(), "rotation": 0, "strokePattern": "solid", "textFontSize": 20, "isLocked": false }))
 }
 
+/// Whether `path` is a file the phone sent here (`upload`).
+fn sent_file(path: &str) -> bool {
+    std::path::Path::new(path).parent().is_some_and(|d| d == wire_folder().join("arquivos")) && !path.contains(['\r', '\n', '\x1b', '\''])
+}
+
+/// Own (BUGS #658): the files of a message to a terminal of another computer handed over to it, each part with its path
+/// `there`. On the request's own thread: it waits for the other computer.
+fn hand_files(body: &mut Value) -> Result<(), String> {
+    let id = body["id"].as_str().unwrap_or_default().to_owned();
+    for p in body["parts"].as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+        p.remove("there"); // said here, never by the phone
+        let Some(path) = p.get("path").and_then(Value::as_str).filter(|f| sent_file(f)) else { continue };
+        if let Some(there) = crate::coop::hand_file(&id, path) {
+            let there = there?;
+            p.insert("there".into(), json!(there));
+        }
+    }
+    Ok(())
+}
+
 /// Own (owner request 2026-11-27, BUGS #336): the phone's message as the desktop composer delivers it (core
 /// `serialize`): text; a mention of a linked card as its tag (`<orkestri-canvas-note name="X" />`); a file sent from the
 /// phone (only from its folder) by its quoted path, a picture as a picture. The prompt text and the parts to type.
@@ -1223,10 +1258,11 @@ fn delivery(parts: &[Value]) -> Result<(String, Value), String> {
             }
             k @ ("image" | "file") => {
                 let path = p["path"].as_str().ok_or("bad path")?;
-                let inside = std::path::Path::new(path).parent().is_some_and(|d| d == wire_folder().join("arquivos"));
-                if !inside || path.contains(['\r', '\n', '\x1b', '\'']) {
+                if !sent_file(path) {
                     return Err("not a file sent from the phone".into());
                 }
+                // Own (BUGS #658): its path on the computer the terminal is of (`hand_files`).
+                let path = p["there"].as_str().unwrap_or(path);
                 let quoted = format!("'{path}'");
                 prompt.push_str(&quoted);
                 out.push(if k == "image" { json!({ "kind": "image", "path": path }) } else { json!({ "kind": "text", "text": quoted }) });
@@ -1548,10 +1584,17 @@ fn serve(mut stream: TcpStream, peer: IpAddr) {
         // Own (owner request 2026-11-27, BUGS #378): a portal's page as it is now on the PC.
         ("GET", "/api/portal-shot") => {
             let id = query.split('&').find_map(|kv| kv.strip_prefix("id=")).map(decode).unwrap_or_default();
-            let (tell, told) = channel();
-            PORTAL_SHOTS.lock().unwrap().push((id, tell));
-            wake();
-            told.recv_timeout(Duration::from_secs(8)).unwrap_or((503, "text/plain", b"no picture".to_vec()))
+            // Own (BUGS #658): of another computer: asked of it.
+            let page = match crate::coop::page(&id) {
+                Some(page) => page.map(|p| (200, "image/jpeg", p.to_vec())),
+                None => {
+                    let (tell, told) = channel();
+                    PORTAL_SHOTS.lock().unwrap().push((id, tell));
+                    wake();
+                    told.recv_timeout(Duration::from_secs(8)).ok()
+                }
+            };
+            page.unwrap_or((503, "text/plain", b"no picture".to_vec()))
         }
         ("GET", "/api/shot") => {
             let fresh = LAST_SHOT.lock().unwrap().as_ref().filter(|(at, _)| at.elapsed() < Duration::from_millis(400)).map(|(_, j)| j.clone());
@@ -1567,10 +1610,15 @@ fn serve(mut stream: TcpStream, peer: IpAddr) {
         }
         (_, p) if p.starts_with("/api/") => {
             let (tell, told) = channel();
-            let body = if method == "POST" { serde_json::from_slice(&body).unwrap_or(Value::Null) } else { Value::Null };
-            JOBS.lock().unwrap().push(Job { path: p.to_owned(), query: query.to_owned(), body, reply: tell });
-            wake();
-            told.recv_timeout(Duration::from_secs(10)).unwrap_or((503, "text/plain", b"busy".to_vec()))
+            let mut body = if method == "POST" { serde_json::from_slice(&body).unwrap_or(Value::Null) } else { Value::Null };
+            match if p == "/api/send" { hand_files(&mut body) } else { Ok(()) } {
+                Err(e) => (400, "text/plain", crate::coop::in_words(e).into_bytes()),
+                Ok(()) => {
+                    JOBS.lock().unwrap().push(Job { path: p.to_owned(), query: query.to_owned(), body, reply: tell });
+                    wake();
+                    told.recv_timeout(Duration::from_secs(10)).unwrap_or((503, "text/plain", b"busy".to_vec()))
+                }
+            }
         }
         _ => (404, "text/plain", b"not found".to_vec()),
     };

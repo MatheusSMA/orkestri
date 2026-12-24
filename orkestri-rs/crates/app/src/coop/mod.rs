@@ -127,21 +127,36 @@ pub struct Landed { pub to: String, pub path: String, pub at: (f64, f64), pub fr
 /// The largest file handed over (a message holds 32 MB, a third of it lost to base64).
 const MOST: u64 = 20 << 20;
 
+const NOT_SENT: &str = "coop: not-sent";
+fn name_of(file: &str) -> String { std::path::Path::new(file).file_name().unwrap_or_default().to_string_lossy().into_owned() }
+/// Hands `file` over to `card` of `workspace` and waits for the path it has there.
+fn hand_one(guest: &Guest, workspace: &str, card: &str, file: &str) -> Result<String, String> {
+    use base64::Engine;
+    if std::fs::metadata(file).ok().filter(|m| m.is_file()).is_none_or(|m| m.len() > MOST) { return Err(NOT_SENT.into()); }
+    let bytes = std::fs::read(file).map_err(|_| NOT_SENT)?;
+    let path = guest.ask(workspace, card, json!({ "put": [name_of(file), base64::engine::general_purpose::STANDARD.encode(bytes)] }))?;
+    path.as_str().map(str::to_owned).ok_or_else(|| NOT_SENT.into())
+}
+/// `file` of this computer handed over to terminal `id` of another, for the phone (BUGS #658): waits, so never on the
+/// window's thread. None: the terminal is of this computer.
+pub fn hand_file(id: &str, file: &str) -> Option<Result<String, String>> {
+    let guest = of(id)?;
+    Some(guest.workspace_of(id).ok_or_else(|| "coop: offline".to_owned()).and_then(|w| hand_one(&guest, &w, id, file)))
+}
+
 /// Hands `files` of this computer over to the computer of `id` (a terminal or a workspace), on a thread; `then` gets the
 /// paths they have there.
 fn hand(id: &str, card: &str, files: Vec<String>, then: impl FnOnce(Vec<(String, String)>) + Send + 'static) {
-    use base64::Engine;
     let (Some(guest), Some((workspace, _)), Some(c)) = (of(id), place(""), get()) else { return };
     let (side, card) = (c.side.clone(), card.to_owned());
     std::thread::spawn(move || {
         let mut there = vec![];
         for f in files {
-            let size = std::fs::metadata(&f).ok().filter(|m| m.is_file()).map(|m| m.len());
-            let name = std::path::Path::new(&f).file_name().unwrap_or_default().to_string_lossy().into_owned();
-            if size.is_none_or(|s| s > MOST) { Seat::notice(&*side, "not-sent", &name); continue; }
-            let Ok(bytes) = std::fs::read(&f) else { continue };
-            // A refusal is said by the guest as any other.
-            if let Ok(path) = guest.ask(&workspace, &card, json!({ "put": [name, base64::engine::general_purpose::STANDARD.encode(bytes)] })) && let Some(path) = path.as_str() { there.push((f, path.to_owned())); }
+            match hand_one(&guest, &workspace, &card, &f) {
+                Ok(path) => there.push((f, path)),
+                Err(e) if e == NOT_SENT => Seat::notice(&*side, "not-sent", &name_of(&f)),
+                Err(_) => {} // a refusal is said by the guest as any other
+            }
         }
         if !there.is_empty() { then(there); side.wake(); }
     });
@@ -503,7 +518,7 @@ impl Coop {
     /// Forgets a host: its workspaces are gone from here.
     pub fn forget(&self, key: &str) {
         let gone = { let mut g = self.guests.lock().unwrap(); let i = g.iter().position(|g| g.known().key == key); i.map(|i| g.remove(i)) };
-        if let Some(g) = gone { g.leave(); g.stop(); }
+        if let Some(g) = gone { g.quit(); g.stop(); }
         self.side.edit(|k| k.hosts.retain(|h| h.key != key));
         Seat::changed(&*self.side, None);
     }
@@ -541,6 +556,33 @@ pub fn route(method: &str, args: &[Value], local: &dyn Fn(Vec<Value>) -> Result<
 
 /// The host of workspace or card `id`, when it is of another computer.
 pub fn of(id: &str) -> Option<Arc<Guest>> { if id.is_empty() { None } else { get()?.of(id) } }
+
+/// The phone looks at workspace `id`: one of another computer is opened for it, whatever the window shows (BUGS #658).
+pub fn look(id: &str) { if let Some(g) = of(id) { g.look(id); } }
+/// Whether what is held of workspace `w` is as it is now: it is of this computer, or open here.
+pub fn current(w: &Value) -> bool { w["id"].as_str().and_then(|id| of(id).map(|g| g.shows(id))).unwrap_or(true) }
+/// The page of portal `id` of another computer as it is now, as JPEG: waits for it, so never on the window's thread.
+/// None: it is of this computer.
+pub fn page(id: &str) -> Option<Option<Arc<Vec<u8>>>> {
+    let guest = of(id)?;
+    let Some(workspace) = guest.workspace_of(id) else { return Some(None) };
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(8);
+    loop {
+        let page = guest.picture(&workspace, id, Some(AGAIN));
+        if page.is_some() || std::time::Instant::now() >= until { return Some(page); }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+/// Why another computer did not do what the phone asked, in words; what this one says is left as it is.
+pub fn in_words(error: String) -> String {
+    match error.as_str() {
+        "coop: not-sent" => "o arquivo não foi para o outro computador (até 20 MB)".into(),
+        "coop: offline" => "o outro computador está fora do ar".into(),
+        "coop: not-allowed" | "not-allowed" => "você não tem permissão para isso neste workspace".into(),
+        "coop: not-here" => "isso só pode ser feito no próprio computador".into(),
+        _ => error,
+    }
+}
 
 /// Whether the window shows a workspace of another computer: what it says is not this person's.
 pub fn showing() -> bool { get().is_some_and(|c| c.active.lock().unwrap().is_some()) }

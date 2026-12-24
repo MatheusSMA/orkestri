@@ -538,3 +538,54 @@ fn a_guest_too_slow_for_a_program_gets_the_screen_as_it_is() {
     until("the end of it", || seat.terminals.logical_lines(&t, 3).is_some_and(|l| l.last().is_some_and(|l| l.text == "fim")));
     g.stop();
 }
+
+/// BUGS #658: the phone looks at a workspace while the window shows another of the same computer, or none: each goes on
+/// by itself, and what the phone opened outlives the window's leaving.
+#[test]
+fn the_phone_looks_at_one_while_the_window_shows_another() {
+    let (pc, host, road) = pc();
+    let program = pc.run(TERM);
+    program.say("pronto> ");
+    let seat = laptop();
+    let g = online(&seat, &host, &road, Scope::Computer);
+    let id = |name: &str| g.workspaces().into_iter().find(|w| w["name"] == name).unwrap()["id"].clone();
+    let phone = id("Formify");
+    let open = || { let mut w = host.present()[0].workspaces.clone(); w.sort(); w };
+    // The window shows none of this computer.
+    g.look(phone.as_str().unwrap());
+    until("the document", || seen(&g, &phone)["coop"]["opened"] == true);
+    let t = card(&seen(&g, &phone), "terminal")["content"]["terminal"]["id"].as_str().unwrap().to_owned();
+    let text = || seat.terminals.logical_lines(&t, 50).unwrap_or_default().iter().map(|l| l.text.clone()).collect::<Vec<_>>().join("\n");
+    until("its terminal", || text().contains("pronto>"));
+    assert_eq!(g.workspace_of(&t).as_deref(), phone.as_str());
+    // The window opens another, then leaves: the phone's goes on, its terminal too.
+    opened(&g, "Pessoal");
+    assert_eq!(open(), [W, OTHER]);
+    program.say("um ");
+    until("still written", || text().contains("um"));
+    // A message to a terminal of the one the window does not show.
+    g.call("prompter.deliver", vec![json!(t), json!("oi"), json!([])], false).unwrap();
+    g.leave();
+    until("only the phone's", || open() == [W]);
+    program.say("dois");
+    until("written after", || text().contains("dois"));
+    pc.does("node.setFrame", json!([W, NOTE, { "x": 77 }]));
+    until("a change", || card(&seen(&g, &phone), "stickyNote")["frame"]["x"] == 77);
+    // The window shows the phone's and leaves it: still open. The connection comes back with it.
+    opened(&g, "Formify");
+    g.leave();
+    assert_eq!(open(), [W]);
+    road.cut(true);
+    until("gone", || g.status() != Status::Online);
+    road.cut(false);
+    g.hurry();
+    until("back", || host.present().first().is_some_and(|p| p.workspaces == [W]));
+    program.say(" tres");
+    until("written once back", || text().contains("tres"));
+    assert!(g.shows(phone.as_str().unwrap()));
+    g.quit();
+    assert!(!g.shows(phone.as_str().unwrap()));
+    until("closed", || open().is_empty());
+    assert!(!seat.terminals.is_running(&t));
+    g.stop();
+}
