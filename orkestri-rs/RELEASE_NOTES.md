@@ -20,6 +20,11 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.190 (2026-12-24)
+
+### Fixes
+- With Link ends set to Where dropped, a connection stays where you drop it in a shared workspace too, and on cards of a group. The line no longer passes behind the card it ends on.
+
 ## 0.1.189 (2026-12-24)
 
 ### Fixes

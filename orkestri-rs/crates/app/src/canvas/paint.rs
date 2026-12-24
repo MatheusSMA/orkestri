@@ -261,7 +261,10 @@ impl Canvas {
             let [ea, eb] = self.ends_of(&id, &fa, &fb);
             let around: Vec<Frame> = if routing == "avoidNodes" {
                 // Not its own ends: a group's cards are inside its end.
-                nodes.iter().filter(|n| n["id"] != a.as_str() && n["id"] != b.as_str() && n["groupId"] != b.as_str()).map(|n| self.frame_of(nodes, &scene.members, n)).collect()
+                let others = nodes.iter().filter(|n| n["id"] != a.as_str() && n["id"] != b.as_str() && n["groupId"] != b.as_str()).map(|n| self.frame_of(nodes, &scene.members, n));
+                // Own (BUGS #657): but with fixed ends it hung behind its own card and seemed to end at another side.
+                let own = [fa, fb].into_iter().filter(|_| self.pinned.contains_key(&id));
+                others.chain(own).collect()
             } else {
                 vec![]
             };

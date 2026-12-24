@@ -230,6 +230,33 @@ fn pinned_of(v: &Value) -> HashMap<String, [[f64; 2]; 2]> {
     v.as_object().into_iter().flatten().filter_map(|(k, e)| Some((k.clone(), [pair(&e[0])?, pair(&e[1])?]))).collect()
 }
 
+/// Own (BUGS #657): a link asked for, whose ends are kept once it is there: the links there were before, and where it was
+/// dragged from and dropped (canvas).
+struct Pin {
+    workspace: String,
+    before: HashSet<String>,
+    from: String,
+    to: String,
+    start: Option<(f64, f64)>,
+    drop: (f64, f64),
+    asked: std::time::Instant,
+}
+
+/// The link of `ws` that was not there `before`, between `from` and `to` or the group either is in (ends.rs links that):
+/// (its id, its end at `from`, its end at `to`, whether it is stored the other way round).
+fn made_link(ws: &Value, before: &HashSet<String>, from: &str, to: &str) -> Option<(String, String, String, bool)> {
+    let is = |end: &str, card: &str| end == card || ws["nodes"].as_array().into_iter().flatten().any(|n| n["id"] == card && n["groupId"] == end);
+    links_of(ws).into_iter().filter(|l| !before.contains(&l.0)).find_map(|(id, a, b)| {
+        if is(&a, from) && is(&b, to) {
+            Some((id, a, b, false))
+        } else if is(&a, to) && is(&b, from) {
+            Some((id, b, a, true))
+        } else {
+            None
+        }
+    })
+}
+
 /// A point of the canvas as a place on the border of frame `f`: fractions of the frame, on its nearest side. Own (owner
 /// request 2026-11-26, BUGS #328): within `snap` (canvas px) of a corner, the middle or a quarter of that side, it
 /// snaps there.
@@ -374,6 +401,8 @@ pub struct Canvas {
     /// Own (BUGS #297): with `linkAnchoring` "fixed", where each link meets its two cards (by link id): a place on each
     /// card's border, as fractions of its frame (`pin`).
     pinned: HashMap<String, [[f64; 2]; 2]>,
+    /// BUGS #657: the links asked for and not there yet.
+    pins: Vec<Pin>,
     // drawing: the drawing layer and the pill of the draw tool (drawing/).
     drawing: crate::drawing::Layer,
     /// modules: `app.modules` of this frame (set by `ui`), for the gates of the canvas.
@@ -496,19 +525,49 @@ impl Canvas {
         }
     }
 
-    /// Own (BUGS #297): the link just made from card `from` (its edge dot pressed at `start`) to card `to` (dropped at
-    /// `drop`) keeps those places as its ends (preference `linkAnchors`).
-    #[allow(clippy::too_many_arguments)]
-    fn pin(&self, app: &mut App, scene: &Scene, before: &HashSet<String>, from: &str, to: &str, start: (f64, f64), drop: (f64, f64)) {
+    /// Own (BUGS #297): the link just asked for from card `from` (its edge dot pressed at `start`, or its side nearest to
+    /// the drop) to card `to` (dropped at `drop`) keeps those places as its ends (preference `linkAnchors`). Own (owner
+    /// report 2026-12-24, BUGS #657): in a workspace of another computer the link comes later, with its host's answer, so
+    /// it is waited for.
+    fn pin(&mut self, app: &mut App, scene: &Scene, from: &str, to: &str, start: Option<(f64, f64)>, drop: (f64, f64)) {
+        if app.store.state.preferences["linkAnchoring"] != "fixed" {
+            return;
+        }
+        let before = links_of(&scene.ws).into_iter().map(|l| l.0).collect();
+        self.pins.push(Pin { workspace: scene.id.clone(), before, from: from.to_owned(), to: to.to_owned(), start, drop, asked: std::time::Instant::now() });
+        self.settle_pins(app, scene);
+    }
+
+    /// Own (BUGS #657): the links waited for that are there now get their ends, from this frame on.
+    fn settle_pins(&mut self, app: &mut App, scene: &Scene) {
+        if self.pins.is_empty() {
+            return;
+        }
         let Some(ws) = app.store.state.workspaces.iter().find(|w| w["id"] == scene.id.as_str()).cloned() else { return };
-        let Some((id, a, _)) = links_of(&ws).into_iter().find(|(id, a, b)| !before.contains(id) && (a == from && b == to || a == to && b == from)) else { return };
-        let (Some(ff), Some(ft)) = (self.end_frame(scene, from), self.end_frame(scene, to)) else { return };
-        let snap = 12.0 / self.zoom;
-        let (pf, pt) = (on_border(&ff, start, snap), on_border(&ft, drop, snap));
-        let ends = if a == from { [pf, pt] } else { [pt, pf] };
         let mut all = app.store.state.preferences["linkAnchors"].as_object().cloned().unwrap_or_default();
-        all.insert(id, json!(ends));
-        let _ = app.store.call("preferences.set", vec![json!({ "linkAnchors": all })]);
+        let known = all.len();
+        let snap = 12.0 / self.zoom;
+        for pin in std::mem::take(&mut self.pins) {
+            let made = if pin.workspace == scene.id { made_link(&ws, &pin.before, &pin.from, &pin.to) } else { None };
+            let Some((id, near, far, turned)) = made else {
+                if pin.asked.elapsed().as_secs() < 30 {
+                    self.pins.push(pin);
+                }
+                continue;
+            };
+            let (Some(ff), Some(ft)) = (self.end_frame(scene, &near), self.end_frame(scene, &far)) else { continue };
+            let start = pin.start.unwrap_or_else(|| {
+                let [a, _] = rope::anchors(&ff, &Frame { x: pin.drop.0, y: pin.drop.1, width: 0.0, height: 0.0 });
+                (a[0], a[1])
+            });
+            let (pf, pt) = (on_border(&ff, start, snap), on_border(&ft, pin.drop, snap));
+            let ends = if turned { [pt, pf] } else { [pf, pt] };
+            self.pinned.insert(id.clone(), ends);
+            all.insert(id, json!(ends));
+        }
+        if all.len() > known {
+            let _ = app.store.call("preferences.set", vec![json!({ "linkAnchors": all })]);
+        }
     }
 
     /// Own (BUGS #328): where a link meets its two cards as it is drawn: its fixed places, else the nearest sides (a
@@ -713,6 +772,7 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, main: Rect) {
     if let Some(Gesture::End { link, live: Some(l), .. }) = &c.gesture {
         c.pinned.insert(link.clone(), *l);
     }
+    c.settle_pins(app, &scene);
     if let Some(id) = crate::portal_ops::REVEAL.lock().unwrap().take() {
         c.reveal = Some(id); // Own (BUGS #521)
     }
@@ -1009,7 +1069,9 @@ impl Canvas {
             if let Some(target) = target {
                 self.connecting = None;
                 self.aim = None;
-                let _ = ends::link(app, &scene.ws, &from, &target);
+                if ends::link(app, &scene.ws, &from, &target).is_ok() {
+                    self.pin(app, scene, &from, &target, None, world);
+                }
                 return;
             }
             if self.card_at(scene, p).is_none() && *class == Class::Mine && p.y >= crate::theme::TITLEBAR_HEIGHT {
@@ -1135,7 +1197,9 @@ impl Canvas {
                 self.aim = None;
                 // Own (owner report 2026-11-19, BUGS #92): dropped on a terminal, the terminal's link (ends::resolve).
                 let to = self.notebook_of.get(&id).map_or(id.clone(), |(h, _)| h.clone());
-                let _ = ends::connect(app, &scene.ws, &from, &to);
+                if matches!(ends::connect(app, &scene.ws, &from, &to), Some(Ok(_))) {
+                    self.pin(app, scene, &from, &to, None, self.to_canvas(rect, p));
+                }
                 return;
             }
             // The handle is the header: a drag of it moves the selection that holds the card (as selected before this press).
@@ -1227,9 +1291,8 @@ impl Canvas {
                 if let Some(to) = self.notebook_at(scene, p).or_else(|| self.card_at(scene, p).map(|i| id_of(&scene.cards[i].0))).filter(|to| *to != from) {
                     self.connecting = None;
                     self.aim = None;
-                    let before: HashSet<String> = links_of(&scene.ws).into_iter().map(|l| l.0).collect();
-                    if matches!(ends::connect(app, &scene.ws, &from, &to), Some(Ok(_))) && app.store.state.preferences["linkAnchoring"] == "fixed" {
-                        self.pin(app, scene, &before, &from, &to, start, self.to_canvas(rect, p));
+                    if matches!(ends::connect(app, &scene.ws, &from, &to), Some(Ok(_))) {
+                        self.pin(app, scene, &from, &to, Some(start), self.to_canvas(rect, p));
                     }
                 }
             }
@@ -2230,6 +2293,23 @@ mod tests {
         assert_eq!(png_size(b.to_str().unwrap()), Some((40.0, 300.0)));
         assert_eq!(png_size(c.to_str().unwrap()), None);
         let _ = std::fs::remove_dir_all(dir);
+    }
+
+    // BUGS #657 (owner, 2026-12-24): the link of a shared workspace is not there when it is dropped; it is found once it
+    // comes, whichever way round it is stored, and when it went to the group of the card it was dropped on.
+    #[test]
+    fn a_link_asked_for_is_found_when_it_comes() {
+        let mut ws = json!({ "nodes": [{ "id": "T" }, { "id": "N" }, { "id": "A", "groupId": "G" }],
+            "terminalLinks": [{ "id": "old", "terminalId": "T", "targetId": "N" }] });
+        let before: HashSet<String> = ["old".to_owned()].into();
+        assert_eq!(made_link(&ws, &before, "T", "N"), None, "not there yet, and the one there before is not it");
+        ws["noteConnections"] = json!([{ "id": "note", "terminalId": "T", "noteNodeId": "N" }]);
+        let found = |from: &str, to: &str| made_link(&ws, &before, from, to).map(|(id, near, far, turned)| [id, near, far, turned.to_string()]);
+        assert_eq!(found("T", "N"), Some(["note", "T", "N", "false"].map(String::from)));
+        assert_eq!(found("N", "T"), Some(["note", "N", "T", "true"].map(String::from)), "dragged from the note");
+        assert_eq!(found("T", "A"), None);
+        ws["terminalLinks"] = json!([{ "id": "group", "terminalId": "T", "targetId": "G" }]);
+        assert_eq!(made_link(&ws, &before, "A", "T").map(|l| (l.0, l.1, l.3)), Some(("group".into(), "G".into(), true)));
     }
 
     // BUGS #297: a link's dropped end sits on the nearest side of the card's border, as fractions of its frame.

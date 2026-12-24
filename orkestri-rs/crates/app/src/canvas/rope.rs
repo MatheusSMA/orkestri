@@ -387,4 +387,27 @@ mod tests {
         let under: Vec<&P> = around.iter().filter(|p| p[0] > middle.x && p[0] < middle.x + middle.width).collect();
         assert!(under.len() > 5 && under.iter().all(|p| (p[1] - 490.0).abs() < 1.5));
     }
+
+    // BUGS #657: a link with fixed ends goes around its own two cards, and still comes to rest (a line that never does
+    // keeps the window repainting), with the cards apart, close or touching.
+    #[test]
+    fn a_line_around_its_own_cards_comes_to_rest() {
+        let card = |x: f64, y: f64| Frame { x, y, width: 300.0, height: 220.0 };
+        let a = card(100.0, 150.0);
+        for b in [card(700.0, 450.0), card(410.0, 150.0), card(430.0, 380.0), card(400.0, 150.0)] {
+            for (fx, fy) in [(0.35, 0.0), (0.35, 1.0), (1.0, 0.68), (0.0, 0.3)] {
+                let (from, to) = ([a.x + a.width, a.y + a.height / 2.0], [b.x + b.width * fx, b.y + b.height * fy]);
+                let mut rope = straight(from, to);
+                let mut quiet = 0; // steps in a row, as the canvas counts them (`REST_STEPS`)
+                for _ in 0..1200 {
+                    quiet = if is_quiet(step(&mut rope, from, to, &[a, b])) { quiet + 1 } else { 0 };
+                    if quiet == 30 {
+                        break;
+                    }
+                }
+                assert_eq!(quiet, 30, "to {b:?} at {fx},{fy}: never at rest");
+                assert_eq!((rope.points[0], rope.points[SEGMENTS]), (from, to));
+            }
+        }
+    }
 }

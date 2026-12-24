@@ -6,6 +6,11 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.190 (2026-12-24)
+
+### Fixes
+- Com a Ponta da conexão em Onde soltar, a conexão fica onde você soltou também no espaço compartilhado e nos cards de um grupo. A linha não passa mais por trás do card em que termina.
+
 ## 0.1.189 (2026-12-24)
 
 ### Fixes
