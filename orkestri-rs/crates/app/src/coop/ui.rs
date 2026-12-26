@@ -249,12 +249,18 @@ fn pairing(app: &App, ui: &egui::Ui, c: &Coop, id: Id, left: f32, width: f32, mu
 fn near(app: &mut App, ui: &egui::Ui, c: &Coop, id: Id, left: f32, width: f32, mut y: f32) -> f32 {
     let t = app.theme;
     let seen = c.seen();
-    let joined: Vec<String> = c.guests().iter().filter(|g| g.status() == Status::Online).map(|g| g.known().computer()).collect();
+    let guests: Vec<(String, Status)> = c.guests().iter().map(|g| (g.known().computer(), g.status())).collect();
     for s in seen.iter().take(6) {
         crate::ui::glyph(app, ui, "monitor", Pos2::new(left, y + 6.0), 16.0, t.accent);
-        draw::text(ui, left + 26.0, y + 5.0, 18.0, &s.name, sans(12.5, 500.0), t.fg, Align2::LEFT_TOP, Some(width - 160.0));
-        let label = if joined.contains(&s.computer) { pick(app, "Conectar de novo", "Connect again") } else { pick(app, "Conectar", "Connect") };
-        let kind = if joined.contains(&s.computer) { Kind::Secondary } else { Kind::Primary };
+        let is = |on: &dyn Fn(&Status) -> bool| guests.iter().any(|(of, now)| *of == s.computer && on(now));
+        let joined = is(&|now| *now == Status::Online);
+        // One known from before comes back by itself (BUGS #659): the button is only for pairing it anew.
+        let coming = !joined && is(&|now| matches!(now, Status::Offline | Status::Connecting));
+        let state = if joined { pick(app, " · conectado", " · connected") } else if coming { pick(app, " · reconectando…", " · connecting again…") } else { "" };
+        draw::text(ui, left + 26.0, y + 5.0, 18.0, &format!("{}{state}", s.name), sans(12.5, 500.0), t.fg, Align2::LEFT_TOP, Some(width - 160.0));
+        let known = joined || coming;
+        let label = if known { pick(app, "Conectar de novo", "Connect again") } else { pick(app, "Conectar", "Connect") };
+        let kind = if known { Kind::Secondary } else { Kind::Primary };
         let size = crate::ui::button_size(ui, label, kind);
         if crate::ui::button(app, ui, id.with(("near", &s.address)), Rect::from_min_size(Pos2::new(left + width - size.x, y), size), label, kind, true).clicked() { c.host.pair(&s.address, &s.name); }
         y += 34.0;

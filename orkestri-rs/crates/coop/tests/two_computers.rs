@@ -589,3 +589,24 @@ fn the_phone_looks_at_one_while_the_window_shows_another() {
     assert!(!seat.terminals.is_running(&t));
     g.stop();
 }
+
+/// BUGS #659: a computer known from before whose address changed is not paired again when it is seen on the network.
+#[test]
+fn one_known_comes_back_where_it_is_seen() {
+    let (_pc, host, road) = pc();
+    let seat = laptop();
+    let g = online(&seat, &host, &road, Scope::Computer);
+    let mut known = g.known();
+    let there = format!("127.0.0.1:{}", road.port);
+    g.stop();
+    (known.addresses, known.last) = (vec!["127.0.0.1:1".into()], None);
+    let (computer, id) = (known.computer(), known.id.clone());
+    let g = Guest::start(seat.clone(), known);
+    until("offline", || g.status() == Status::Offline);
+    g.near("another", &there);
+    assert!(!g.known().addresses.contains(&there), "another computer's address");
+    g.near(&computer, &there);
+    until("back", || g.status() == Status::Online);
+    assert_eq!((g.known().id, host.book().members.len()), (id, 1), "with the access it had");
+    g.stop();
+}

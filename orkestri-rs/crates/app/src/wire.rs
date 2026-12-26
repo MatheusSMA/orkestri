@@ -243,6 +243,7 @@ fn tunnel(on: bool) {
             std::thread::spawn(move || {
                 use std::io::BufRead;
                 for line in std::io::BufReader::new(err.into_iter().next().unwrap()).lines().map_while(Result::ok) {
+                    if let Some(at) = line.split("metrics server on ").nth(1).and_then(|a| a.split('/').next()) { tend(at.trim().to_owned(), found.clone()); }
                     if let Some(at) = line.find("https://").map(|i| &line[i..]) && at.contains(".trycloudflare.com") {
                         let address = at.split_whitespace().next().unwrap_or(at).trim_end_matches('|').trim().to_owned();
                         *found.lock().unwrap() = Some(address.clone());
@@ -255,6 +256,29 @@ fn tunnel(on: bool) {
         }
         Err(e) => *TUNNEL_ERROR.lock().unwrap() = Some(e.to_string()),
     }
+}
+
+/// Own (BUGS #659): a quick tunnel Cloudflare let go of (a long outage) goes on running and answers nobody. Asked every
+/// 30 s at `ready`, its own `/ready`; after 3 minutes of no it is ended, and `tunnel` starts another.
+fn tend(ready: String, of: Arc<Mutex<Option<String>>>) {
+    std::thread::spawn(move || {
+        let mut bad = 0;
+        while bad < 6 {
+            std::thread::sleep(Duration::from_secs(30));
+            if !TUNNEL.lock().unwrap().as_ref().is_some_and(|(_, url)| Arc::ptr_eq(url, &of)) { return; }
+            bad = if is_ready(&ready) { 0 } else { bad + 1 };
+        }
+        if let Some((child, _)) = TUNNEL.lock().unwrap().as_mut().filter(|(_, url)| Arc::ptr_eq(url, &of)) { let _ = child.kill(); }
+        wake();
+    });
+}
+
+fn is_ready(at: &str) -> bool {
+    let Some(mut s) = at.parse().ok().and_then(|a| TcpStream::connect_timeout(&a, Duration::from_secs(5)).ok()) else { return false };
+    let _ = s.set_read_timeout(Some(Duration::from_secs(5)));
+    let mut said = String::new();
+    let _ = (s.write_all(b"GET /ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n"), s.read_to_string(&mut said));
+    said.split(' ').nth(1) == Some("200")
 }
 
 /// Own (owner request 2026-11-29, BUGS #417): the tunnel's address is new at each start, and a phone away from home
@@ -1699,6 +1723,16 @@ mod tests {
     use serde_json::json;
     // BUGS #417: the sealed address opens with the code's key (as the phone app opens it) and the topic is the code's;
     // the vectors are the ones Wire.java is checked against.
+    #[test]
+    fn a_tunnel_that_answers_nobody_is_not_ready() {
+        for (says, ready) in [("HTTP/1.1 200 OK\r\n\r\n{}", true), ("HTTP/1.1 503 Service Unavailable\r\n\r\n{}", false)] {
+            let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let at = l.local_addr().unwrap().to_string();
+            std::thread::spawn(move || { let mut s = l.accept().unwrap().0; let mut b = [0; 256]; let _ = (std::io::Read::read(&mut s, &mut b), std::io::Write::write_all(&mut s, says.as_bytes())); });
+            assert_eq!(super::is_ready(&at), ready);
+        }
+        assert!(!super::is_ready("127.0.0.1:1"));
+    }
     #[test]
     fn beacon_seals_with_the_code() {
         use aes_gcm::aead::{Aead, KeyInit};

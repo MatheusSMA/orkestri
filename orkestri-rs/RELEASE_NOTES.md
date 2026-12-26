@@ -20,6 +20,13 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.191 (2026-12-26)
+
+### Fixes
+- Computers connected to each other (coop) find each other from any network: away from home, on mobile data, on another Wi-Fi. Before, the first try over the internet stopped the connection until Orkestri was opened again. Update every computer.
+- A computer connected before comes back by itself, with the same connection: no need to pair it again when it returns to the network. The list says who is connected and who is connecting again.
+- The access from away recovers by itself after a long internet outage, and works on networks whose DNS does not find the address.
+
 ## 0.1.190 (2026-12-24)
 
 ### New

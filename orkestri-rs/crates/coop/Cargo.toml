@@ -11,6 +11,7 @@ base64 = "0.22"
 sha2 = "0.10"
 getrandom = "0.3"
 snow = "0.10"
+rustls = { version = "0.23", default-features = false, features = ["std", "ring", "tls12"] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 ork-pty = { path = "../pty" }
 

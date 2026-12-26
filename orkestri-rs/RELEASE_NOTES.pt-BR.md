@@ -6,6 +6,13 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.191 (2026-12-26)
+
+### Fixes
+- Os computadores conectados entre si (coop) se acham de qualquer rede: fora de casa, no 5G, em outro Wi-Fi. Antes, a primeira tentativa pela internet parava a conexão até abrir o Orkestri de novo. Atualize todos os computadores.
+- Um computador já conectado antes volta sozinho, com a mesma conexão: não precisa parear de novo quando ele volta para a rede. A lista diz quem está conectado e quem está reconectando.
+- O acesso de fora de casa se recupera sozinho depois de uma queda longa da internet, e funciona em redes cujo DNS não acha o endereço.
+
 ## 0.1.190 (2026-12-24)
 
 ### New

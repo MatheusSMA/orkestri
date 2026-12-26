@@ -3,7 +3,7 @@
 use crate::channel::{Broken, Handshake, Sealed, Secret};
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Read, Write};
-use std::net::TcpStream;
+use std::net::{SocketAddr, TcpStream};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -124,6 +124,9 @@ pub fn elsewhere(addresses: &[String]) -> Vec<String> {
     })
 }
 
+/// Where every quick tunnel answers, whatever its name: for a network whose DNS does not find it (BUGS #545, #659).
+const TUNNELS: [std::net::Ipv4Addr; 2] = [std::net::Ipv4Addr::new(104, 16, 230, 132), std::net::Ipv4Addr::new(104, 16, 231, 132)];
+
 /// The guest's side: `address` is `host:port` on a network of its own, or the `https://` address of the tunnel.
 pub fn enter(address: &str, id: &str, secret: &Secret) -> Result<(WebSocket<MaybeTlsStream<TcpStream>>, Sealed), Ending> {
     let url = match address.strip_prefix("https://") {
@@ -133,7 +136,12 @@ pub fn enter(address: &str, id: &str, secret: &Secret) -> Result<(WebSocket<Mayb
     let gone = |_| Ending::Gone;
     let (secure, place) = (url.starts_with("wss"), url.split('/').nth(2).unwrap_or_default().to_owned());
     let place = if secure && !place.contains(':') { format!("{place}:443") } else { place };
-    let at = std::net::ToSocketAddrs::to_socket_addrs(&place).map_err(|_| Ending::Gone)?;
+    let mut at: Vec<SocketAddr> = std::net::ToSocketAddrs::to_socket_addrs(&place).map(Iterator::collect).unwrap_or_default();
+    if at.is_empty() && place.ends_with(".trycloudflare.com:443") { at = TUNNELS.map(|ip| (ip, 443).into()).to_vec(); }
+    // Own (BUGS #659): rustls comes without a crypto engine and panics at the first `https://` when none was chosen.
+    // Deprecated for having no post-quantum: what travels is sealed by the Noise channel inside anyway.
+    #[allow(deprecated)]
+    if secure { let _ = rustls::crypto::ring::default_provider().install_default(); }
     let stream = at.into_iter().find_map(|a| TcpStream::connect_timeout(&a, Duration::from_secs(if secure { 8 } else { 3 })).ok()).ok_or(Ending::Gone)?;
     stream.patience(ANSWER);
     let (mut ws, _) = tungstenite::client_tls_with_config(url, stream, Some(config()), None).map_err(|_| Ending::Gone)?;
@@ -183,5 +191,13 @@ mod tests {
         let found = super::elsewhere(&["127.0.0.1:7787".into(), "127.0.0.1:9".into()]);
         assert!(found.contains(&format!("127.0.0.1:{}", super::PORTS[2])), "{found:?}");
         assert!(super::elsewhere(&["127.0.0.1:9".into()]).is_empty());
+    }
+    /// BUGS #659: the first address of a tunnel (TLS) ended the guest's thread, so it never came back by any way.
+    #[test]
+    fn the_tunnel_is_tried_and_not_reached_without_a_crash() {
+        let there = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let at = format!("https://{}", there.local_addr().unwrap());
+        std::thread::spawn(move || drop(there.accept()));
+        assert_eq!(super::enter(&at, "m1", &[0; 32]).err(), Some(super::Ending::Gone));
     }
 }

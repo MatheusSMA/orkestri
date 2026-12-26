@@ -508,7 +508,12 @@ impl Coop {
         let (host, side, seen) = (self.host.clone(), self.side.clone(), self.seen.clone());
         std::thread::spawn(move || {
             let me = || (side.hostname(), Desk::computer(&*side), crate::wire::port(), if crate::wire::local_only() { None } else { crate::wire::local_address().and_then(|a| a.parse().ok()) });
-            near::look(&|| host.near.is_open(), &me, &seen, &|| side.wake());
+            near::look(&|| host.near.is_open(), &me, &seen, &|| {
+                // Own (BUGS #659): one already connected before is not paired again: it comes back with what it has.
+                let there = seen.lock().unwrap().clone();
+                for g in get().map(Coop::guests).unwrap_or_default() { for s in &there { g.near(&s.computer, &s.address); } }
+                side.wake();
+            });
         });
     }
     /// Who is there, never this computer itself.

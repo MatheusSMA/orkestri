@@ -232,6 +232,16 @@ impl Guest {
     }
     /// Tries now, not at the next turn.
     pub fn hurry(&self) { self.hurry.store(true, SeqCst); }
+    /// Computer `computer` was seen on this network at `address` (BUGS #659): when it is this host, away, it is tried
+    /// there at once, with the access it already has. Only the secret lets in, so a false address opens nothing.
+    pub fn near(&self, computer: &str, address: &str) {
+        if self.status() != Status::Offline { return; }
+        let mut k = self.known.lock().unwrap();
+        if k.computer() != computer { return; }
+        if !k.addresses.iter().any(|a| a == address) { k.addresses.insert(0, address.to_owned()); }
+        drop(k);
+        self.hurry();
+    }
 
     pub fn known(&self) -> Known { self.known.lock().unwrap().clone() }
     pub fn status(&self) -> Status { self.state.lock().unwrap().status.clone().unwrap_or(Status::Offline) }
@@ -508,7 +518,8 @@ impl Guest {
     fn live(self: Arc<Self>) {
         let mut turn = 0;
         while !self.stopped.load(SeqCst) {
-            let reached = self.once();
+            // Own (BUGS #659): a turn that breaks is one that did not reach; this thread is the only way back to that host.
+            let reached = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.once())).unwrap_or_else(|_| { self.status_is(Status::Offline); false });
             // The first turn of a link just pasted is told (BUGS #645): it said "connecting" and then nothing.
             let invited = turn == 0 && !reached && self.known().id.starts_with('i');
             if matches!(self.status(), Status::Removed) {
