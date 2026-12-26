@@ -330,8 +330,8 @@ impl Resume {
         if table.is_empty() { return false; }
         let shell = terminals.pid(id).ok().flatten();
         let mine: Vec<&Process> = table.iter().filter(|p| pids.contains(&p.pid) || Some(p.pid) == shell).collect();
-        if mine.iter().any(|p| image_program(&p.exe) == "wsl") { return false; }
-        !mine.iter().filter(|p| pids.contains(&p.pid)).any(|p| matches!(image_program(&p.exe).as_str(), "claude" | "codex" | "agy" | "antigravity"))
+        if mine.iter().any(|p| program(p) == "wsl") { return false; }
+        !mine.iter().filter(|p| pids.contains(&p.pid)).any(|p| matches!(program(p).as_str(), "claude" | "codex" | "agy" | "antigravity"))
     }
 
     /// What is known of a terminal's conversation, forgotten (its agent was left).
@@ -360,7 +360,7 @@ impl Resume {
         for (row, pid, ids) in candidates {
             if !terminals.running().iter().any(|r| r.1 == row.1) || terminals.pid(&row.1)? != pid { continue; }
             let kinds: HashSet<&str> = observed.iter().filter(|p| ids.contains(&p.pid))
-                .filter_map(|p| match image_program(&p.exe).as_str() { "codex" => Some("codex"), "claude" => Some("claude"), _ => None }).collect();
+                .filter_map(|p| match program(p).as_str() { "codex" => Some("codex"), "claude" => Some("claude"), _ => None }).collect();
             if kinds.len() == 1 { inferred.insert(row.1.clone(), (pid, kinds.into_iter().next().unwrap().to_string())); }
         }
         let mut agents = Vec::new();
@@ -379,6 +379,16 @@ impl Resume {
 fn program_of(command: &str) -> String {
     let first = command.split_whitespace().next().unwrap_or("").rsplit(['\\', '/']).next().unwrap_or("").to_ascii_lowercase();
     first.trim_end_matches(".exe").to_owned()
+}
+
+/// The program process `p` is. Own (BUGS #660): Claude Code's file on Linux is named by its version
+/// (`~/.local/share/claude/versions/2.1.358`), and an agent installed by npm is `node`: there the name the process goes by
+/// says it.
+fn program(p: &Process) -> String {
+    let file = image_program(&p.exe);
+    if p.exe.contains("/claude/versions/") { return "claude".into(); }
+    if known_agent(&file) { return file; }
+    ork_proc::called(p.pid).filter(|name| known_agent(name)).unwrap_or(file)
 }
 
 /// The program a process image is, by its file name: `C:\x\claude.exe` is `claude`. Own (BUGS #618): Claude Code updating

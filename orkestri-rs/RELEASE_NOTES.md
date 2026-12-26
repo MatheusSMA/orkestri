@@ -20,6 +20,11 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.192 (2026-12-26)
+
+### Fixes
+- On Linux, Claude Code conversations come back when Orkestri is opened again. Closing it forgot them. This applies from the first time you close this version: the update itself still closes with the old one.
+
 ## 0.1.191 (2026-12-26)
 
 ### Fixes

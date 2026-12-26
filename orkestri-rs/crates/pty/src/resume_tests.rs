@@ -425,3 +425,15 @@ fn an_agent_with_nothing_said_is_neither_interrupted_nor_marked() {
     assert!(writes(&stand, PLAIN).is_empty());
     assert_eq!(app.stored(PLAIN)["resumeUnresolved"], Value::Null);
 }
+
+// Own (owner report 2026-12-26, BUGS #660: "o linux n ta recuperando as conversas"): on Linux Claude Code's file is named by
+// its version, as a clean Ubuntu shows (`claude` is a link to it); the agent was taken for gone and its conversation dropped.
+#[test]
+fn claude_code_of_linux_named_by_its_version_is_not_taken_for_gone() {
+    for exe in ["/home/ana/.local/share/claude/versions/2.1.358", "/home/ana/.local/share/claude/versions/2.1.358 (deleted)"] {
+        let d = seeded();
+        let (app, resume, stand) = world(&d, vec![(OTHER, "claude", Some(exe), "ana@pc:~$ claude", Some(says_claude))], true);
+        assert_eq!(resume.harvest_all(&*stand), [harvested(OTHER, Some(&format!("claude --resume {ID}")), 1, "harvested", None)], "{exe}");
+        assert_eq!(app.stored(OTHER)["resumeCommand"], format!("claude --resume {ID}"));
+    }
+}

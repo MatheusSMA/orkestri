@@ -40,6 +40,13 @@ pub trait Provider: Send + Sync {
 
 pub struct Helper;
 
+/// The name process `pid` goes by, where the system keeps one apart from its file's (Linux): the link it was started by
+/// (`claude`), or what a program running on `node` calls itself.
+pub fn called(pid: u32) -> Option<String> {
+    if cfg!(windows) { return None; }
+    std::fs::read_to_string(format!("/proc/{pid}/comm")).ok().map(|name| name.trim_end().to_owned())
+}
+
 const fn pid_ok(pid: u32) -> bool { pid > 4 }
 fn digits(value: &str) -> bool { (1..=20).contains(&value.len()) && value.bytes().all(|b| b.is_ascii_digit()) }
 
@@ -349,5 +356,22 @@ mod tests {
         end_own(&ended_child);
         running.kill().ok();
         running.wait().ok();
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod linux_tests {
+    /// BUGS #660: as Claude Code's installer leaves it: `claude`, a link to a file named by the version.
+    #[test]
+    fn a_program_started_by_a_link_goes_by_the_links_name() {
+        let dir = std::env::temp_dir().join(format!("ork-called-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::copy(std::fs::canonicalize("/bin/sleep").unwrap(), dir.join("2.1.358")).unwrap();
+        std::os::unix::fs::symlink(dir.join("2.1.358"), dir.join("claude")).unwrap();
+        let mut child = std::process::Command::new(dir.join("claude")).arg("5").spawn().unwrap();
+        let (exe, name) = (super::read(child.id(), 1).unwrap().0.exe, super::called(child.id()));
+        let _ = (child.kill(), child.wait(), std::fs::remove_dir_all(&dir));
+        assert!(exe.ends_with("/2.1.358"), "{exe}");
+        assert_eq!(name.as_deref(), Some("claude"));
     }
 }
