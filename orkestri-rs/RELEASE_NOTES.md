@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.193 (2026-12-28)
+
+### Fixes
+- Photos sent from the phone to a terminal arrive. They were refused with "only text segments are delivered in this version"; other files already worked.
+- When a message from the phone cannot be sent, its attachments stay in the field for another try.
+
 ## 0.1.192 (2026-12-26)
 
 ### Fixes

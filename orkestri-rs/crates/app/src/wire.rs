@@ -696,17 +696,17 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
         }
         "/api/send" => {
             let (id, text) = (job.body["id"].as_str().unwrap_or_default(), job.body["text"].as_str().unwrap_or_default());
-            let (prompt, parts) = match job.body["parts"].as_array() {
+            let prompt = match job.body["parts"].as_array() {
                 Some(parts) => match delivery(parts) {
                     Ok(d) => d,
                     Err(e) => return (400, "text/plain", e.into_bytes()),
                 },
-                None => (text.to_owned(), json!([{ "kind": "text", "text": text }])),
+                None => text.to_owned(),
             };
             if prompt.trim().is_empty() {
                 return (400, "text/plain", b"empty".to_vec());
             }
-            match app.store.call("prompter.deliver", vec![json!(id), json!(prompt), parts]) {
+            match app.store.call("prompter.deliver", vec![json!(id), json!(prompt), json!([{ "kind": "text", "text": prompt }])]) {
                 Ok(_) => ok(json!({ "ok": true })),
                 Err(e) => (500, "text/plain", crate::coop::in_words(e).into_bytes()),
             }
@@ -1269,10 +1269,11 @@ fn hand_files(body: &mut Value) -> Result<(), String> {
 
 /// Own (owner request 2026-11-27, BUGS #336): the phone's message as the desktop composer delivers it (core
 /// `serialize`): text; a mention of a linked card as its tag (`<orkestri-canvas-note name="X" />`); a file sent from the
-/// phone (only from its folder) by its quoted path, a picture as a picture. The prompt text and the parts to type.
-fn delivery(parts: &[Value]) -> Result<(String, Value), String> {
+/// phone (only from its folder) by its quoted path, a picture too: `prompter.deliver` refuses any part that is not text
+/// (BUGS #661), as the desktop composer knows.
+fn delivery(parts: &[Value]) -> Result<String, String> {
     let xml = |s: &str| s.replace('&', "&amp;").replace('"', "&quot;").replace('<', "&lt;").replace('>', "&gt;");
-    let (mut prompt, mut out) = (String::new(), vec![]);
+    let mut prompt = String::new();
     for p in parts.iter().take(200) {
         let piece = match p["kind"].as_str().unwrap_or_default() {
             "text" => p["text"].as_str().ok_or("bad text")?.to_owned(),
@@ -1280,24 +1281,19 @@ fn delivery(parts: &[Value]) -> Result<(String, Value), String> {
                 let name = p["name"].as_str().filter(|n| !n.trim().is_empty() && n.len() <= 200).ok_or("bad mention")?;
                 format!("<orkestri-canvas-{k} name=\"{}\" />", xml(name))
             }
-            k @ ("image" | "file") => {
+            "image" | "file" => {
                 let path = p["path"].as_str().ok_or("bad path")?;
                 if !sent_file(path) {
                     return Err("not a file sent from the phone".into());
                 }
                 // Own (BUGS #658): its path on the computer the terminal is of (`hand_files`).
-                let path = p["there"].as_str().unwrap_or(path);
-                let quoted = format!("'{path}'");
-                prompt.push_str(&quoted);
-                out.push(if k == "image" { json!({ "kind": "image", "path": path }) } else { json!({ "kind": "text", "text": quoted }) });
-                continue;
+                format!("'{}'", p["there"].as_str().unwrap_or(path))
             }
             other => return Err(format!("part {other}")),
         };
         prompt.push_str(&piece);
-        out.push(json!({ "kind": "text", "text": piece }));
     }
-    Ok((prompt, json!(out)))
+    Ok(prompt)
 }
 
 /// Own (BUGS #336): the presets a new terminal starts from, as the desktop's dialog lists them (the active ones), the
@@ -1841,11 +1837,10 @@ mod tests {
         assert_eq!(check(&json!({ "op": "create", "id": new, "kind": "terminal", "x": 0, "y": 0, "preset": "codex" }), &ws), Ok(Op::Create { id: new.into(), kind: "terminal".into(), x: 0.0, y: 0.0, preset: Some("codex".into()) }));
         assert_eq!(super::safe_name(r"..\..\evil/foto final.jpg"), "foto_final.jpg");
         assert_eq!(super::safe_name(""), "arquivo");
-        // BUGS #336: a phone message as the composer's parts: a mention as its tag, a sent picture as a picture.
+        // BUGS #336: a phone message as the composer's parts: a mention as its tag, a sent picture as its path.
         let pic = super::wire_folder().join("arquivos").join("1-foto.jpg").display().to_string();
-        let (prompt, parts) = super::delivery(&[json!({ "kind": "text", "text": "leia " }), json!({ "kind": "note", "name": "Plano \"A\"" }), json!({ "kind": "image", "path": pic })]).unwrap();
+        let prompt = super::delivery(&[json!({ "kind": "text", "text": "leia " }), json!({ "kind": "note", "name": "Plano \"A\"" }), json!({ "kind": "image", "path": pic })]).unwrap();
         assert_eq!(prompt, format!("leia <orkestri-canvas-note name=\"Plano &quot;A&quot;\" />'{pic}'"));
-        assert_eq!(parts[2], json!({ "kind": "image", "path": pic }));
         assert!(super::delivery(&[json!({ "kind": "file", "path": r"C:\Windows\win.ini" })]).is_err(), "only a file the phone sent");
         assert!(super::delivery(&[json!({ "kind": "maestro" })]).is_err());
         assert!(check(&json!({ "op": "create", "id": "T", "kind": "stickyNote", "x": 1, "y": 1 }), &ws).is_err(), "an id not a UUID");

@@ -1054,12 +1054,12 @@ async function sendChat() {
   }
   if (files.some((a) => !a.path)) { toast("Espere o arquivo chegar no PC."); return; }
   if ((!text && !files.length) || !S.term) return;
-  const parts = partsOf(text, S.mentions[S.term] || [], files);
+  const to = S.term, parts = partsOf(text, S.mentions[S.term] || [], files);
   input.value = ""; S.attach[S.term] = []; S.mentions[S.term] = [];
   (S.sent[S.term] ||= []).push({ text: text || files.map((a) => a.name).join(" "), at: Date.now() });
   buzz(8); renderChat();
   const sc = $("#chatScroll"); sc.scrollTop = sc.scrollHeight;
-  try { await api("/api/send", { id: S.term, text, parts }); } catch (e) { toast("Não foi: " + e.message); input.value = text; }
+  try { await api("/api/send", { id: S.term, text, parts }); } catch (e) { toast("Não foi: " + e.message); input.value = text; S.attach[to] = files; renderChat(); }
   setTimeout(() => poll(true), 400);
 }
 /// Own (owner request 2026-11-27, BUGS #336): "@" in the field offers what is linked to the terminal, as on the desktop.

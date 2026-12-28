@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.193 (2026-12-28)
+
+### Fixes
+- Fotos enviadas do celular para um terminal chegam. Elas eram recusadas com "only text segments are delivered in this version"; os outros arquivos já funcionavam.
+- Quando uma mensagem do celular não pode ser enviada, os anexos ficam no campo para tentar de novo.
+
 ## 0.1.192 (2026-12-26)
 
 ### Fixes
