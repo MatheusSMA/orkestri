@@ -74,6 +74,7 @@ pub fn preference_defaults() -> Map<String, Value> {
         "defaultStickyNoteColor": "yellow",
         "defaultNoteIsPreviewing": true,
         "terminalPlacement": "freeSpace",        // Own (BUGS #394): where a Maestro's recruits go: freeSpace, stack, row, column, grid, circle
+        "recruitSize": "maestro",               // Own (BUGS #664): the size of a Maestro's recruits: maestro (their Maestro's) or default (defaultTerminalSize)
         "agentNotePlacement": "stack",           // where a note made by a terminal goes: 'stack' or 'freeSpace'
         "defaultPortalSize": { "width": 800, "height": 600 },
         "agentPortalPlacement": "stack",

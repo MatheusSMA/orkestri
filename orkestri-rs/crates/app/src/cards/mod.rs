@@ -319,14 +319,17 @@ pub fn create_beside(app: &mut App, workspace: &str, host: &str, kind: &str, giv
     if fields.is_object() {
         fields["name"] = Value::from(name.clone());
     }
-    let f = &host["frame"];
-    let x = f["x"].as_f64().unwrap_or(0.0) + f["width"].as_f64().unwrap_or(0.0) + 40.0;
-    let mut y = f["y"].as_f64().unwrap_or(0.0);
-    // Own (2026-11-26): under the cards already there, so a second one does not cover the first.
-    let n = |f: &Value, k: &str| f[k].as_f64().unwrap_or(0.0);
-    while let Some(b) = nodes.iter().map(|o| &o["frame"]).find(|b| n(b, "x") < x + w && x < n(b, "x") + n(b, "width") && n(b, "y") < y + h && y < n(b, "y") + n(b, "height")) {
-        y = n(b, "y") + n(b, "height") + 40.0;
-    }
+    // Own (2026-11-26): at its right, under the cards already there. Own (BUGS #664): a terminal another one calls (the `@`
+    // menu's DevOps Review) goes where the settings put a Maestro's recruits.
+    let calls = kind == "terminal" && host["content"]["kind"] == "terminal";
+    let shape = app.store.state.preferences["terminalPlacement"].as_str().filter(|_| calls).unwrap_or("freeSpace");
+    let host_terminal = &host["content"]["terminal"]["id"];
+    let last = ws["connections"].as_array().into_iter().flatten().rev().find_map(|l| {
+        let (a, b) = (&l["terminalIdA"], &l["terminalIdB"]);
+        let peer = if a == host_terminal { b } else if b == host_terminal { a } else { return None };
+        nodes.iter().find(|n| n["content"]["terminal"]["id"] == *peer)
+    }).map(|n| &n["frame"]);
+    let (x, y) = ork_core::recruitment::beside(shape, &host["frame"], (w, h), last, &nodes.iter().map(|n| &n["frame"]).collect::<Vec<_>>())?;
     let z = nodes.iter().filter_map(|n| n["zIndex"].as_i64()).max().unwrap_or(0).max(0) + 1;
     let stamp = ork_store::iso_now();
     let node = serde_json::json!({ "id": id, "frame": { "x": x.round(), "y": y.round(), "width": w, "height": h }, "zIndex": z, "isLocked": false, "isRedacted": false, "groupId": null,

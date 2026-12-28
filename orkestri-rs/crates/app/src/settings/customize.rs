@@ -25,7 +25,7 @@ fn panel_height(tab: &str) -> f32 {
     // The last row's 4 below collapses with the 4 above the actions.
     -4.0 + match tab {
         "notes" => 6.0 * FIELD,
-        "terminals" => 3.0 * FIELD,
+        "terminals" => 4.0 * FIELD,
         "portals" => 2.0 * FIELD,
         // The preview's `.ork-dialog p` margin of 12 below (it wins over .ork-font-preview's 8).
         _ => 5.0 * FIELD + 16.25 + 18.0 + 12.0,
@@ -201,6 +201,12 @@ fn body(app: &mut App, ui: &mut egui::Ui, content: Rect, tab: &'static str) {
                 .iter().map(|(k, label)| (k.to_string(), d(label).to_string())).collect();
             if let Some(v) = choice(app, ui, &mut f, d("terminalPlacement"), "terminalPlacement", options, value) {
                 set(app, json!({ "terminalPlacement": v }));
+            }
+            // Own (owner request 2026-12-28, BUGS #664): and their size (core management.rs `recruit_size`).
+            let value = app.store.state.preferences["recruitSize"].as_str().unwrap_or("maestro").to_owned();
+            let options = [("maestro", "recruitSizeMaestro"), ("default", "recruitSizeDefault")].iter().map(|(k, label)| (k.to_string(), d(label).to_string())).collect();
+            if let Some(v) = choice(app, ui, &mut f, d("recruitSize"), "recruitSize", options, value) {
+                set(app, json!({ "recruitSize": v }));
             }
         }
         "portals" => {

@@ -343,9 +343,12 @@ pub(super) fn role_linked(app: &mut App, workspace: &str, host: &str, roles: &Ro
     let command = preset["command"].as_str().unwrap_or_default();
     let agent = preset["agentType"].as_str().unwrap_or_else(|| super::dialog::agent_of(command));
     let fields = json!({ "name": role["name"], "command": command, "agentType": agent, "icon": preset["icon"], "color": preset["color"], "workingDirectory": folder });
-    let name = crate::cards::create_beside(app, workspace, host, "terminal", &fields)?;
-    app.terminals.pending_role = Some((name.clone(), role["id"].as_str()?.to_owned()));
-    Some(name)
+    // Before it is made: its size is its responsibility's (`terminal::create`). Then under the name the card got.
+    let id = role["id"].as_str()?.to_owned();
+    app.terminals.pending_role = Some((role["name"].as_str().unwrap_or_default().to_owned(), id.clone()));
+    let name = crate::cards::create_beside(app, workspace, host, "terminal", &fields);
+    app.terminals.pending_role = name.clone().map(|name| (name, id));
+    name
 }
 
 /// One row of the `@` menu: a section heading (`act` None) or an entry with its glyph and the glyph's colour.

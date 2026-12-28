@@ -35,20 +35,28 @@ fn refuse<T>(status: u16, body: &str) -> R<T> { Err(Fail::Reply(reply(status, bo
 
 fn frame_of(node: &Value) -> Value { json!({ "x": node["frame"][0][0], "y": node["frame"][0][1], "width": node["frame"][1][0], "height": node["frame"][1][1] }) }
 fn same_name(a: &str, b: &str) -> bool { crate::jtrim(a).to_lowercase() == crate::jtrim(b).to_lowercase() }
-/// Own (BUGS #653): the size chosen for a new terminal of `role` when that role shows a panel (a mod); None: no such size.
+/// The size a terminal of `role` was last given.
+fn role_size(prefs: &Value, role: &Value) -> Option<Value> {
+    let size = arr(prefs, "rolePresets").iter().find(|r| role.is_string() && r["id"] == *role).map(|r| &r["size"])?;
+    (size[0].is_number() && size[1].is_number()).then(|| json!({ "width": size[0], "height": size[1] }))
+}
+/// Own (BUGS #653): the size of a new terminal of `role` when that role shows a panel (a mod): the one chosen for the
+/// panels, else the last this role had; None: no panel, or no such size.
 pub fn mod_size(prefs: &Value, role: &Value) -> Option<Value> {
     let size = &prefs["defaultModSize"];
     let shows = arr(prefs, "rolePresets").iter().any(|r| role.is_string() && r["id"] == *role && arr(r, "mods").iter().any(|m| m["name"] == r["mod"]));
-    (shows && size["width"].is_number() && size["height"].is_number()).then(|| json!({ "width": size["width"], "height": size["height"] }))
+    if !shows { return None; }
+    if size["width"].is_number() && size["height"].is_number() { Some(json!({ "width": size["width"], "height": size["height"] })) } else { role_size(prefs, role) }
 }
 /// Own (owner request 2026-12-18, BUGS #623): the size of a recruit: the last one a terminal of its role was given
 /// (`size` of the role), else the Maestro's. Own (owner request 2026-12-23, BUGS #653): the size chosen for the panels
-/// (`defaultModSize`) comes first for a role that shows one.
+/// (`defaultModSize`) comes first for a role that shows one. Own (owner request 2026-12-28, BUGS #664): `recruitSize`
+/// "default" gives every other recruit the size of a new terminal.
 fn recruit_size(prefs: &Value, role: &Value, manager: &Value) -> Value {
     if let Some(size) = mod_size(prefs, role) { return size; }
-    let kept = arr(prefs, "rolePresets").iter().find(|r| role.is_string() && r["id"] == *role).map(|r| &r["size"]).filter(|s| s[0].is_number() && s[1].is_number());
-    let size = kept.unwrap_or(&manager["frame"][1]);
-    json!({ "width": size[0], "height": size[1] })
+    let new = &prefs["defaultTerminalSize"];
+    if prefs["recruitSize"] == "default" && new["width"].is_number() && new["height"].is_number() { return json!({ "width": new["width"], "height": new["height"] }); }
+    role_size(prefs, role).unwrap_or_else(|| json!({ "width": manager["frame"][1][0], "height": manager["frame"][1][1] }))
 }
 /// The kind of terminal a command line starts: an agent its program names, else a shell (identity.rs).
 pub(crate) fn agent_of(command: &str) -> Value {
@@ -616,6 +624,11 @@ mod tests {
         let chosen = json!({ "defaultModSize": { "width": 320, "height": 474 }, "rolePresets": [{ "id": "r1", "size": [900, 700], "mod": "Review", "mods": [{ "name": "Review" }] }, { "id": "r2", "size": [500, 400], "mod": null, "mods": [{ "name": "Review" }] }] });
         assert_eq!(super::recruit_size(&chosen, &json!("r1"), &maestro), json!({ "width": 320, "height": 474 }));
         assert_eq!(super::recruit_size(&chosen, &json!("r2"), &maestro), json!({ "width": 500, "height": 400 }));
+        // BUGS #664: a new terminal's size for all but the panels, which keep their role's while none was chosen for them.
+        let mut same = chosen.clone();
+        (same["recruitSize"], same["defaultTerminalSize"], same["defaultModSize"]) = (json!("default"), json!({ "width": 800, "height": 500 }), Value::Null);
+        assert_eq!(super::recruit_size(&same, &json!("r1"), &maestro), json!({ "width": 900, "height": 700 }));
+        for role in [json!("r2"), Value::Null] { assert_eq!(super::recruit_size(&same, &role, &maestro), json!({ "width": 800, "height": 500 })); }
     }
 
     // BUGS #298: what a card brought from Maestri carries empty (a null, false or {} place) is no remote place.

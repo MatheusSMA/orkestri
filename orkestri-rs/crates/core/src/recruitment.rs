@@ -85,39 +85,49 @@ fn placement(p: &Value) -> R<Value> {
     if truthy(p.get("isCrossFloor")) || truthy(p.get("isCrossWorkspace")) { return refuse("Cross-site placement is not supported.", 409); }
     let anchor = frame(p.get("managerFrame"))?;
     let size = p.get("recruitSize");
-    let mut f = frame(Some(&json!({ "x": anchor.x + anchor.w + 40.0, "y": anchor.y, "width": size.and_then(|s| s.get("width")), "height": size.and_then(|s| s.get("height")) })))?;
-    // Own (owner request 2026-11-29, BUGS #394): the preference `terminalPlacement`: "freeSpace" (the nearest clear place,
-    // as before), "stack" (each over the one before, 24 down and right) or a shape the recruits follow whatever is there:
-    // "row" to the Maestro's right, "column" under it, "grid" three wide at its right, "circle" around it.
-    let k = rows(p.get("siblingFrames")).map_or(0, |s| s.len()) as f64;
+    let f = frame(Some(&json!({ "x": anchor.x + anchor.w + GAP, "y": anchor.y, "width": size.and_then(|s| s.get("width")), "height": size.and_then(|s| s.get("height")) })))?;
     let last = rows(p.get("siblingFrames")).ok().and_then(|s| s.last().map(|l| frame(Some(l)))).transpose()?;
-    let (gap, w, h) = (40.0, f.w, f.h);
-    let shaped = match p["placement"].as_str().unwrap_or("freeSpace") {
-        "stack" => Some(last.map_or((f.x, f.y), |l| (l.x + 24.0, l.y + 24.0))),
-        "row" => Some((anchor.x + anchor.w + gap + k * (w + gap), anchor.y)),
-        "column" => Some((anchor.x, anchor.y + anchor.h + gap + k * (h + gap))),
-        "grid" => Some((anchor.x + anchor.w + gap + (k % 3.0) * (w + gap), anchor.y + (k / 3.0).floor() * (h + gap))),
-        "circle" => {
-            let (cx, cy) = (anchor.x + anchor.w / 2.0, anchor.y + anchor.h / 2.0);
-            let r = (anchor.w.max(anchor.h) + w.max(h)) / 2.0 + gap + (k / 8.0).floor() * (w.max(h) + gap);
-            let a = (k % 8.0) * std::f64::consts::TAU / 8.0;
-            Some(((cx + r * a.cos() - w / 2.0).round(), (cy + r * a.sin() - h / 2.0).round()))
-        }
-        _ => None,
+    let occupied = rows(p.get("occupiedFrames"))?.iter().map(|o| frame(Some(o))).collect::<R<Vec<F>>>()?;
+    let (x, y) = spot(p["placement"].as_str().unwrap_or("freeSpace"), anchor, (f.w, f.h), last, &occupied);
+    Ok(json!({ "frame": { "x": num(x), "y": num(y), "width": num(f.w), "height": num(f.h) } }))
+}
+
+const GAP: f64 = 40.0;
+
+/// Where a terminal of `size` called by the one at `anchor` goes. Own (owner request 2026-11-29, BUGS #394): the
+/// preference `terminalPlacement`: "freeSpace" (at its right, down to the nearest clear place), "stack" (each over the one
+/// before, `last`, 24 down and right) or a shape: "row" to its right, "column" under it, "grid" three wide at its right,
+/// "circle" around it. Own (owner request 2026-12-28, BUGS #664): a shape takes its first place no card is in the way of,
+/// so sizes may differ and the place of one that left is taken again.
+fn spot(shape: &str, anchor: F, (w, h): (f64, f64), last: Option<F>, occupied: &[F]) -> (f64, f64) {
+    let hit = |(x, y): (f64, f64)| occupied.iter().chain([&anchor]).find(|b| x < b.x + b.w + 20.0 && x + w + 20.0 > b.x && y < b.y + b.h + 20.0 && y + h + 20.0 > b.y);
+    let side = (anchor.x + anchor.w + GAP, anchor.y);
+    // Past whatever stands in the way: to the right or down, never back, so it ends.
+    let along = |mut at: (f64, f64), down: bool| {
+        while let Some(b) = hit(at) { if down { at.1 = b.y + b.h + GAP } else { at.0 = b.x + b.w + GAP } }
+        at
     };
-    if let Some((x, y)) = shaped {
-        return Ok(json!({ "frame": { "x": num(x), "y": num(y), "width": num(w), "height": num(h) } }));
+    let cells = |cell: &dyn Fn(f64) -> (f64, f64)| (0..1000).map(|k| cell(f64::from(k))).find(|at| hit(*at).is_none()).unwrap_or_else(|| along(side, true));
+    match shape {
+        "stack" => last.map_or(side, |l| (l.x + 24.0, l.y + 24.0)),
+        "row" => along(side, false),
+        "column" => along((anchor.x, anchor.y + anchor.h + GAP), true),
+        "grid" => cells(&|k| (side.0 + (k % 3.0) * (w + GAP), side.1 + (k / 3.0).floor() * (h + GAP))),
+        "circle" => cells(&|k| {
+            let (cx, cy) = (anchor.x + anchor.w / 2.0, anchor.y + anchor.h / 2.0);
+            // An oval of eight, wide enough for the ones at its corners to clear the middle and their neighbours.
+            let r = |mid: f64, own: f64| ((mid.max(own) + own) / 2.0 + GAP) * std::f64::consts::SQRT_2 + (k / 8.0).floor() * (own + GAP);
+            let a = (k % 8.0) * std::f64::consts::TAU / 8.0;
+            ((cx + r(anchor.w, w) * a.cos() - w / 2.0).round(), (cy + r(anchor.h, h) * a.sin() - h / 2.0).round())
+        }),
+        _ => along(side, true),
     }
-    let mut occupied = vec![anchor];
-    for o in rows(p.get("occupiedFrames"))? { occupied.push(frame(Some(o))?); }
-    let hits = |f: &F, b: &F| f.x < b.x + b.w + 20.0 && f.x + f.w + 20.0 > b.x && f.y < b.y + b.h + 20.0 && f.y + f.h + 20.0 > b.y;
-    for _ in 0..=occupied.len() {
-        match occupied.iter().find(|b| hits(&f, b)) {
-            None => return Ok(json!({ "frame": { "x": num(f.x), "y": num(f.y), "width": num(f.w), "height": num(f.h) } })),
-            Some(hit) => f.y = hit.y + hit.h + 40.0,
-        }
-    }
-    refuse("No free recruitment position.", 409)
+}
+
+/// `spot` for a card the app makes beside another (cards/mod.rs `create_beside`); a card without a proper frame is in no way.
+pub fn beside(shape: &str, host: &Value, size: (f64, f64), last: Option<&Value>, cards: &[&Value]) -> Option<(f64, f64)> {
+    let cards: Vec<F> = cards.iter().filter_map(|c| frame(Some(c)).ok()).collect();
+    Some(spot(shape, frame(Some(host)).ok()?, size, last.and_then(|l| frame(Some(l)).ok()), &cards))
 }
 fn connect(p: &Value) -> R<Value> {
     let sites = rows(p.get("sites"))?;
@@ -246,17 +256,28 @@ mod tests {
 
     #[test]
     fn recruits_follow_the_chosen_shape() {
-        let p = |placement: &str, siblings: Value| json!({ "managerFrame": { "x": 0, "y": 0, "width": 100, "height": 100 }, "recruitSize": { "width": 100, "height": 100 },
-            "occupiedFrames": [], "placement": placement, "siblingFrames": siblings });
-        let at = |placement: &str, siblings: Value| { let f = &handle("recruitFrame", &p(placement, siblings)).unwrap()["result"]["frame"]; (f["x"].as_f64().unwrap(), f["y"].as_f64().unwrap()) };
-        let one = json!([{ "x": 140, "y": 0, "width": 100, "height": 100 }]);
-        assert_eq!(at("row", one.clone()), (280.0, 0.0));
-        assert_eq!(at("column", one.clone()), (0.0, 280.0));
-        assert_eq!(at("stack", one.clone()), (164.0, 24.0));
-        assert_eq!(at("grid", json!([one[0], one[0], one[0]])), (140.0, 140.0));
-        assert_eq!(at("circle", json!([])), (140.0, 0.0));
-        assert_eq!(at("circle", json!([one[0], one[0]])), (0.0, 140.0));
-        assert_eq!(at("freeSpace", json!([])), (140.0, 0.0));
+        let card = |x: i32, y: i32, w: i32, h: i32| json!({ "x": x, "y": y, "width": w, "height": h });
+        let at = |placement: &str, cards: Value| {
+            let p = json!({ "managerFrame": card(0, 0, 100, 100), "recruitSize": { "width": 100, "height": 100 }, "occupiedFrames": cards, "placement": placement, "siblingFrames": cards });
+            let f = &handle("recruitFrame", &p).unwrap()["result"]["frame"];
+            (f["x"].as_f64().unwrap(), f["y"].as_f64().unwrap())
+        };
+        assert_eq!(at("stack", json!([card(140, 0, 100, 100)])), (164.0, 24.0));
+        for (shape, places) in [("row", [(140, 0), (280, 0), (420, 0), (560, 0)]), ("column", [(0, 140), (0, 280), (0, 420), (0, 560)]), ("grid", [(140, 0), (280, 0), (420, 0), (140, 140)]),
+            ("circle", [(198, 0), (140, 140), (0, 198), (-140, 140)]), ("freeSpace", [(140, 0), (140, 140), (140, 280), (140, 420)])] {
+            let mut cards = vec![];
+            for (x, y) in places {
+                assert_eq!(at(shape, json!(cards)), (f64::from(x), f64::from(y)), "{shape}");
+                cards.push(card(x, y, 100, 100));
+            }
+            // BUGS #664: the place of one that left is taken again.
+            cards.remove(1);
+            assert_eq!(at(shape, json!(cards)), (f64::from(places[1].0), f64::from(places[1].1)), "{shape}");
+        }
+        // One of another size does not put the next over it, and a card in the way is gone past, still in line.
+        assert_eq!(at("column", json!([card(0, 140, 60, 300)])), (0.0, 480.0));
+        assert_eq!(at("column", json!([card(50, 200, 300, 50)])), (0.0, 290.0));
+        assert_eq!(at("row", json!([card(140, 0, 300, 60)])), (480.0, 0.0));
     }
 
     #[test]

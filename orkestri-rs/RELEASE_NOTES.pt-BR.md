@@ -10,6 +10,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 
 ### New
 - As notas têm atalhos para linhas inteiras. Alt+↑ e Alt+↓ movem a linha, ou todas as linhas selecionadas, com o que está dentro delas. Shift+Alt+↑ e Shift+Alt+↓ duplicam, e Ctrl+D também. Ctrl+Shift+K apaga.
+- Os terminais que um Maestro chama, e os chamados pelo menu `@`, ficam alinhados no formato que você escolher: coluna descendo, linha, grade ou círculo. Eles desviam do que já está no canvas e ocupam de novo o lugar de um que saiu. Uma opção nova dá a todos o tamanho padrão dos terminais. Configurações › Geral › Tela › Padrões dos itens › Terminais.
 
 ### Fixes
 - Uma lista numerada na nota continua em ordem quando um item vai para o começo.
