@@ -6,6 +6,14 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.194 (2026-12-28)
+
+### New
+- As notas têm atalhos para linhas inteiras. Alt+↑ e Alt+↓ movem a linha, ou todas as linhas selecionadas, com o que está dentro delas. Shift+Alt+↑ e Shift+Alt+↓ duplicam, e Ctrl+D também. Ctrl+Shift+K apaga.
+
+### Fixes
+- Uma lista numerada na nota continua em ordem quando um item vai para o começo.
+
 ## 0.1.193 (2026-12-28)
 
 ### Fixes

@@ -1041,18 +1041,22 @@ impl Doc {
         self.caret(b, c);
     }
 
-    pub fn remove_family(&mut self, i: usize, now: f64) {
+    /// The lines `r` go; the caret stands on the one that comes up in their place.
+    pub fn remove_lines(&mut self, r: Range<usize>, now: f64) {
         self.keep(Step::Other, now);
-        self.remove(self.family(i));
+        self.remove(r.clone());
+        if r.start < self.blocks.len() { self.caret(r.start, 0) }
     }
 
-    pub fn duplicate(&mut self, i: usize, now: f64) {
+    /// A copy of the lines `r` (the selection is in them), under them or over them; the selection goes with the copy.
+    pub fn duplicate(&mut self, r: Range<usize>, down: bool, now: f64) {
         self.keep(Step::Other, now);
-        let r = self.family(i);
         let copy: Vec<Block> = self.blocks[r.clone()].iter().map(|b| Block { id: next_id(), ..b.clone() }).collect();
         self.blocks.splice(r.end..r.end, copy);
-        let c = self.sel.head.c.min(self.blocks[r.end].len());
-        self.caret(r.end, c);
+        if down {
+            self.sel.anchor.b += r.len();
+            self.sel.head.b += r.len();
+        }
     }
 
     /// The blocks the selection touches become `kind`.
@@ -1128,27 +1132,70 @@ impl Doc {
         if r.contains(&to) || to == r.end {
             return;
         }
+        self.relocate(r, to, self.blocks.get(to).map_or(0, |b| b.depth), now);
+        self.sel = Sel::at(self.sel.head);
+    }
+
+    /// For each numbered item, the one its list starts at.
+    fn leads(&self) -> Vec<Option<usize>> {
+        let mut runs: Vec<Option<usize>> = vec![];
+        self.blocks.iter().enumerate().map(|(i, b)| {
+            runs.resize(b.depth + 1, None);
+            let lead = matches!(b.kind, Kind::Number(_)).then(|| runs[b.depth].unwrap_or(i));
+            runs[b.depth] = lead;
+            lead
+        }).collect()
+    }
+
+    /// The lines `r` stand before block `to`, the first of them at `depth`; the selection goes with them.
+    fn relocate(&mut self, r: Range<usize>, to: usize, depth: usize, now: f64) {
         self.keep(Step::Other, now);
-        let depth = self.blocks.get(to).map_or(0, |b| b.depth);
-        let (was, caret) = (self.blocks[i].depth, self.sel.head);
+        let led: Vec<(u64, u64, Kind)> = self.leads().into_iter().enumerate().filter_map(|(i, l)| l.filter(|l| *l != i).map(|l| (self.blocks[i].id, self.blocks[l].id, self.blocks[l].kind.clone()))).collect();
+        let was = self.blocks[r.start].depth;
         let mut moved: Vec<Block> = self.blocks.drain(r.clone()).collect();
         for b in &mut moved {
             b.depth = b.depth - was + depth;
         }
-        let at = if to > i { to - r.len() } else { to };
+        let at = if to > r.start { to - r.len() } else { to };
         self.blocks.splice(at..at, moved);
         self.level();
-        self.sel = Sel::at(self.clamp(if r.contains(&caret.b) { Pos { b: caret.b - r.start + at, c: caret.c } } else { Pos { b: at, c: 0 } }));
+        // The item that took the first place of a numbered list starts it at the same number.
+        let leads = self.leads();
+        let starts = |id: u64| self.blocks.iter().position(|b| b.id == id).is_some_and(|i| leads[i] == Some(i));
+        let first: Vec<(usize, Kind)> = self.blocks.iter().enumerate().filter(|(i, _)| leads[*i] == Some(*i))
+            .filter_map(|(i, b)| led.iter().find(|(id, lead, _)| *id == b.id && !starts(*lead)).map(|(_, _, kind)| (i, kind.clone()))).collect();
+        for (i, kind) in first {
+            self.blocks[i].kind = kind;
+        }
+        let gone = |p: Pos| r.contains(&p.b).then(|| Pos { b: p.b - r.start + at, c: p.c });
+        let head = gone(self.sel.head).unwrap_or(Pos { b: at, c: 0 });
+        self.sel = Sel { anchor: self.clamp(gone(self.sel.anchor).unwrap_or(head)), head: self.clamp(head) };
     }
 
-    /// Ctrl+Shift+arrow: the block and what is under it, past the one beside it.
+    /// The lines the selection touches, with what is under them. One that ends at the start of a line leaves that line out.
+    pub fn lines(&mut self) -> Range<usize> {
+        let (a, mut b) = self.sel.ends();
+        if b.b > a.b && b.c == 0 && !self.blocks[b.b].kind.whole() {
+            b.b = self.beside(b.b, false).unwrap_or(a.b).max(a.b);
+            b.c = self.blocks[b.b].len();
+            self.sel = if self.sel.head > self.sel.anchor { Sel { anchor: a, head: b } } else { Sel { anchor: b, head: a } };
+        }
+        let least = self.blocks[a.b..=b.b].iter().map(|b| b.depth).min().unwrap_or(0);
+        let start = (0..=a.b).rev().find(|i| self.blocks[*i].depth <= least).unwrap_or(0);
+        let end = (b.b + 1..self.blocks.len()).find(|i| self.blocks[*i].depth <= least).unwrap_or(self.blocks.len());
+        start..end
+    }
+
+    /// Alt+arrow: the lines selected go past the one beside them; the first and the last of an item leave it.
     pub fn nudge(&mut self, down: bool, now: f64) {
-        let r = self.family(self.sel.head.b);
+        let r = self.lines();
         let depth = self.blocks[r.start].depth;
-        if down {
-            if r.end < self.blocks.len() && self.blocks[r.end].depth == depth { self.carry(r.start, self.family(r.end).end, now) }
-        } else if let Some(p) = (0..r.start).rev().find(|p| self.blocks[*p].depth <= depth) && self.blocks[p].depth == depth {
-            self.carry(r.start, p, now);
+        if !down {
+            if let Some(p) = (0..r.start).rev().find(|p| self.blocks[*p].depth <= depth) { self.relocate(r, p, self.blocks[p].depth, now) }
+        } else if self.blocks.get(r.end).is_some_and(|b| b.depth == depth) {
+            self.relocate(r.clone(), self.family(r.end).end, depth, now);
+        } else if depth > 0 {
+            self.relocate(r.clone(), r.end, depth - 1, now);
         }
     }
 
@@ -1453,11 +1500,49 @@ mod tests {
         d.carry(1, 5, 0.0);
         assert_eq!(d.write(), "t\nfim\n- a\n    - c\n    - b");
         let mut d = doc("t\n1. a\n2. b\n3. c", 1, 0);
-        d.remove_family(1, 0.0);
+        d.remove_lines(1..2, 0.0);
         assert_eq!(d.write(), "t\n2. b\n3. c");
         let mut d = doc("t\n- a\nb", 2, 0);
         d.indent(true, 0.0);
         assert_eq!(d.write(), "t\n- a\n    b");
+    }
+
+    #[test]
+    fn the_lines_selected_move_double_and_go_together() {
+        // The selection stays on them, and one that ends at the start of a line leaves that line out.
+        let mut d = doc("t\na\nb\nc\nd", 1, 0);
+        d.sel.head = Pos { b: 3, c: 0 };
+        d.nudge(true, 0.0);
+        assert_eq!((d.write().as_str(), d.sel), ("t\nc\na\nb\nd", Sel { anchor: Pos { b: 2, c: 0 }, head: Pos { b: 3, c: 1 } }));
+        d.nudge(true, 0.0);
+        d.nudge(true, 0.0); // at the end already
+        assert_eq!(d.write(), "t\nc\nd\na\nb");
+        d.undo();
+        assert_eq!(d.write(), "t\nc\na\nb\nd");
+        let r = d.lines();
+        d.duplicate(r, false, 0.0);
+        assert_eq!((d.write().as_str(), d.sel.head.b), ("t\nc\na\nb\na\nb\nd", 3));
+        let r = d.lines();
+        d.duplicate(r, true, 0.0);
+        assert_eq!(d.sel.head.b, 5);
+        let r = d.lines();
+        d.remove_lines(r, 0.0);
+        assert_eq!((d.write().as_str(), d.sel), ("t\nc\na\nb\na\nb\nd", Sel::at(Pos { b: 4, c: 0 })));
+        // The last of an item leaves it, and so does the first.
+        let mut d = doc("t\n- a\n    - b\n    - c\n- d", 3, 0);
+        d.nudge(true, 0.0);
+        assert_eq!(d.write(), "t\n- a\n    - b\n- c\n- d");
+        d.nudge(true, 0.0);
+        assert_eq!(d.write(), "t\n- a\n    - b\n- d\n- c");
+        let mut d = doc("t\n- a\n    - b\n    - c", 2, 0);
+        d.nudge(false, 0.0);
+        assert_eq!(d.write(), "t\n- b\n- a\n    - c");
+        // A numbered list keeps its first number.
+        let mut d = doc("t\n1. a\n2. b\n3. c", 2, 0);
+        d.nudge(false, 0.0);
+        assert_eq!(d.write(), "t\n1. b\n2. a\n3. c");
+        d.nudge(true, 0.0);
+        assert_eq!(d.write(), "t\n1. a\n2. b\n3. c");
     }
 
     /// Any run of edits reads back from its file as it stands on the screen.
@@ -1478,7 +1563,7 @@ mod tests {
                     let b = roll(d.blocks.len());
                     d.sel.head = Pos { b, c: roll(d.blocks[b].len() + 1) };
                 }
-                match roll(12) {
+                match roll(15) {
                     0 => d.enter(roll(4) == 0, 0.0),
                     1 => d.backspace(None, 0.0),
                     2 => d.delete(None, 0.0),
@@ -1486,6 +1571,9 @@ mod tests {
                     4 => d.toggle(tags[roll(tags.len())].clone(), 0.0),
                     5 => d.turn(kinds[roll(kinds.len())].clone(), 0.0),
                     6 => { let to = roll(d.blocks.len() + 1); d.carry(b, to, 0.0) }
+                    8 => d.nudge(roll(2) == 0, 0.0),
+                    9 => { let r = d.lines(); d.duplicate(r, roll(2) == 0, 0.0) }
+                    10 => { let r = d.lines(); d.remove_lines(r, 0.0) }
                     7 => d.paste("p1\n- p2\n    p3", None, 0.0),
                     _ => d.type_text(words[roll(words.len())], 0.0),
                 }

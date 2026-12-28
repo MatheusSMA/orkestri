@@ -540,7 +540,9 @@ impl NoteView {
                 };
                 if !matches!(key, Key::ArrowUp | Key::ArrowDown | Key::PageUp | Key::PageDown) { self.goal = None }
                 match key {
-                    Key::ArrowUp | Key::ArrowDown if m.command && m.shift && edits => { self.doc.nudge(*key == Key::ArrowDown, now); return true }
+                    // As code editors have them: Alt moves the lines, Shift+Alt doubles them, Ctrl+Shift+K takes them out.
+                    Key::ArrowUp | Key::ArrowDown if m.alt && m.shift && !m.command && edits => { let r = self.doc.lines(); self.doc.duplicate(r, *key == Key::ArrowDown, now); return true }
+                    Key::ArrowUp | Key::ArrowDown if (m.alt != m.command) && (m.alt || m.shift) && edits => { self.doc.nudge(*key == Key::ArrowDown, now); return true }
                     Key::ArrowLeft | Key::ArrowRight if !m.shift && !self.doc.sel.empty() => {
                         let (a, b) = self.doc.sel.ends();
                         self.go(if *key == Key::ArrowLeft { a } else { b }, false, now);
@@ -584,8 +586,9 @@ impl NoteView {
                     Key::U if m.command && !m.alt => { self.doc.toggle(Tag::Under, now); return true }
                     Key::S if m.command && m.shift && !m.alt => { self.doc.toggle(Tag::Strike, now); return true }
                     Key::E if m.command && !m.alt => { self.doc.toggle(Tag::Code, now); return true }
+                    Key::K if m.command && m.shift && !m.alt => { let r = self.doc.lines(); self.doc.remove_lines(r, now); return true }
                     Key::K if m.command && !m.alt && !self.doc.sel.empty() => self.bar = Bar::Link(self.address()),
-                    Key::D if m.command && !m.alt => { self.doc.duplicate(head.b, now); return true }
+                    Key::D if m.command && !m.alt => { let r = self.doc.lines(); self.doc.duplicate(r, true, now); return true }
                     _ => {}
                 }
                 false
@@ -982,7 +985,7 @@ fn handles(app: &mut App, ui: &mut Ui, view: &mut NoteView, lines: &[Line], key:
         let left = l.at.x.min(area.left() + gutter + view.doc.blocks[b].depth as f32 * 22.0 * z) - 3.0 * z;
         let grip = Rect::from_center_size(Pos2::new(left - 8.0 * z, mid), Vec2::new(14.0, 20.0) * z);
         let faint = look.ink.gamma_multiply(0.42);
-        let hit = ui.interact(grip, id.with("grip"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab).on_hover_text(pick(app, "Arraste para mover, clique para opções", "Drag to move, click for options"));
+        let hit = ui.interact(grip, id.with("grip"), Sense::click_and_drag()).on_hover_cursor(CursorIcon::Grab).on_hover_text(pick(app, "Arraste para mover (Alt+setas), clique para opções", "Drag to move (Alt+arrows), click for options"));
         if hit.hovered() || hit.dragged() { draw::fill(ui, grip, 4.0 * z, look.ink.gamma_multiply(0.1)) }
         app.glyphs.paint(ui, "grip-vertical", grip.center() - Vec2::splat(7.0 * z), 14.0 * z, 2.0, faint);
         if gutter > 30.0 * z {
@@ -1036,8 +1039,8 @@ fn handles(app: &mut App, ui: &mut Ui, view: &mut NoteView, lines: &[Line], key:
         Item::sub(pick(app, "Cor do texto", "Text colour"), colors(Ask::Ink)).icon("palette"),
         Item::sub(pick(app, "Cor do fundo", "Background"), colors(Ask::Back)).icon("paint-bucket"),
         Item::separator(),
-        Item::row(pick(app, "Duplicar", "Duplicate"), Ask::Duplicate).icon("copy"),
-        Item::row(pick(app, "Excluir", "Delete"), Ask::Delete).icon("trash-2").danger(),
+        Item::row(pick(app, "Duplicar (Ctrl+D)", "Duplicate (Ctrl+D)"), Ask::Duplicate).icon("copy"),
+        Item::row(pick(app, "Excluir (Ctrl+Shift+K)", "Delete (Ctrl+Shift+K)"), Ask::Delete).icon("trash-2").danger(),
     ];
     let was = app.editors.menus.contains_key(&menu);
     if let Some(ask) = tools::menu(app, ui, &menu, &items)
@@ -1049,8 +1052,8 @@ fn handles(app: &mut App, ui: &mut Ui, view: &mut NoteView, lines: &[Line], key:
             Ask::Turn(kind) => view.doc.turn(kind, now),
             Ask::Ink(c) => view.doc.set(&Tag::Ink(String::new()), c.map(|c| Tag::Ink(hex(c))), now),
             Ask::Back(c) => view.doc.set(&Tag::Back(String::new()), c.map(|c| Tag::Back(hex(c))), now),
-            Ask::Duplicate => view.doc.duplicate(b, now),
-            Ask::Delete => view.doc.remove_family(b, now),
+            Ask::Duplicate => view.doc.duplicate(view.doc.family(b), true, now),
+            Ask::Delete => view.doc.remove_lines(view.doc.family(b), now),
         }
         view.doc.sel = Sel::at(view.doc.clamp(view.doc.sel.head));
         changed = true;

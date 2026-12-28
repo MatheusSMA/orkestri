@@ -72,6 +72,9 @@ act on the canvas only; there a terminal with the keyboard gets those keys.
 | ↑ ↓ → Escape | an open menu | moves, opens a submenu, closes | — | E `Menu.jsx` | `menu.rs` |
 | ← → ↑ ↓ Escape | the link pill | moves between its buttons, closes | — | E `LinkPill.jsx` | `canvas/link_pill.rs` |
 | Ctrl S | file editor card | saves the open file | — | E `FileEditorCard.jsx` | `cards/file_tree.rs` |
+| Alt ↑ ↓ (Ctrl Shift ↑ ↓ too) | a note being written | moves the lines selected, with what is under them; the first and the last of an item leave it | — | Own (BUGS #663) | `note_view.rs` `key`, `note_doc.rs` `nudge` |
+| Shift Alt ↑ ↓, Ctrl D | same | doubles them, over or under | — | Own (BUGS #663) | `note_doc.rs` `duplicate` |
+| Ctrl Shift K | same | deletes them | — | Own (BUGS #663) | `note_doc.rs` `remove_lines` |
 | Delete / Escape | file tree | removes the entry / clears the filter | — | E `FileEditorCard.jsx` | `cards/file_tree.rs` |
 | Enter / Escape | rename fields (workspace, group, terminal, stack, band, portal address), text block, composer | keeps / drops the edit; Enter sends a chat or portal message (Shift+Enter a new line) | — | E (each field) | each card |
 | Escape / Ctrl-or-Alt key | Settings › Atalhos while recording | cancels / records the keys | — | E `ShortcutsTab.jsx` | `settings/shortcuts.rs` |

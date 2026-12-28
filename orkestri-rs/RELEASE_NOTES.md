@@ -20,6 +20,14 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.194 (2026-12-28)
+
+### New
+- Notes have shortcuts for whole lines. Alt+↑ and Alt+↓ move the line, or all the lines selected, with what is under them. Shift+Alt+↑ and Shift+Alt+↓ duplicate them, and so does Ctrl+D. Ctrl+Shift+K deletes them.
+
+### Fixes
+- A numbered list in a note keeps its numbers in order when an item is moved to the top.
+
 ## 0.1.193 (2026-12-28)
 
 ### Fixes
