@@ -244,8 +244,7 @@ fn tunnel(on: bool) {
                 use std::io::BufRead;
                 for line in std::io::BufReader::new(err.into_iter().next().unwrap()).lines().map_while(Result::ok) {
                     if let Some(at) = line.split("metrics server on ").nth(1).and_then(|a| a.split('/').next()) { tend(at.trim().to_owned(), found.clone()); }
-                    if let Some(at) = line.find("https://").map(|i| &line[i..]) && at.contains(".trycloudflare.com") {
-                        let address = at.split_whitespace().next().unwrap_or(at).trim_end_matches('|').trim().to_owned();
+                    if let Some(address) = tunnel_in(&line).filter(|_| found.lock().unwrap().is_none()) {
                         *found.lock().unwrap() = Some(address.clone());
                         beacon(address);
                         wake();
@@ -256,6 +255,14 @@ fn tunnel(on: bool) {
         }
         Err(e) => *TUNNEL_ERROR.lock().unwrap() = Some(e.to_string()),
     }
+}
+
+/// Own (BUGS #662): the address of a quick tunnel that `line` names, without what follows it: cloudflared also logs each
+/// request that failed with its whole address (`dest=https://<name>.trycloudflare.com/api/terminals`), and Cloudflare's
+/// own when no tunnel was given (`https://api.trycloudflare.com/tunnel`).
+fn tunnel_in(line: &str) -> Option<String> {
+    line.split("https://").skip(1).filter_map(|at| at.split(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '.')).next())
+        .find(|host| host.strip_suffix(".trycloudflare.com").is_some_and(|name| !name.is_empty() && name != "api")).map(|host| format!("https://{host}"))
 }
 
 /// Own (BUGS #659): a quick tunnel Cloudflare let go of (a long outage) goes on running and answers nobody. Asked every
@@ -317,7 +324,7 @@ pub fn heard_on(secret: &str) -> Option<String> {
     let (nonce, body) = sealed.split_at_checked(12)?;
     let key = sha2::Sha256::digest(format!("orkestri-wire-key:{}", secret.to_uppercase()));
     let plain = aes_gcm::Aes256Gcm::new(&key).decrypt(aes_gcm::Nonce::from_slice(nonce), body).ok()?;
-    String::from_utf8(plain).ok().filter(|a| a.starts_with("https://"))
+    tunnel_in(&String::from_utf8(plain).ok()?) // one before #662 may post more than the address
 }
 
 fn beacon(address: String) {
@@ -1728,6 +1735,15 @@ mod tests {
             assert_eq!(super::is_ready(&at), ready);
         }
         assert!(!super::is_ready("127.0.0.1:1"));
+    }
+    /// BUGS #662: a request that failed was taken for a new address, and who was away knocked at the wrong place.
+    #[test]
+    fn only_the_tunnels_own_address_is_read_off_cloudflared() {
+        let own = Some("https://a-b-c.trycloudflare.com".to_owned());
+        assert_eq!(super::tunnel_in("2026-12-28T12:17:55Z INF |  https://a-b-c.trycloudflare.com                    |"), own);
+        assert_eq!(super::tunnel_in(r#"ERR Request failed error="context canceled" dest=https://a-b-c.trycloudflare.com/api/terminals event=0"#), own);
+        assert_eq!(super::tunnel_in(r#"failed to request quick Tunnel: Post "https://api.trycloudflare.com/tunnel": dial tcp"#), None);
+        assert_eq!(super::tunnel_in("INF see https://developers.cloudflare.com/cloudflare-one"), None);
     }
     #[test]
     fn beacon_seals_with_the_code() {

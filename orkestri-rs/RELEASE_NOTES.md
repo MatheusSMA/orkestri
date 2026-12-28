@@ -25,6 +25,7 @@ outside a bullet list, or an extension bullet without its id.
 ### Fixes
 - Photos sent from the phone to a terminal arrive. They were refused with "only text segments are delivered in this version"; other files already worked.
 - When a message from the phone cannot be sent, its attachments stay in the field for another try.
+- Away from home, a computer is found again after a connection to it fails. It could announce a wrong address, and the other computers and the phone then looked for it in the wrong place. Update the computer that others connect to.
 
 ## 0.1.192 (2026-12-26)
 

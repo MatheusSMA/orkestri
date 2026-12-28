@@ -11,6 +11,7 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ### Fixes
 - Fotos enviadas do celular para um terminal chegam. Elas eram recusadas com "only text segments are delivered in this version"; os outros arquivos já funcionavam.
 - Quando uma mensagem do celular não pode ser enviada, os anexos ficam no campo para tentar de novo.
+- Fora de casa, um computador volta a ser encontrado depois que uma conexão com ele falha. Ele podia anunciar um endereço errado, e os outros computadores e o celular o procuravam no lugar errado. Atualize o computador em que os outros entram.
 
 ## 0.1.192 (2026-12-26)
 
