@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.198 (2026-12-29)
+
+### New
+- Responsabilidades e os painéis delas (mods) vão de um computador seu para outro e ficam lá, prontos para usar. Configurações › Agentes › Responsabilidades: "Enviar para…" na responsabilidade ou no mod escolhido. Os botões no alto mostram o que cada computador conectado tem: baixe para este PC ou escolha daqui o mod que os terminais mostram lá. Se o outro já tem uma com o mesmo nome e conteúdo diferente, o Orkestri pergunta antes de substituir. Os dois computadores precisam desta versão, e você precisa de controle total do outro.
+- Num terminal de outro computador, a lista de responsabilidades (na edição dele e no menu `@`) mostra as de lá e depois as que só existem neste. Escolher uma sua leva ela para lá e já coloca no terminal.
+
 ## 0.1.197 (2026-12-29)
 
 ### Fixes

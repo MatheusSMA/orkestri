@@ -104,6 +104,8 @@ struct State {
     native: HashSet<String>,
     out: Option<Outbox>,
     answers: HashMap<u64, Sender<Result<Value, String>>>,
+    /// Those whose refusal is told by who asked.
+    quiet: HashSet<u64>,
     feeds: HashMap<String, Feed>,
     pointers: HashMap<String, Pointer>,
     pictures: HashMap<(String, String), Arc<Vec<u8>>>,
@@ -264,7 +266,8 @@ impl Guest {
 
     // ---- ids ----
 
-    fn outward(&self, mut v: Value) -> Value {
+    /// `v` with the ids its own computer knows.
+    pub fn outward(&self, mut v: Value) -> Value {
         each_string(&mut v, &mut |s| if let Some(rest) = s.strip_prefix(&self.prefix) { *s = rest.to_owned(); });
         v
     }
@@ -453,17 +456,35 @@ impl Guest {
     /// `what` done to card `card` of workspace `id`.
     pub fn act(&self, id: &str, card: &str, what: Value) { self.say(&ToHost::Act { workspace: self.plain(id), card: self.plain(card), what: self.outward(what) }); }
     /// The same, and its answer: waits for it, so never on the window's thread.
-    pub fn ask(&self, id: &str, card: &str, what: Value) -> Result<Value, String> {
+    pub fn ask(&self, id: &str, card: &str, what: Value) -> Result<Value, String> { self.ask_as(id, card, what, false) }
+    /// Own (BUGS #673): `what` asked of the computer itself, which only one that gave this one all of it answers. A
+    /// refusal is only returned: the person is told by who asked.
+    pub fn ask_it(&self, what: Value) -> Result<Value, String> {
+        let whole = self.whole().ok_or("coop: offline")?;
+        self.ask_as(&whole, "", what, true)
+    }
+    /// A workspace of this host that this computer has full control of, while it is connected.
+    fn whole(&self) -> Option<String> {
+        let s = self.state.lock().unwrap();
+        if s.status != Some(Status::Online) { return None; }
+        s.list.iter().find(|w| w["caps"]["total"] == true).and_then(|w| w["id"].as_str().map(str::to_owned))
+    }
+    /// Whether this host is reached now and gave this computer all of it.
+    pub fn is_whole(&self) -> bool { self.whole().is_some() }
+    fn ask_as(&self, id: &str, card: &str, what: Value, quiet: bool) -> Result<Value, String> {
         let ask = self.next.fetch_add(1, SeqCst);
         let (tell, told) = channel();
-        self.state.lock().unwrap().answers.insert(ask, tell);
+        { let mut s = self.state.lock().unwrap(); s.answers.insert(ask, tell); if quiet { s.quiet.insert(ask); } }
         if !self.say(&ToHost::Ask { id: ask, workspace: self.plain(id), card: self.plain(card), what }) {
-            self.state.lock().unwrap().answers.remove(&ask);
+            let mut s = self.state.lock().unwrap();
+            s.answers.remove(&ask);
+            s.quiet.remove(&ask);
             return Err("coop: offline".into());
         }
         let answer = told.recv_timeout(Duration::from_secs(120)).unwrap_or_else(|_| Err("coop: no answer".into()));
         let mut s = self.state.lock().unwrap();
         s.answers.remove(&ask);
+        s.quiet.remove(&ask);
         answer.map(|v| self.inward(v, &s.native))
     }
     /// What cell `card` prints while it runs there.
@@ -662,14 +683,14 @@ impl Guest {
             }
             ToGuest::Answer { id, ok, error } => {
                 let answer = match error { Some(e) => Err(e), None => Ok(ok.unwrap_or(Value::Null)) };
-                let (tell, redrawn) = {
+                let (tell, redrawn, quiet) = {
                     let mut s = self.state.lock().unwrap();
                     let of = s.copies.iter().find(|(_, c)| c.ahead.iter().any(|a| a.0 == id)).map(|(w, _)| w.clone());
                     let redrawn = of.and_then(|w| { s.copies.get_mut(&w).unwrap().ahead.retain(|a| a.0 != id); self.redraw(&mut s, &w).map(|g| (w, g)) });
-                    (s.answers.remove(&id), redrawn)
+                    (s.answers.remove(&id), redrawn, s.quiet.contains(&id))
                 };
                 if let Some((w, g)) = redrawn { self.say_changed(&w, Some(g)); }
-                if let Err(e) = &answer { self.seat.notice("refused", e); }
+                if let (Err(e), false) = (&answer, quiet) { self.seat.notice("refused", e); }
                 if let Some(tell) = tell { let _ = tell.send(answer); }
             }
             ToGuest::Screen { terminal, cols, rows, data } => self.feed(&terminal, Seen::Screen { cols, rows, data }),

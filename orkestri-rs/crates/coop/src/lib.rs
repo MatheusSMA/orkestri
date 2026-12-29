@@ -10,6 +10,7 @@ pub mod members;
 pub mod near;
 pub mod policy;
 pub mod protocol;
+pub mod roles;
 
 pub fn random<const N: usize>() -> [u8; N] {
     let mut out = [0; N];

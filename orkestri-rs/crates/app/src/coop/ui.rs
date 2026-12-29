@@ -73,6 +73,7 @@ pub fn frame(app: &mut App, ui: &mut egui::Ui) {
             "unreached" => format!("{detail}: {}", pick(app, "não respondeu. Os dois precisam estar na mesma rede (ou com o acesso de fora ligado) e com o Orkestri aberto. Continuo tentando.", "did not answer. Both must be on the same network (or with access from away on) and have Orkestri open. Still trying.")),
             "dropped" => pick(app, "A conexão caiu: a última mudança não foi para o outro computador.", "The connection dropped: the last change did not reach the other computer.").to_owned(),
             "not-sent" => format!("{} {detail}", pick(app, "Não foi para o outro computador (só arquivos de até 20 MB):", "Not sent to the other computer (only files up to 20 MB):")),
+            "said" => detail,
             _ if detail.contains("not-allowed") => pick(app, "Você não tem permissão para isso neste workspace.", "You are not allowed to do that in this workspace.").to_owned(),
             _ => format!("{} {detail}", pick(app, "O outro computador recusou:", "The other computer refused:")),
         };

@@ -91,6 +91,8 @@ pub struct Part {
     pub sending: Option<Prompter>,
     /// The open form has been shown (its name field took the keyboard once, `autoFocus`).
     pub form_seen: bool,
+    /// Own (BUGS #673): the other computer whose responsibilities are listed.
+    pub computer: Option<String>,
 }
 
 /// A form of a list: a preset (name, command), a role (name, prompt in `text`) or a prompt (name, description, text).

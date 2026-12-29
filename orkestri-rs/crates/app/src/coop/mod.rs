@@ -1,6 +1,7 @@
 //! Own (owner request 2026-12-18, BUGS #627: "faz um orkestri coop"): a workspace of this Orkestri opened in another one,
 //! and the other way round. The rules and the connection are in `crates/coop`; here it meets the desktop (`Side`), the
 //! window's calls (`route`), the port Wire answers on (`serve`) and the screen (ui.rs).
+pub mod roles;
 pub mod ui;
 
 use crate::desktop_host::Wiring;
@@ -362,6 +363,12 @@ impl Desk for Side {
             let file = dir.join(put_name(name.as_str().unwrap_or_default()));
             std::fs::write(&file, bytes).map_err(|e| e.to_string())?;
             return Ok(json!(file.to_string_lossy()));
+        }
+        // Own (BUGS #673): of the computer itself, whatever the workspace.
+        if card.is_empty() {
+            if what["roles"] == true { return Ok(json!(Desk::roles(self))); }
+            if what["role"].is_object() { return self.take_role(&what["role"]); }
+            if let Some([id, name]) = what["mod"].as_array().and_then(|m| <&[Value; 2]>::try_from(m.as_slice()).ok()) { return self.choose_mod(id, name); }
         }
         if what["targets"] == true { return Ok(names_only(self.w.reachable(card)?, document)); }
         let text = self.w.page_step(card, crate::portal_ops::Step::Eval(SELECTED.into()))?;

@@ -53,6 +53,11 @@ a checklist) is made only by full control.
   their name.
 - A terminal has one size for everybody: the one of the last computer to use it (typing or pressing in it; a wider place,
   as the simple view, takes it at once). Where it does not fit it is drawn smaller. It takes "Terminais".
+- Responsibilities and their panels (BUGS #673): between the owner's computers (full control), Settings › Agentes ›
+  Responsabilidades sends one, or only the chosen mod, to a connected computer, lists what another has, brings one here and
+  picks the mod its terminals show there. It is kept where it goes, for every workspace. The same id, else the same name, is
+  the same one: other contents are replaced only after a question, and no panel made there is lost. A terminal there may be
+  given one that only the guest has: it goes there first, and one of the same name there is used as it is. Both on 0.1.198.
 - The simple view of a shared workspace (on or off, pages, panes) is each computer's own, kept with its access.
 - `@` in a terminal lists what it is linked to on the host, by name; a blurred card is left out.
 - In the sidebar (the workspaces and the simple view's list) they stand under the name of their computer, after this one's;

@@ -327,7 +327,9 @@ impl Roles {
     pub(super) fn of(app: &App, workspace: &str, picked: Option<usize>) -> Self {
         let preferences = &app.store.state.preferences;
         let all = |k: &str| preferences[k].as_array().cloned().unwrap_or_default();
-        let list = all("rolePresets").into_iter().filter(|r| r["workspaceId"].is_null() || r["workspaceId"] == workspace).collect();
+        // Own (BUGS #673): in a workspace of another computer, that one's and then this one's.
+        let ws = app.store.state.workspaces.iter().find(|w| w["id"] == workspace).unwrap_or(&Value::Null);
+        let list = crate::coop::roles::offered(ws, &preferences["rolePresets"]);
         let presets = all("agentPresets").into_iter()
             .filter(|p| p["isActive"] != false && super::dialog::agent_of(p["command"].as_str().unwrap_or_default()) != "genericShell").collect();
         Roles { list, presets, picked, unfolded: app.terminals.composer.unfolded.clone() }

@@ -2641,7 +2641,14 @@ fn assign_pending(app: &mut App, workspace: &Value) {
     let Some(made) = nodes(workspace).find(|n| n["content"]["kind"] == "terminal" && n["content"]["terminal"]["name"] == name.as_str()) else { return };
     let id = made["content"]["terminal"]["id"].clone();
     app.terminals.pending_role = None;
-    let _ = app.store.call("agent.assignRole", vec![id, json!(role), workspace["generation"].clone()]);
+    let _ = give_role(app, workspace, id, json!(role), workspace["generation"].clone());
+}
+
+/// Responsibility `role` (null: none) given to terminal `id`. Own (BUGS #673): on another computer, one that only this
+/// one has goes there first.
+fn give_role(app: &mut App, workspace: &Value, id: Value, role: Value, generation: Value) -> Result<Value, String> {
+    if crate::coop::roles::give(id.as_str().unwrap_or_default(), &role, &app.store.state.preferences["rolePresets"], workspace, app.texts.english) { return Ok(Value::Null); }
+    app.store.call("agent.assignRole", vec![id, role, generation])
 }
 
 /// The composer's message goes on a plain Enter only. consume_key alone took Shift+Enter too (egui ignores an extra Shift).

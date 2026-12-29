@@ -138,6 +138,8 @@ pub fn ask(kind: &str, what: &Value) -> Option<Need> {
     match (kind, name) {
         ("terminal", "put" | "targets") => Some(Terminals),
         ("", "put") => Some(Total),
+        // Own (BUGS #673): the responsibilities of the computer itself, with their instructions: only for the owner's own.
+        ("", "roles" | "role" | "mod") => Some(Total),
         ("portal", "copy" | "cut") => Some(Pages),
         _ => None,
     }
@@ -172,7 +174,7 @@ fn any_string(v: &Value, f: &mut impl FnMut(&str) -> bool) -> bool {
         _ => false,
     }
 }
-fn deeper(v: &Value, most: usize) -> bool {
+pub(crate) fn deeper(v: &Value, most: usize) -> bool {
     most == 0 || match v { Value::Array(items) => items.iter().any(|i| deeper(i, most - 1)), Value::Object(map) => map.values().any(|i| deeper(i, most - 1)), _ => false }
 }
 /// The files a checklist's items name.
@@ -502,6 +504,9 @@ mod tests {
         assert!(!allows(Caps { files: true, canvas: true, ..Caps::SEE }, ask("terminal", &put)) && !allows(Caps::TOTAL, ask("stickyNote", &put)));
         assert!(allows(pages, ask("portal", &json!({ "copy": true }))) && !allows(TERM, ask("portal", &json!({ "copy": true }))));
         assert!(!allows(Caps::TOTAL, act("terminal", &put)), "only as one that is answered");
+        for what in [json!({ "roles": true }), json!({ "role": {} }), json!({ "mod": ["r", "A"] })] {
+            assert!(allows(Caps::TOTAL, ask("", &what)) && !allows(Caps { canvas: true, files: true, pages: true, notebooks: true, ..TERM }, ask("", &what)) && !allows(Caps::TOTAL, ask("terminal", &what)), "BUGS #673: {what}");
+        }
         // Its size, and what is linked to it: with typing in it.
         let (size, targets) = (json!({ "size": [80, 24] }), json!({ "targets": true }));
         assert!(allows(TERM, act("terminal", &size)) && !allows(Caps { canvas: true, files: true, pages: true, ..Caps::SEE }, act("terminal", &size)) && !allows(Caps::TOTAL, act("portal", &size)));

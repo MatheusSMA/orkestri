@@ -772,7 +772,7 @@ fn do_save(app: &mut App, d: &mut TerminalDialog, workspace: &Value) -> bool {
     }
     if role {
         let id = d.node.as_ref().map(|n| n["content"]["terminal"]["id"].clone()).unwrap_or_default();
-        if app.store.call("agent.assignRole", vec![id, d.draft.assigned_role_id.clone(), generation]).is_err() {
+        if super::give_role(app, workspace, id, d.draft.assigned_role_id.clone(), generation).is_err() {
             d.busy = false;
             return false;
         }
@@ -1129,11 +1129,17 @@ fn agent(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, panel: Rect, mut y: 
     y += 17.1429 + 9.75;
     let ws_id = workspace["id"].as_str().unwrap_or_default();
     let ws_name = workspace["name"].as_str().unwrap_or_default();
-    let roles: Vec<Value> = preferences["rolePresets"].as_array().into_iter().flatten().filter(|r| r["workspaceId"].is_null() || r["workspaceId"] == ws_id).cloned().collect();
+    // Own (BUGS #673): in a workspace of another computer, that one's responsibilities and then those only this one has.
+    let host = crate::coop::remote(workspace);
+    let roles = crate::coop::roles::offered(workspace, &preferences["rolePresets"]);
+    let only_here = if app.texts.english { "Only on this computer (it goes there)" } else { "Só neste computador (vai para lá)" };
     let query = d.role_query.trim().to_lowercase();
     let shown: Vec<&Value> = roles.iter().filter(|r| (d.role_scope == "all" || (d.role_scope == "global") == r["workspaceId"].is_null())
         && r["name"].as_str().unwrap_or_default().to_lowercase().contains(&query)).collect();
-    let groups: Vec<(Option<&str>, Vec<&Value>)> = if d.role_scope == "all" {
+    let groups: Vec<(Option<&str>, Vec<&Value>)> = if let Some(host) = host {
+        [(Some(host), shown.iter().filter(|r| r["at"].is_string()).copied().collect::<Vec<_>>()), (Some(only_here), shown.iter().filter(|r| r["at"].is_null()).copied().collect())]
+            .into_iter().filter(|(_, list)| !list.is_empty()).collect()
+    } else if d.role_scope == "all" {
         [(Some(l.global), shown.iter().filter(|r| r["workspaceId"].is_null()).copied().collect::<Vec<_>>()), (Some(ws_name), shown.iter().filter(|r| !r["workspaceId"].is_null()).copied().collect())]
             .into_iter().filter(|(_, list)| !list.is_empty()).collect()
     } else {

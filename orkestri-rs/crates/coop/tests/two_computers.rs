@@ -30,7 +30,7 @@ impl Pty for Program {
 }
 impl Program { fn say(&self, data: &str) { if let Some(s) = &*self.sink.lock().unwrap() { s.data(data); } } }
 
-struct Pc { docs: Mutex<Vec<Value>>, n: Mutex<u64>, calls: Mutex<Vec<String>>, terminals: Manager, program: Arc<Mutex<Vec<Arc<Program>>>>, host: Mutex<Weak<Host>>, kept: Mutex<Option<Book>>, slow: Mutex<Duration>, port: Mutex<u16> }
+struct Pc { docs: Mutex<Vec<Value>>, n: Mutex<u64>, calls: Mutex<Vec<String>>, terminals: Manager, program: Arc<Mutex<Vec<Arc<Program>>>>, host: Mutex<Weak<Host>>, kept: Mutex<Option<Book>>, slow: Mutex<Duration>, port: Mutex<u16>, roles: Mutex<Vec<Value>> }
 impl Desk for Pc {
     fn workspaces(&self) -> Vec<Value> { self.docs.lock().unwrap().clone() }
     fn call(&self, method: &str, args: Vec<Value>, generation: Option<String>) -> Result<Value, String> {
@@ -57,6 +57,16 @@ impl Desk for Pc {
         *n += 1;
         doc["generation"] = json!(format!("g@{n}"));
         Ok(doc.clone())
+    }
+    fn roles(&self) -> Vec<Value> { self.roles.lock().unwrap().clone() }
+    fn ask(&self, _: &Value, card: &str, what: &Value) -> Result<Value, String> {
+        if what["roles"] == true { return Ok(json!(Desk::roles(self))); }
+        if what["role"].is_object() {
+            let (list, answer) = ork_coop::roles::take(&Desk::roles(self), &what["role"])?;
+            if let Some(list) = list { *self.roles.lock().unwrap() = list; }
+            return Ok(answer);
+        }
+        Err(format!("not-here {card}"))
     }
     fn terminals(&self) -> Option<Manager> { Some(self.terminals.clone()) }
     fn name(&self) -> String { "PC da sala".into() }
@@ -110,7 +120,7 @@ fn pc() -> (Arc<Pc>, Arc<Host>, Road) {
         json!({ "id": W, "name": "Formify", "icon": "x", "color": "red", "generation": "g@0", "canvasOrigin": { "x": 5, "y": 5 }, "canvasZoom": 1.0, "wslConfig": "SEGREDO", "nodes": [
             card(NOTE, "stickyNote", json!({ "id": NOTE, "color": "yellow", "fileName": "n.md" })), card(TERM, "terminal", json!({ "id": TERM, "name": "Dev", "command": "claude --key SEGREDO", "environment": { "K": "SEGREDO" } }))] }),
         json!({ "id": OTHER, "name": "Pessoal", "generation": "g@0", "nodes": [card("55555555-aaaa-4aaa-8aaa-555555555555", "stickyNote", json!({ "id": "55555555-aaaa-4aaa-8aaa-555555555555" }))] })];
-    let pc = Arc::new(Pc { docs: Mutex::new(docs), n: Mutex::new(0), calls: Mutex::default(), terminals, program, host: Mutex::new(Weak::new()), kept: Mutex::default(), slow: Mutex::default(), port: Mutex::default() });
+    let pc = Arc::new(Pc { docs: Mutex::new(docs), n: Mutex::new(0), calls: Mutex::default(), terminals, program, host: Mutex::new(Weak::new()), kept: Mutex::default(), slow: Mutex::default(), port: Mutex::default(), roles: Mutex::default() });
     let host = Host::new(pc.clone(), Book::default());
     *pc.host.lock().unwrap() = Arc::downgrade(&host);
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -176,6 +186,27 @@ fn opened(g: &Arc<Guest>, name: &str) -> Value {
 }
 fn seen(g: &Guest, id: &Value) -> Value { g.workspaces().into_iter().find(|w| w["id"] == *id).unwrap_or_default() }
 fn card<'a>(w: &'a Value, kind: &str) -> &'a Value { w["nodes"].as_array().unwrap().iter().find(|n| n["content"]["kind"] == kind).unwrap() }
+
+/// BUGS #673: a responsibility goes to the owner's other computer and stays there, and theirs come here; whoever has
+/// only some workspaces gets none of it.
+#[test]
+fn a_responsibility_is_sent_and_brought_between_the_owners_computers() {
+    let (pc, host, road) = pc();
+    let seat = laptop();
+    let g = online(&seat, &host, &road, Scope::Computer);
+    let role = json!({ "id": "99999999-aaaa-4aaa-8aaa-999999999999", "name": "Review", "prompt": "revise", "mods": [{ "name": "A", "panel": { "title": "A" } }] });
+    let answer = g.ask_it(json!({ "role": { "it": role } })).unwrap();
+    assert_eq!((&answer["state"], g.outward(answer.clone())["id"].as_str()), (&json!("added"), role["id"].as_str()));
+    assert_eq!(*pc.roles.lock().unwrap(), [role.clone()]);
+    assert_eq!(g.outward(g.ask_it(json!({ "roles": true })).unwrap()), json!([role]));
+    // Refused quietly: who asked says it.
+    assert!(g.ask_it(json!({ "role": 3 })).is_err() && seat.notices.lock().unwrap().is_empty());
+    let other = laptop();
+    let some = online(&other, &host, &road, only(Caps { total: false, ..Caps::TOTAL }));
+    assert!(!some.is_whole() && some.ask_it(json!({ "roles": true })).is_err());
+    let id = some.workspaces()[0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(some.ask(&id, "", json!({ "roles": true })), Err("not-allowed".into()), "the host asks too");
+}
 
 /// BUGS #647: two that see each other on the network pair with no link carried by hand, and only when both people agree.
 #[test]

@@ -158,7 +158,17 @@ fn roles(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     app.settings_ui.panel.part.form_seen = false;
     section(app, ui, f, None);
     controls::note(app, ui, f, a("rolesBody"), false, false);
-    filter(app, ui, f, a("searchRoles"), &workspace);
+    // Own (owner request 2026-12-29, BUGS #673): the owner's other computers: theirs, and sending them these.
+    let computers = crate::coop::roles::computers(&app.store.state.preferences["coopNames"], &app.store.state.workspaces);
+    let looked = computer_row(app, ui, f, &computers);
+    differs(app, ui, f, &computers);
+    filter(app, ui, f, a("searchRoles"), if looked.is_some() { &None } else { &workspace });
+    if let Some(there) = looked {
+        let named = computers.iter().find(|c| c.0 == there).map(|c| c.1.clone()).unwrap_or_default();
+        roles_there(app, ui, f, &there, &named);
+        return f.end();
+    }
+    let mut send: Option<(String, Value, Option<String>)> = None;
     if let Some(problem) = app.settings_ui.panel.part.problem.clone() {
         controls::note(app, ui, f, &format!("{} {problem}", a("roleFailed")), true, false);
     }
@@ -174,7 +184,7 @@ fn roles(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
         let free: Vec<&Value> = terminals.iter().filter(|term| term["assignedRoleId"] != role_id).collect();
         let prompt_h = if role["prompt"].as_str().unwrap_or_default().is_empty() { 0.0 } else { 15.0 };
         let text_h = 18.59375 + prompt_h + 18.59375 * holders.len() as f32;
-        let li = Rect::from_min_size(Pos2::new(f.left, y), Vec2::new(f.width(), controls::li_height(text_h, if free.is_empty() { 22.0 } else { 26.0 })));
+        let li = Rect::from_min_size(Pos2::new(f.left, y), Vec2::new(f.width(), controls::li_height(text_h, if free.is_empty() && computers.is_empty() { 22.0 } else { 26.0 })));
         controls::list_item(app, ui, li);
         let id = Id::unique(("role", index));
         let mut right = li.right() - 9.0;
@@ -190,6 +200,16 @@ fn roles(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
                 && !terminal.is_empty() {
                     assign = Some((terminal, json!(role_id)));
                 }
+            right = rect.left() - 8.0;
+        }
+        if !computers.is_empty() {
+            let mut options = vec![(String::new(), if app.texts.english { "Send to…" } else { "Enviar para…" }.to_owned())];
+            options.extend(computers.iter().cloned());
+            let w = controls::select_width(ui, &options);
+            let rect = Rect::from_min_size(Pos2::new(right - w, li.center().y - 13.0), Vec2::new(w, 26.0));
+            if let Out::Pick(to) = controls::select(app, ui, rect, "", &options, false, id.with("send")) && !to.is_empty() {
+                send = Some((to, role.clone(), None));
+            }
             right = rect.left() - 8.0;
         }
         let tx = li.left() + 9.0;
@@ -216,61 +236,21 @@ fn roles(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     f.y = if y == top { top } else { y - 4.0 };
     // Own (owner request 2026-12-16, BUGS #578): the panels kept on each role (`orkestri mod`): which one its terminals
     // show, or none, and deleting one.
-    let english = app.texts.english;
-    // Own (owner request 2026-12-16, BUGS #579): "um thumbnail com prévia, só escrito é duro de entender, e algo dizendo
-    // mods criados": each role's panels as small pictures of themselves; a click picks the one its terminals show, the x
-    // deletes one.
     for (index, role) in roles.iter().enumerate().filter(|(_, r)| r["mods"].as_array().is_some_and(|m| !m.is_empty())) {
-        let name = role["name"].as_str().unwrap_or_default();
-        let mods: Vec<Value> = role["mods"].as_array().cloned().unwrap_or_default();
-        let chosen = role["mod"].as_str().unwrap_or_default().to_owned();
-        let title = if english { format!("Panels made (mods) of {name}") } else { format!("Painéis criados (mods) de {name}") };
-        let hint = if english { "Click the one its terminals show; the agents make them with orkestri mod" } else { "Clique no que os terminais dela mostram; os agentes criam com orkestri mod" };
-        let top = f.item(38.0);
-        draw::text(ui, f.left, top, 19.0, &title, sans(13.0, 600.0), app.theme.fg, Align2::LEFT_TOP, Some(f.width()));
-        draw::text(ui, f.left, top + 19.0, 17.0, hint, sans(11.5, 400.0), app.theme.fg_muted, Align2::LEFT_TOP, Some(f.width()));
-        let (w, h, gap) = (176.0, 110.0, 12.0);
-        let across = ((f.width() + gap) / (w + gap)).floor().max(1.0) as usize;
-        let count = mods.len() + 1;
-        let top = f.item((count.div_ceil(across)) as f32 * (h + 22.0 + gap) - gap);
-        for i in 0..count {
-            let at = Pos2::new(f.left + (i % across) as f32 * (w + gap), top + (i / across) as f32 * (h + 22.0 + gap));
-            let frame = Rect::from_min_size(at, Vec2::new(w, h));
-            let (key, label, panel) = match i {
-                0 => (String::new(), if english { "None".to_owned() } else { "Nenhum".to_owned() }, Value::Null),
-                _ => (mods[i - 1]["name"].as_str().unwrap_or_default().to_owned(), mods[i - 1]["name"].as_str().unwrap_or_default().to_owned(), mods[i - 1]["panel"].clone()),
-            };
-            let id = Id::unique(("role-mod", index, i));
-            let response = ui.interact(frame, id, Sense::click());
-            let picked = key == chosen;
-            if panel.is_object() {
-                crate::mod_view::paint(ui, &mut app.glyphs, app.theme, frame.shrink(1.0), 0.42, &panel, id);
-            } else {
-                draw::rounded(ui, frame, 10.0, app.theme.bg, egui::Stroke::NONE);
-                draw::text(ui, frame.center().x, frame.center().y - 9.0, 18.0, "—", sans(14.0, 400.0), app.theme.fg_muted, Align2::CENTER_TOP, None);
-            }
-            let ring = if picked { egui::Stroke::new(2.0, app.theme.accent) } else if response.hovered() { egui::Stroke::new(1.0, app.theme.border_strong) } else { egui::Stroke::new(1.0, app.theme.border) };
-            draw::rounded(ui, frame, 10.0, Color32::TRANSPARENT, ring);
-            draw::text(ui, at.x, frame.bottom() + 4.0, 17.0, &label, sans(12.0, if picked { 600.0 } else { 400.0 }), if picked { app.theme.fg } else { app.theme.fg_muted }, Align2::LEFT_TOP, Some(w));
-            if response.clicked() && !picked {
-                next = Some(roles.iter().cloned().map(|mut r| { if r["id"] == role["id"] { r["mod"] = if key.is_empty() { Value::Null } else { json!(key) }; } r }).collect());
-            }
-            if i > 0 && response.hovered() {
-                let x = Rect::from_min_size(Pos2::new(frame.right() - 24.0, frame.top() + 4.0), Vec2::splat(20.0));
-                let tip = if english { format!("Delete \"{label}\"") } else { format!("Apagar \"{label}\"") };
-                if controls::icon_button(app, ui, x, Face::Icon("x", 11.0), false, &tip, id.with("delete")) {
-                    next = Some(roles.iter().cloned().map(|mut r| {
-                        if r["id"] == role["id"] {
-                            let left: Vec<Value> = r["mods"].as_array().into_iter().flatten().filter(|m| m["name"] != key.as_str()).cloned().collect();
-                            if r["mod"] == key.as_str() {
-                                r["mod"] = left.first().map_or(Value::Null, |m| m["name"].clone());
-                            }
-                            r["mods"] = json!(left);
-                        }
-                        r
-                    }).collect());
+        match panels(app, ui, f, index, role, &computers, false) {
+            Some(Panel::Show(key)) => next = Some(roles.iter().cloned().map(|mut r| { if r["id"] == role["id"] { r["mod"] = json!(key); } r }).collect()),
+            Some(Panel::Delete(key)) => next = Some(roles.iter().cloned().map(|mut r| {
+                if r["id"] == role["id"] {
+                    let left: Vec<Value> = r["mods"].as_array().into_iter().flatten().filter(|m| m["name"] != key.as_str()).cloned().collect();
+                    if r["mod"] == key.as_str() {
+                        r["mod"] = left.first().map_or(Value::Null, |m| m["name"].clone());
+                    }
+                    r["mods"] = json!(left);
                 }
-            }
+                r
+            }).collect()),
+            Some(Panel::Send(to, key)) => send = Some((to, role.clone(), Some(key))),
+            Some(Panel::Bring(_)) | None => {}
         }
     }
     let new = a("newRole");
@@ -282,11 +262,190 @@ fn roles(app: &mut App, ui: &mut egui::Ui, f: &mut Flow) {
     if let Some(next) = next {
         keep(app, next);
     }
+    if let Some((computer, role, panel)) = send {
+        let named = computers.iter().find(|c| c.0 == computer).map(|c| c.1.clone()).unwrap_or_default();
+        crate::coop::roles::carry(crate::coop::roles::Differs { computer, role, panel, brought: false }, named, false, app.texts.english);
+    }
     if let Some((terminal, role)) = assign {
         app.settings_ui.panel.part.problem = None;
         let generation = workspace.as_ref().map_or(Value::Null, |w| w["generation"].clone());
         if let Err(error) = app.store.call("agent.assignRole", vec![json!(terminal), role, generation]) {
             app.settings_ui.panel.part.problem = Some(error);
+        }
+    }
+}
+
+/// What was asked of a panel of a responsibility.
+enum Panel {
+    /// Its terminals show it (None: no panel).
+    Show(Option<String>),
+    Delete(String),
+    /// Own (BUGS #673): it goes to a computer, or comes from the one looked at.
+    Send(String, String),
+    Bring(String),
+}
+
+/// Own (owner request 2026-12-16, BUGS #579): "um thumbnail com prévia, só escrito é duro de entender, e algo dizendo
+/// mods criados": a role's panels as small pictures of themselves; a click picks the one its terminals show, the x deletes
+/// one. `there`: the role is another computer's, and the arrow brings one here.
+fn panels(app: &mut App, ui: &mut egui::Ui, f: &mut Flow, index: usize, role: &Value, computers: &[(String, String)], there: bool) -> Option<Panel> {
+    let english = app.texts.english;
+    let mut out = None;
+    let name = role["name"].as_str().unwrap_or_default();
+    let mods: &[Value] = role["mods"].as_array().map(Vec::as_slice).unwrap_or_default();
+    let chosen = role["mod"].as_str().unwrap_or_default().to_owned();
+    let title = if english { format!("Panels made (mods) of {name}") } else { format!("Painéis criados (mods) de {name}") };
+    let hint = match (there, english) {
+        (false, true) => "Click the one its terminals show; the agents make them with orkestri mod",
+        (false, false) => "Clique no que os terminais dela mostram; os agentes criam com orkestri mod",
+        (true, true) => "Click the one its terminals show there; the arrow brings one to this computer",
+        (true, false) => "Clique no que os terminais dela mostram lá; a seta baixa para este PC",
+    };
+    let top = f.item(38.0);
+    let mut right = f.right;
+    if !there && !chosen.is_empty() && !computers.is_empty() {
+        let mut options = vec![(String::new(), if english { "Send the chosen mod to…" } else { "Enviar o mod escolhido para…" }.to_owned())];
+        options.extend(computers.iter().cloned());
+        let w = controls::select_width(ui, &options);
+        let rect = Rect::from_min_size(Pos2::new(f.right - w, top + 3.0), Vec2::new(w, 26.0));
+        if let Out::Pick(to) = controls::select(app, ui, rect, "", &options, false, Id::unique(("role-mod-send", index))) && !to.is_empty() {
+            out = Some(Panel::Send(to, chosen.clone()));
+        }
+        right = rect.left() - 8.0;
+    }
+    draw::text(ui, f.left, top, 19.0, &title, sans(13.0, 600.0), app.theme.fg, Align2::LEFT_TOP, Some(right - f.left));
+    draw::text(ui, f.left, top + 19.0, 17.0, hint, sans(11.5, 400.0), app.theme.fg_muted, Align2::LEFT_TOP, Some(right - f.left));
+    let (w, h, gap) = (176.0, 110.0, 12.0);
+    let across = ((f.width() + gap) / (w + gap)).floor().max(1.0) as usize;
+    let count = mods.len() + 1;
+    let top = f.item((count.div_ceil(across)) as f32 * (h + 22.0 + gap) - gap);
+    for i in 0..count {
+        let at = Pos2::new(f.left + (i % across) as f32 * (w + gap), top + (i / across) as f32 * (h + 22.0 + gap));
+        let frame = Rect::from_min_size(at, Vec2::new(w, h));
+        let (key, label, panel) = match i {
+            0 => (String::new(), if english { "None".to_owned() } else { "Nenhum".to_owned() }, &Value::Null),
+            _ => (mods[i - 1]["name"].as_str().unwrap_or_default().to_owned(), mods[i - 1]["name"].as_str().unwrap_or_default().to_owned(), &mods[i - 1]["panel"]),
+        };
+        let id = Id::unique(("role-mod", there, index, i));
+        let response = ui.interact(frame, id, Sense::click());
+        let picked = key == chosen;
+        if panel.is_object() {
+            crate::mod_view::paint(ui, &mut app.glyphs, app.theme, frame.shrink(1.0), 0.42, panel, id);
+        } else {
+            draw::rounded(ui, frame, 10.0, app.theme.bg, egui::Stroke::NONE);
+            draw::text(ui, frame.center().x, frame.center().y - 9.0, 18.0, "—", sans(14.0, 400.0), app.theme.fg_muted, Align2::CENTER_TOP, None);
+        }
+        let ring = if picked { egui::Stroke::new(2.0, app.theme.accent) } else if response.hovered() { egui::Stroke::new(1.0, app.theme.border_strong) } else { egui::Stroke::new(1.0, app.theme.border) };
+        draw::rounded(ui, frame, 10.0, Color32::TRANSPARENT, ring);
+        draw::text(ui, at.x, frame.bottom() + 4.0, 17.0, &label, sans(12.0, if picked { 600.0 } else { 400.0 }), if picked { app.theme.fg } else { app.theme.fg_muted }, Align2::LEFT_TOP, Some(w));
+        if response.clicked() && !picked {
+            out = Some(Panel::Show(Some(key.clone()).filter(|k| !k.is_empty())));
+        }
+        if i > 0 && response.contains_pointer() {
+            let x = Rect::from_min_size(Pos2::new(frame.right() - 24.0, frame.top() + 4.0), Vec2::splat(20.0));
+            draw::fill(ui, x, 6.0, app.theme.bg_elevated);
+            let (face, tip) = match (there, english) {
+                (false, true) => (Face::Icon("x", 11.0), format!("Delete \"{label}\"")),
+                (false, false) => (Face::Icon("x", 11.0), format!("Apagar \"{label}\"")),
+                (true, true) => (Face::Glyph("arrow-down-to-line", 12.0), format!("Bring \"{label}\" to this computer")),
+                (true, false) => (Face::Glyph("arrow-down-to-line", 12.0), format!("Baixar \"{label}\" para este PC")),
+            };
+            if controls::icon_button(app, ui, x, face, false, &tip, id.with("delete")) {
+                out = Some(if there { Panel::Bring(key) } else { Panel::Delete(key) });
+            }
+        }
+    }
+    out
+}
+
+/// Own (owner request 2026-12-29, BUGS #673): which computer's responsibilities are listed: this one's, or those of
+/// another of the owner's that is connected. Answers the one looked at, by which computer it is.
+fn computer_row(app: &mut App, ui: &mut egui::Ui, f: &mut Flow, computers: &[(String, String)]) -> Option<String> {
+    let looked = app.settings_ui.panel.part.computer.clone().filter(|c| computers.iter().any(|o| o.0 == *c));
+    if computers.is_empty() { return None; }
+    let th = app.theme;
+    let top = f.item(26.0);
+    let mut x = f.left;
+    let here = (String::new(), if app.texts.english { "This computer" } else { "Este PC" }.to_owned());
+    for (id, name) in std::iter::once(&here).chain(computers) {
+        let w = draw::width(ui, name, sans(12.0, 500.0)) + 22.0;
+        let rect = Rect::from_min_size(Pos2::new(x, top), Vec2::new(w, 26.0));
+        let on = looked.as_deref().unwrap_or_default() == id;
+        let response = ui.interact(rect, Id::unique(("role-computer", id)), Sense::click());
+        draw::rounded(ui, rect, 13.0, if on { th.accent_soft } else if response.hovered() { th.bg_hover } else { Color32::TRANSPARENT }, egui::Stroke::new(1.0, if on { th.accent } else { th.border }));
+        draw::text(ui, x + 11.0, top + 5.0, 16.25, name, sans(12.0, 500.0), if on { th.fg } else { th.fg_muted }, Align2::LEFT_TOP, None);
+        if response.clicked() { app.settings_ui.panel.part.computer = Some(id.clone()).filter(|i| !i.is_empty()); }
+        x += w + 6.0;
+    }
+    looked
+}
+
+/// Own (BUGS #673): what was there with other contents, and the person's word on it.
+fn differs(app: &mut App, ui: &mut egui::Ui, f: &mut Flow, computers: &[(String, String)]) {
+    let Some(d) = crate::coop::roles::differs() else { return };
+    let english = app.texts.english;
+    let named = computers.iter().find(|c| c.0 == d.computer).map(|c| c.1.clone()).unwrap_or_default();
+    let name = d.panel.clone().unwrap_or_else(|| d.role["name"].as_str().unwrap_or_default().to_owned());
+    let text = match (d.brought, english) {
+        (true, true) => format!("“{name}” already exists on this computer and is different. Replace it with the one from {named}?"),
+        (true, false) => format!("“{name}” já existe neste PC e está diferente. Substituir pela de {named}?"),
+        (false, true) => format!("“{name}” already exists on {named} and is different. Replace it with this computer's?"),
+        (false, false) => format!("“{name}” já existe em {named} e está diferente. Substituir pela deste PC?"),
+    };
+    controls::note(app, ui, f, &text, true, false);
+    let top = f.item(23.0);
+    let (keep, replace) = if english { ("Keep it", "Replace") } else { ("Manter", "Substituir") };
+    let w = controls::button_width(ui, replace);
+    if controls::button(app, ui, Rect::from_min_size(Pos2::new(f.left, top), Vec2::new(w, 23.0)), replace, false, Id::unique("role-replace")) {
+        crate::coop::roles::carry(d, named, true, english);
+    }
+    if controls::button(app, ui, Rect::from_min_size(Pos2::new(f.left + w + 8.0, top), Vec2::new(controls::button_width(ui, keep), 23.0)), keep, false, Id::unique("role-keep")) {
+        crate::coop::roles::settle();
+    }
+}
+
+/// Own (BUGS #673): the responsibilities of another computer: each may be brought here, and the panel its terminals
+/// there show picked from here.
+fn roles_there(app: &mut App, ui: &mut egui::Ui, f: &mut Flow, computer: &str, named: &str) {
+    use crate::coop::roles::{Differs, carry, choose, listed, too_old};
+    let (th, english) = (app.theme, app.texts.english);
+    let Some(roles) = listed(computer) else {
+        let text = match (too_old(computer), english) {
+            (true, true) => format!("{named} needs Orkestri 0.1.198 or newer to show its responsibilities here."),
+            (true, false) => format!("{named} precisa do Orkestri 0.1.198 ou mais novo para mostrar as responsabilidades aqui."),
+            (false, true) => format!("Asking {named}…"),
+            (false, false) => format!("Perguntando a {named}…"),
+        };
+        return controls::note(app, ui, f, &text, false, false);
+    };
+    // It is asked again while it is looked at.
+    ui.ctx().request_repaint_after(std::time::Duration::from_secs(10));
+    if roles.is_empty() { return controls::note(app, ui, f, if english { "No responsibilities there." } else { "Nenhuma responsabilidade lá." }, false, false); }
+    let bring = if english { "Bring to this computer" } else { "Baixar para este PC" };
+    let what = |role: &Value, panel: Option<String>| Differs { computer: computer.to_owned(), role: role.clone(), panel, brought: true };
+    let (query, scope) = (app.settings_ui.panel.part.query.clone(), app.settings_ui.panel.part.scope.filter(|s| *s == "global").unwrap_or("all"));
+    let top = f.open();
+    let mut y = top;
+    for (index, role) in roles.iter().enumerate().filter(|(_, r)| shown(r, &query, scope, None)) {
+        let prompt = role["prompt"].as_str().unwrap_or_default();
+        let text_h = 18.59375 + if prompt.is_empty() { 0.0 } else { 15.0 };
+        let li = Rect::from_min_size(Pos2::new(f.left, y), Vec2::new(f.width(), controls::li_height(text_h, 23.0)));
+        controls::list_item(app, ui, li);
+        let w = controls::button_width(ui, bring);
+        let button = Rect::from_min_size(Pos2::new(li.right() - 9.0 - w, li.center().y - 11.5), Vec2::new(w, 23.0));
+        if controls::button(app, ui, button, bring, false, Id::unique(("role-bring", index))) { carry(what(role, None), named.to_owned(), false, english); }
+        let (tx, ty) = (li.left() + 9.0, li.center().y - text_h / 2.0);
+        let room = button.left() - 8.0 - tx;
+        draw::text(ui, tx, ty, 18.59375, role["name"].as_str().unwrap_or_default(), sans(13.0, 400.0), th.fg, Align2::LEFT_TOP, Some(room));
+        draw::text(ui, tx, ty + 18.59375, 15.0, prompt, sans(11.0, 400.0), th.fg_muted, Align2::LEFT_TOP, Some(room));
+        y = li.bottom() + 4.0;
+    }
+    f.y = if y == top { top } else { y - 4.0 };
+    for (index, role) in roles.iter().enumerate().filter(|(_, r)| shown(r, &query, scope, None) && r["mods"].as_array().is_some_and(|m| !m.is_empty())) {
+        match panels(app, ui, f, index, role, &[], true) {
+            Some(Panel::Show(key)) => choose(computer, named.to_owned(), role["id"].as_str().unwrap_or_default(), key.as_deref(), english),
+            Some(Panel::Bring(key)) => carry(what(role, Some(key)), named.to_owned(), false, english),
+            _ => {}
         }
     }
 }
