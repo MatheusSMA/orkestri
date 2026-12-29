@@ -281,7 +281,7 @@ mod tests {
         assert_eq!((e.code.as_str(), e.reason.clone()), ("refused", json!("unsupported")));
         assert!(e.message.contains("not implemented"));
         let e = r.sup.request("resolveRecruit", json!({ "manager": { "isManager": false } })).unwrap_err();
-        assert_eq!((e.code.as_str(), e.reason.clone(), e.result.clone()), ("refused", Value::Null, json!({ "status": 403, "body": "Only a Maestro can recruit." })));
+        assert_eq!((e.code.as_str(), e.reason.clone(), e.result.clone()), ("refused", Value::Null, json!({ "status": 400, "body": "Invalid text." })));
     }
 
     #[test]

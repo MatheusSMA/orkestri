@@ -323,7 +323,8 @@ impl Desk for Side {
             // Only cells of that notebook, in the order asked.
             let ids: Vec<String> = ids.iter().filter_map(|i| i.as_str().map(str::to_owned)).filter(|i| chain.contains(i)).collect();
             drop(crate::notebook::run(crate::notebook::run_of(document, chain, &ids, |_, f| f["code"].as_str().unwrap_or_default().to_owned())));
-        } else if what.get("interrupt").is_some() { crate::notebook::interrupt(&chain()); }
+        } else if let Some(said) = what.get("recruit") { crate::recruits::told(card, said); self.wake(); }
+        else if what.get("interrupt").is_some() { crate::notebook::interrupt(&chain()); }
         else if what.get("restart").is_some() { crate::notebook::restart(&chain()); }
         else if let Some([cols, rows]) = what["size"].as_array().and_then(|s| <&[Value; 2]>::try_from(s.as_slice()).ok()) {
             let (Some(m), Some(cols), Some(rows)) = (Desk::terminals(self), cols.as_i64(), rows.as_i64()) else { return };
@@ -368,7 +369,13 @@ impl Desk for Side {
         Ok(text)
     }
     fn cells(&self, document: &Value) -> Value {
-        document["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] == "notebookCell" && !ork_coop::policy::hidden(n)).filter_map(|n| {
+        document["nodes"].as_array().into_iter().flatten().filter(|n| !ork_coop::policy::hidden(n)).filter_map(|n| {
+            // Own (BUGS #669): what a terminal in manual mode asks to open, answered here or there.
+            if n["content"]["kind"] == "terminal" {
+                let id = n["content"]["terminal"]["id"].as_str()?;
+                return Some((id.to_owned(), json!({ "recruit": crate::recruits::shared(id)? })));
+            }
+            if n["content"]["kind"] != "notebookCell" { return None; }
             let id = n["id"].as_str()?;
             let l = crate::notebook::live(id).filter(|l| l.running || l.queued)?;
             Some((id.to_owned(), json!({ "outputs": l.outputs, "count": l.count, "running": l.running, "queued": l.queued })))
@@ -601,6 +608,9 @@ pub fn cell(id: &str) -> Option<crate::notebook::Live> {
     Some(crate::notebook::Live { outputs: c["outputs"].as_array().cloned().unwrap_or_default(), count: c["count"].as_i64(), running: c["running"] == true, queued: c["queued"] == true,
         since: (c["running"] == true).then(std::time::Instant::now) })
 }
+
+/// Own (BUGS #669): what the terminals of the workspaces open here ask to open on their computers.
+pub fn recruits() -> Vec<(String, Value)> { get().map_or(vec![], |c| c.guests().iter().flat_map(|g| g.asked("recruit")).collect()) }
 
 /// Whether workspace `w` (as the window has it) runs on another computer, and that computer's name.
 pub fn remote(w: &Value) -> Option<&str> { w["coop"]["host"].as_str() }

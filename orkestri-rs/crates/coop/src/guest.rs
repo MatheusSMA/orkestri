@@ -469,6 +469,11 @@ impl Guest {
     /// What cell `card` prints while it runs there.
     pub fn cell(&self, card: &str) -> Option<Value> { self.state.lock().unwrap().cells.values().find_map(|c| c.get(card)).cloned() }
 
+    /// Every card of the open workspaces that says `key` there, and what it says.
+    pub fn asked(&self, key: &str) -> Vec<(String, Value)> {
+        self.state.lock().unwrap().cells.values().flatten().filter(|(_, v)| !v[key].is_null()).map(|(id, v)| (id.clone(), v[key].clone())).collect()
+    }
+
     // ---- the copy ----
 
     /// `id`'s view made again from what the host sent and what it has not answered.

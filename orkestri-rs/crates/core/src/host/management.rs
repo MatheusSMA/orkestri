@@ -123,9 +123,20 @@ impl Management {
     fn node_of<'a>(w: &'a Value, terminal_id: &Value) -> Option<&'a Value> { arr(w, "nodes").iter().find(|n| terminal_of(n).is_some_and(|t| &t["id"] == terminal_id)) }
     fn z(w: &Value) -> i64 { arr(w, "nodes").iter().map(|n| n["zIndex"].as_i64().unwrap_or(0)).fold(0, i64::max) + 1 }
 
-    fn recruit(&self, at: &At, input: &Value) -> R<Value> {
+    /// Own (owner request 2026-12-28, BUGS #669): whom the caller may dismiss or give a role: in automatic mode every
+    /// terminal connected to it, in manual mode the ones it recruited.
+    fn commands(at: &At, target: &Value) -> bool {
+        at.terminal["isManager"] == true || Self::node_of(&at.workspace, target).and_then(terminal_of).is_some_and(|t| t["recruitedBy"] == at.terminal["id"])
+    }
+    /// The person is asked for a terminal in manual mode; the workspace moved on meanwhile, so the caller is read again.
+    fn allowed(&self, at: &At, what: Value) -> R<At> {
+        self.d.allow_recruit(at.workspace["id"].as_str().unwrap_or(""), &at.terminal, &what).or_else(|why| refuse(403, &why))?;
+        self.site(at.terminal["id"].as_str().unwrap_or("")).map_or_else(|| refuse(409, STALE), Ok)
+    }
+
+    fn recruit(&self, at: &At, input: &Value, asked: bool) -> R<Value> {
         if input.get("band").is_some() { return refuse(409, "Bands are not supported in this version."); }
-        if input.get("replace").is_some() { return self.replace(at, input); }
+        if input.get("replace").is_some() { return self.replace(at, input, asked); }
         for key in ["icon", "color"] {
             if input.get(key).is_some_and(|v| !v.as_str().is_some_and(|s| !crate::jtrim(s).is_empty() && crate::utf16_len(s) <= 64)) { return refuse(400, &format!("Invalid {key}.")); }
         }
@@ -137,7 +148,7 @@ impl Management {
         }
         let or = |v: &Value, d: Value| if v.is_null() { d } else { v.clone() };
         let w = &at.workspace;
-        if m["isManager"] == true && let Some(why) = remote_of(m, &at.workspace) {
+        if let Some(why) = remote_of(m, &at.workspace) {
             return refuse(409, &format!("Recruitment currently supports local terminals only ({why})."));
         }
         let plan = self.ask("resolveRecruit", json!({
@@ -146,6 +157,10 @@ impl Management {
             "managerIsRemote": false, "managerEnvironmentKind": "local", "managerFloorId": null, "floors": [],
             "presets": presets, "roles": or(&prefs["rolePresets"], json!([])), "existingTerminalNames": arr(w, "nodes").iter().filter_map(terminal_of).map(|t| t["name"].clone()).collect::<Vec<_>>(), "home": self.home }))?;
         if !plan["roleId"].is_null() && !self.d.has_roles() { return refuse(409, "Assigning a role is not available in this version. Recruit without --role."); }
+        if !asked && m["isManager"] != true {
+            let at = self.allowed(at, json!({ "name": plan["name"], "command": plan["command"], "preset": input["preset"], "role": input["role"], "dir": plan["workingDirectory"] }))?;
+            return self.recruit(&at, input, true);
+        }
         let manager_node = Self::node_of(w, &m["id"]).cloned().unwrap_or(Value::Null);
         let placed = self.ask("recruitFrame", json!({ "managerFrame": frame_of(&manager_node), "recruitSize": recruit_size(&prefs, &plan["roleId"], &manager_node),
             "occupiedFrames": arr(w, "nodes").iter().filter(|n| **n != manager_node).map(frame_of).collect::<Vec<_>>(), "isCrossFloor": false, "isCrossWorkspace": false,
@@ -194,10 +209,10 @@ impl Management {
     }
 
     // Own (benchmark 2026-11-20): `recruit --replace "Old"`, as the old product: the same card restarts with another
-    // program, in place. Its connections, notes, position and id stay; its conversation does not. Only a Maestro, on a
-    // terminal it is directly connected to (the rule of dismiss). The card changes first, against the generation; only
+    // program, in place. Its connections, notes, position and id stay; its conversation does not. Only on a
+    // terminal it is directly connected to; in manual mode the person is asked (BUGS #669). The card changes first, against the generation; only
     // then is the old program stopped and the new one started.
-    fn replace(&self, at: &At, input: &Value) -> R<Value> {
+    fn replace(&self, at: &At, input: &Value, asked: bool) -> R<Value> {
         let w = &at.workspace;
         for key in ["role", "floor", "workspace"] { if input.get(key).is_some() { return refuse(409, &format!("--{key} cannot be combined with --replace.")); } }
         if input.get("preset").is_none() && input.get("command").is_none() { return refuse(400, "--replace needs --preset or --command."); }
@@ -206,7 +221,7 @@ impl Management {
         let ends = |l: &Value| [l["terminalIdA"].clone(), l["terminalIdB"].clone()];
         let connected = !target.is_null() && arr(w, "connections").iter().any(|l| ends(l).contains(&at.terminal["id"]) && ends(l).contains(&target) && l["terminalIdA"] != l["terminalIdB"]);
         if target.is_null() { return refuse(404, "Terminal or workspace not found."); }
-        if at.terminal["isManager"] != true || !connected || target == at.terminal["id"] { return refuse(403, "Replace only another directly connected terminal as Maestro."); }
+        if !connected || target == at.terminal["id"] { return refuse(403, "Replace only another terminal directly connected to you."); }
         // A terminal card (an extension's window terminal has no program of ours to swap).
         let Some(old) = Self::node_of(w, &target).and_then(|n| n.pointer("/content/terminal/_0")).filter(|t| t.is_object()).cloned() else { return refuse(409, "Only a terminal card can be replaced.") };
         let presets = self.d.preferences()["agentPresets"].as_array().cloned().unwrap_or_default();
@@ -228,7 +243,7 @@ impl Management {
         fields["command"] = json!(command);
         fields["agentType"] = preset.as_ref().map(|p| p["agentType"].clone()).filter(Value::is_string).unwrap_or_else(|| agent_of(&command));
         fields["status"] = json!("idle");
-        // Maestro powers change only with a preset that says so.
+        // The mode (automatic or manual) changes only with a preset that says so.
         if let Some(p) = &preset { fields["isManager"] = json!(p["maestroMode"] == true); }
         if let Some(icon) = input.get("icon").or_else(|| preset.as_ref().map(|p| &p["icon"]).filter(|i| i.is_string())) { fields["icon"] = icon.clone(); }
         if let Some(color) = input.get("color") { fields["color"] = color.clone(); }
@@ -236,6 +251,10 @@ impl Management {
             let base = old["workingDirectory"].as_str().filter(|d| !d.is_empty()).or(w["workingDirectory"].as_str()).unwrap_or(&self.home).to_string();
             let dir = if dir == "~" { self.home.clone() } else if dir.starts_with("~\\") || dir.starts_with("~/") { format!("{}\\{}", self.home, &dir[2..]) } else { dir.to_string() };
             fields["workingDirectory"] = json!(crate::dir_resolve(&base, &dir));
+        }
+        if !asked && at.terminal["isManager"] != true {
+            let at = self.allowed(at, json!({ "name": name, "command": command, "preset": input["preset"], "dir": fields["workingDirectory"], "replace": old_name }))?;
+            return self.replace(&at, input, true);
         }
         let id = target.as_str().unwrap_or("").to_string();
         self.change(at, |draft| {
@@ -274,7 +293,7 @@ impl Management {
         let target = resolved["terminalId"].clone();
         let ends = |l: &Value| [l["terminalIdA"].clone(), l["terminalIdB"].clone()];
         let connected = !target.is_null() && arr(w, "connections").iter().any(|l| ends(l).contains(&at.terminal["id"]) && ends(l).contains(&target) && l["terminalIdA"] != l["terminalIdB"]);
-        let verdict = self.ask("dismissVerdict", json!({ "workspaceFound": true, "callerFound": true, "targetFound": !target.is_null(), "callerIsManager": at.terminal["isManager"] == true,
+        let verdict = self.ask("dismissVerdict", json!({ "workspaceFound": true, "callerFound": true, "targetFound": !target.is_null(), "callerCommands": Self::commands(at, &target),
             "directlyConnected": connected, "selfTarget": target == at.terminal["id"], "bandName": null, "bandWorkspaceName": null, "resolvedName": resolved["displayName"], "targetName": input["name"] }))?;
         // The card goes first, checked against the generation. Only then is its terminal stopped.
         self.change(at, |draft| {
@@ -357,7 +376,6 @@ impl Management {
         arr(&self.d.preferences(), "rolePresets").iter().filter(|r| r["workspaceId"].is_null() || r["workspaceId"] == at.workspace["id"]).cloned().collect()
     }
     fn create_role(&self, at: &At, input: &Value) -> R<Value> {
-        if at.terminal["isManager"] != true { return refuse(403, "Only a Maestro can create a role."); }
         let name = crate::jtrim(input["name"].as_str().unwrap_or("")).to_string();
         let prompt = input["prompt"].as_str().unwrap_or("");
         if name.is_empty() || crate::utf16_len(&name) > 200 || name.chars().any(|c| (c as u32) < 0x20 || c == '\x7f') { return refuse(400, "Invalid role name."); }
@@ -370,10 +388,9 @@ impl Management {
         self.d.set_preferences(json!({ "rolePresets": all }));
         Ok(reply(200, &format!("Created role {}.", json!(name))))
     }
-    // A Maestro gives a role to a terminal it is directly connected to, as it dismisses one.
+    // A terminal gives a role to one it is directly connected to, as it dismisses one.
     fn assign_role(&self, at: &At, input: &Value) -> R<Value> {
         if !self.d.has_roles() { return refuse(409, "Assigning a role is not available in this version."); }
-        if at.terminal["isManager"] != true { return refuse(403, "Only a Maestro can assign a role."); }
         let found: Vec<Value> = self.roles(at).into_iter().filter(|r| input["role"].as_str().is_some_and(|n| same_name(r["name"].as_str().unwrap_or(""), n))).collect();
         if found.len() != 1 { return refuse(404, "Role not found or ambiguous"); }
         let w = &at.workspace;
@@ -381,6 +398,7 @@ impl Management {
         let target = &resolved["terminalId"];
         let ends = |l: &Value| [l["terminalIdA"].clone(), l["terminalIdB"].clone()];
         if target.is_null() || *target == at.terminal["id"] || !arr(w, "connections").iter().any(|l| ends(l).contains(&at.terminal["id"]) && ends(l).contains(target)) { return refuse(404, "No terminal of that name is connected to you."); }
+        if !Self::commands(at, target) { return refuse(403, "In manual mode you may give a role only to a terminal you recruited."); }
         match self.d.assign_role(&at.generation, target.as_str().unwrap_or(""), found[0]["id"].as_str().unwrap_or("")) {
             Err(e) if e == "stale" => return refuse(409, STALE),
             Err(e) => return refuse(500, &format!("The role was not assigned: {e}")),
@@ -414,7 +432,7 @@ impl Management {
             let presets = || { let p = self.d.preferences(); if p["agentPresets"].is_array() { p["agentPresets"].clone() } else { json!([]) } };
             let (ws, tid) = (at.workspace["id"].as_str().unwrap_or("").to_string(), at.terminal["id"].as_str().unwrap_or("").to_string());
             match key.as_str() {
-                "POST /team/recruit" => self.recruit(&at, &input),
+                "POST /team/recruit" => self.recruit(&at, &input, false),
                 "POST /connect" => self.connect(&at, &input),
                 "POST /team/dismiss" => self.dismiss(&at, &input),
                 "GET /preset/list" => Ok(reply(200, self.ask("accounts", json!({ "operation": "presetList", "presets": presets() }))?["body"].as_str().unwrap_or(""))),
@@ -462,7 +480,7 @@ mod tests {
     /// In-memory stores with generations, and a recording stand-in for the terminals.
     #[derive(Default)]
     struct Store { docs: Mutex<Vec<(u64, Value)>>, prefs: Mutex<Value>, notes: Mutex<HashMap<(String, String), String>>, running: Mutex<HashSet<String>>,
-        started: Mutex<Vec<(String, Value)>>, stopped: Mutex<Vec<String>>, announced: Mutex<Vec<String>>, start_fails: bool }
+        started: Mutex<Vec<(String, Value)>>, stopped: Mutex<Vec<String>>, announced: Mutex<Vec<String>>, start_fails: bool, wanted: Mutex<Vec<Value>>, refuses: std::sync::atomic::AtomicBool }
     impl Desktop for Store {
         fn workspaces(&self) -> Vec<Value> { self.docs.lock().unwrap().iter().map(|(g, w)| json!({ "generation": format!("{}@{g}", w["id"].as_str().unwrap()), "workspace": w })).collect() }
         fn mutate(&self, id: &str, generation: &Value, apply: &mut dyn FnMut(&mut Value)) -> Result<(), String> {
@@ -482,6 +500,13 @@ mod tests {
         fn is_running(&self, id: &str) -> bool { self.running.lock().unwrap().contains(id) }
         fn visible_text(&self, _: &str, _: usize) -> String { String::new() }
         fn bracketed_paste(&self, _: &str) -> bool { false }
+        // The person takes a while, and the workspace changes meanwhile.
+        fn allow_recruit(&self, ws: &str, terminal: &Value, what: &Value) -> Result<(), String> {
+            self.wanted.lock().unwrap().push(json!([terminal["name"], what["name"], what["replace"]]));
+            let g = self.workspace(ws).unwrap()["generation"].clone();
+            self.mutate(ws, &g, &mut |d| d["name"] = json!("Renamed meanwhile")).unwrap();
+            if self.refuses.load(Ordering::SeqCst) { Err("The person refused.".into()) } else { Ok(()) }
+        }
         fn write(&self, _: &str, _: &str) {}
         fn start_terminal(&self, ws: &str, fields: &Value) -> Result<(), String> {
             if self.start_fails { return Err("Orkestri terminal: invalid-working-directory".into()); }
@@ -556,12 +581,26 @@ mod tests {
     fn r(status: u16, body: &str) -> Value { reply(status, body) }
 
     #[test]
-    fn a_terminal_that_is_not_a_maestro_cannot_recruit() {
+    fn a_terminal_in_manual_mode_opens_one_only_when_the_person_agrees() {
         let app = plain();
-        let before = app.document();
-        assert_eq!(app.cli(Some(P), &["recruit", "Blocked", "--preset", "Shell"]), r(403, "Only a Maestro can recruit."));
-        assert_eq!(app.document(), before);
-        assert_eq!((app.started(), app.store.stopped.lock().unwrap().len(), app.synced()), (0, 0, 0));
+        let nodes = || app.document()["nodes"].clone();
+        let before = nodes();
+        app.store.refuses.store(true, Ordering::SeqCst);
+        assert_eq!(app.cli(Some(P), &["recruit", "Blocked", "--preset", "Shell"]), r(403, "The person refused."));
+        assert_eq!(app.cli(Some(P), &["recruit", "--replace", "Maestro", "--command", "x"]), r(403, "The person refused."));
+        assert_eq!((nodes(), app.started(), app.store.stopped.lock().unwrap().len(), app.synced()), (before, 0, 0, 0));
+        // What could not be done anyway is refused without asking; one in automatic mode never asks.
+        assert_eq!(app.cli(Some(P), &["recruit", "Blocked", "--preset", "Missing"])["status"], 404);
+        assert_eq!(app.cli(Some(M), &["recruit", "Free", "--preset", "Shell"])["status"], 200);
+        assert_eq!(*app.store.wanted.lock().unwrap(), [json!(["Peer", "Blocked", null]), json!(["Peer", "Maestro", "Maestro"])]);
+        app.store.refuses.store(false, Ordering::SeqCst);
+        assert_eq!(app.cli(Some(P), &["recruit", "Helper", "--command", "claude"]), r(200, "Recruited Helper. Connected to Peer."));
+        let helper = arr(&app.document(), "nodes").iter().filter_map(terminal_of).find(|t| t["name"] == "Helper").unwrap().clone();
+        assert_eq!((&helper["isManager"], &helper["recruitedBy"], app.started()), (&json!(false), &json!(P), 2));
+        // It commands the one it opened, not the others it is connected to.
+        assert_eq!(app.cli(Some(P), &["dismiss", "Maestro"])["status"], 403);
+        assert_eq!(app.cli(Some(P), &["dismiss", "Helper"]), r(200, "Dismissed Helper."));
+        assert_eq!(app.names(), ["Maestro", "Peer", "Far", "Free"]);
     }
 
     #[test]
@@ -735,12 +774,11 @@ mod tests {
         let t = arr(&app.document(), "nodes").iter().filter_map(terminal_of).find(|t| t["id"] == "id-1").unwrap().clone();
         assert_eq!([&t["name"], &t["command"], &t["agentType"], &t["workingDirectory"]], [&json!("Shell One"), &json!(""), &json!("genericShell"), &json!(crate::win_resolve(&app.dir, "sub"))]);
         let before = app.document();
-        for (args, status, body) in [(vec!["recruit", "--replace", "Far", "--command", "x"], 403, "Replace only another directly connected terminal as Maestro."),
+        for (args, status, body) in [(vec!["recruit", "--replace", "Far", "--command", "x"], 403, "Replace only another terminal directly connected to you."),
             (vec!["recruit", "--replace", "Nobody", "--command", "x"], 404, "Terminal or workspace not found."), (vec!["recruit", "--replace", "Peer"], 400, "--replace needs --preset or --command."),
             (vec!["recruit", "Peer", "--command", "x", "--replace", "Shell One"], 409, "There is already a terminal named \"Peer\"."), (vec!["recruit", "--replace", "Peer", "--preset", "Missing"], 404, "Preset not found.")] {
             assert_eq!(app.cli(Some(M), &args), r(status, body), "{args:?}");
         }
-        assert_eq!(app.cli(Some(P), &["recruit", "--replace", "Maestro", "--command", "x"]), r(403, "Replace only another directly connected terminal as Maestro."));
         assert_eq!(app.document(), before);
     }
 
@@ -748,7 +786,7 @@ mod tests {
     fn a_dismissal_that_is_not_allowed_changes_nothing() {
         let app = plain();
         let before = app.document();
-        let refused = "Dismiss only another directly connected terminal as Maestro.";
+        let refused = "Dismiss only another terminal directly connected to you; in manual mode, only one you recruited.";
         for (caller, name, status, body) in [(P, "Maestro", 403, refused), (M, "Far", 403, refused), (M, "Maestro", 403, refused), (M, "Nobody", 404, "Terminal or workspace not found.")] {
             assert_eq!(app.cli(Some(caller), &["dismiss", name]), r(status, body), "{caller} dismisses {name}");
         }
@@ -796,7 +834,7 @@ mod tests {
             json!({ "id": "id-2", "name": "Local", "prompt": "Only here.", "color": "#007AFF", "icon": "person.text.rectangle", "workspaceId": app.w })]);
         assert_eq!(app.cli(Some(M), &["role", "list"]), r(200, "Available roles:\n  - \"Reviewer\"\n  - \"Tester\"\n  - \"Local\""));
         let stored = app.store.preferences()["rolePresets"].clone();
-        for (caller, args, status, body) in [(P, vec!["role", "create", "Mine", "x"], 403, "Only a Maestro can create a role."), (M, vec!["role", "create", "tester", "again"], 409, "A role with this name already exists."),
+        for (caller, args, status, body) in [(M, vec!["role", "create", "tester", "again"], 409, "A role with this name already exists."),
             (M, vec!["role", "create", "Scoped", "x", "--scope", "everywhere"], 400, "Role scope must be \"global\" or \"workspace\"."), (M, vec!["role", "create", "  ", "x"], 400, "Invalid role name."),
             (M, vec!["role", "assign", "Peer", "Reviewer"], 409, "Assigning a role is not available in this version."),
             (M, vec!["recruit", "With Role", "--preset", "Shell", "--role", "Reviewer"], 409, "Assigning a role is not available in this version. Recruit without --role.")] {
@@ -837,6 +875,7 @@ mod tests {
     #[test]
     fn the_page_is_told_of_each_changed_workspace_and_of_none_refused() {
         let app = plain();
+        app.store.refuses.store(true, Ordering::SeqCst);
         assert_eq!(app.cli(Some(P), &["recruit", "Blocked", "--preset", "Shell"])["status"], 403);
         assert!(app.store.announced.lock().unwrap().is_empty(), "a refused command announces nothing");
         assert_eq!(app.cli(Some(M), &["recruit", "Recruit One", "--preset", "Shell"])["status"], 200);

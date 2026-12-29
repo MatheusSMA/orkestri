@@ -126,7 +126,7 @@ pub fn act(kind: &str, what: &Value) -> Option<Need> {
     match (kind, name) {
         ("notebookCell", "run" | "interrupt" | "restart") => Some(Notebooks),
         ("portal", "mouse" | "key" | "text" | "wake") => Some(Pages),
-        ("terminal", "size") => Some(Terminals),
+        ("terminal", "size" | "recruit") => Some(Terminals),
         _ => None,
     }
 }
@@ -492,6 +492,8 @@ mod tests {
         let run = json!({ "run": ["c"] });
         assert!(allows(Caps { notebooks: true, ..Caps::SEE }, act("notebookCell", &run)) && !allows(TERM, act("notebookCell", &run)));
         let pages = Caps { pages: true, ..Caps::SEE };
+        let agreed = act("terminal", &json!({ "recruit": ["open", 1] }));
+        assert!(allows(Caps { terminals: true, ..Caps::SEE }, agreed) && !allows(Caps::SEE, agreed) && !allows(pages, agreed), "BUGS #669: only who may type there opens terminals");
         assert!(allows(pages, act("portal", &json!({ "wake": true }))) && allows(pages, picture("portal")) && !pages.runs_commands() && !allows(Caps { files: true, notebooks: true, ..TERM }, picture("portal")));
         assert!(check("node.patch", &[json!("w"), json!("p"), json!({ "content": { "kind": "portal", "patch": { "url": "x" } } })], &doc(), pages).is_err());
         // A file handed over and a page's selection.

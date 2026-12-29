@@ -81,7 +81,7 @@ description: Talk to the agents and use the notes, portals and other items linke
 # Orkestri: what is linked to this terminal
 
 `{cli}` is on PATH (else `\"$ORKESTRI_CLI\"`). You reach only what is linked to this terminal: `{cli} list` names it; use names exactly as printed.
-In a prompt, `<orkestri-canvas-agent name=\"X\" />` is agent X (use `ask`), `<orkestri-canvas-note name=\"X\" />` is note X (use `note read`; never guess it), `<orkestri-canvas-portal name=\"X\" />` / `<orkestri-canvas-item name=\"X\" />` is linked portal or item X (use `see`, a portal also `portal`, a notebook cell also `cell`), `<orkestri-canvas-group name=\"X\" />` is linked group X (`see` shows its cards; `ask` X reaches every terminal in it, one `[Name] answer` line each; its cards answer to their own names), `<orkestri-new-note />` / `<orkestri-new-portal />` ask you to create one, `<orkestri-maestro />` lets you recruit (orkestri-manager skill). Report a missing, ambiguous or unlinked name; never guess.
+In a prompt, `<orkestri-canvas-agent name=\"X\" />` is agent X (use `ask`), `<orkestri-canvas-note name=\"X\" />` is note X (use `note read`; never guess it), `<orkestri-canvas-portal name=\"X\" />` / `<orkestri-canvas-item name=\"X\" />` is linked portal or item X (use `see`, a portal also `portal`, a notebook cell also `cell`), `<orkestri-canvas-group name=\"X\" />` is linked group X (`see` shows its cards; `ask` X reaches every terminal in it, one `[Name] answer` line each; its cards answer to their own names), `<orkestri-new-note />` / `<orkestri-new-portal />` ask you to create one, `<orkestri-maestro />` says you are in automatic mode: you recruit without the person confirming (orkestri-manager skill; without it you may recruit too, and the person confirms). Report a missing, ambiguous or unlinked name; never guess.
 
 {}
 
@@ -97,7 +97,7 @@ Portal actions, `{cli} portal <action> \"Portal\" ...`: `snapshot`, `text [selec
 - Not available here: deleting notes or portals, routines, workspaces, floors, bands, devices, other workspaces.
 ", lines(cli, COMMUNICATION))), ("orkestri-manager", format!("---
 name: orkestri-manager
-description: Build and manage a team of agent terminals on the Orkestri canvas - recruit, connect, dismiss, presets and roles. Use when the user asks to open, create, start or spawn new terminals, agents or workers (\"abre outros terminais\", \"cria agentes pra trabalhar\"), to delegate work to them, assemble a team, add or remove an agent, or give an agent a role; and whenever a prompt has <orkestri-maestro />. A new terminal is `orkestri recruit`: never open terminals or windows through the desktop, a GUI or computer use. Recruiting needs a terminal marked as Maestro. Use only `orkestri` here, never another canvas app's skill or command.
+description: Build and manage a team of agent terminals on the Orkestri canvas - recruit, connect, dismiss, presets and roles. Use when the user asks to open, create, start or spawn new terminals, agents or workers (\"abre outros terminais\", \"cria agentes pra trabalhar\"), to delegate work to them, assemble a team, add or remove an agent, or give an agent a role; and whenever a prompt has <orkestri-maestro />. A new terminal is `orkestri recruit`: never open terminals or windows through the desktop, a GUI or computer use. Every terminal can recruit; in manual mode the person confirms each one. Use only `orkestri` here, never another canvas app's skill or command.
 ---
 
 # Orkestri: team management
@@ -108,7 +108,8 @@ Run `{cli} list` first: if a connected teammate already covers the job, use `{cl
 
 ## Limits
 
-- Only a terminal marked as Maestro can `recruit` or `dismiss`; others get \"Only a Maestro can recruit.\"
+- Every terminal can `recruit`. In automatic mode (`<orkestri-maestro />` in the prompt) it opens at once. In manual mode the person gets a popup and the command waits up to 5 minutes for the answer: give your shell tool a timeout of 5+ minutes, run it once and never send it again while it waits. `error: The person refused ...` is final: do not retry or look for another way; go on alone or ask them. The person changes the mode in the terminal's menu; you cannot.
+- In manual mode you `dismiss` or give a role only to terminals you recruited; in automatic mode, to any terminal connected to you.
 - Recruits are local and land in your own workspace and floor. Remote terminals, other workspaces or floors, bands and presets bound to an account are refused.
 - `--preset` and `--role` must match exactly one existing name. A recruit whose name is taken gets a suffix such as \"Name (2)\"; use the name printed in the answer.
 - `connect` works for you and the terminals directly connected to you, on one floor; at least one side must be a terminal.
@@ -361,7 +362,7 @@ mod tests {
             assert!(!content.to_lowercase().contains(&crate::old_name()), "{name} names the old product");
             assert!(!content.contains("undefined"));
         }
-        assert!(all[1].1.contains("Only a terminal marked as Maestro can `recruit`"));
+        assert!(all[1].1.contains("Every terminal can `recruit`.") && !all[1].1.contains("marked as Maestro"));
         assert!(skills("mp").unwrap()[0].1.contains("- `mp list`:"));
         assert_eq!(skills("bad name; rm").unwrap_err(), "Invalid CLI name");
     }

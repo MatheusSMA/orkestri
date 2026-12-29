@@ -16,6 +16,7 @@ mod editor;
 mod emoji;
 mod glyph;
 mod menu;
+mod recruits; // Own (owner request 2026-12-28, BUGS #669): what a terminal in manual mode asks to open
 mod rest; // Own (owner request 2026-12-17, BUGS #591): what rests: its dark screen and the TV that switches it off and on
 mod mod_view; // Own (owner request 2026-12-16, BUGS #579): the view library of the agents' panels
 mod partituras;

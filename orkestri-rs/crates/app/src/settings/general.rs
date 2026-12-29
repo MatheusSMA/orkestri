@@ -491,7 +491,7 @@ fn lead(app: &mut App, ui: &mut egui::Ui, f: &mut Flow, p: &Value) {
         set(app, json!({ "leadPet": on }));
     }
     let motion = if p["leadPetMotion"] == "hop" { "hop" } else { "still" };
-    let options = vec![("still".to_owned(), pick(app, "Parado", "Still").to_owned()), ("hop".to_owned(), pick(app, "Pula enquanto um Maestro trabalha", "Hops while a Maestro works").to_owned())];
+    let options = vec![("still".to_owned(), pick(app, "Parado", "Still").to_owned()), ("hop".to_owned(), pick(app, "Pula enquanto um terminal automático trabalha", "Hops while an automatic terminal works").to_owned())];
     if let Some(Out::Pick(v)) = row(app, ui, f, pick(app, "Animação do mascote", "The pet's motion"), None, !pet, vec![Ctl::Select { value: motion, options, disabled: !pet }]).pop() {
         set(app, json!({ "leadPetMotion": v }));
     }

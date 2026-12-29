@@ -29,8 +29,8 @@ fn select<'a>(list: impl IntoIterator<Item = &'a Value>, name: Option<&Value>, l
 fn or<'a>(a: Option<&'a Value>, b: Option<&'a Value>) -> Option<&'a Value> { if nullish(a) { b } else { a } }
 
 fn recruit(p: &Value) -> R<Value> {
-    let m = p.get("manager").filter(|m| m["isManager"] == true);
-    let Some(m) = m else { return refuse("Only a Maestro can recruit.", 403) };
+    // Own (owner request 2026-12-28, BUGS #669): every terminal may recruit; the host asks the person for one in manual mode.
+    let Some(m) = p.get("manager").filter(|m| m.is_object()) else { return generic() };
     let empty = json!({});
     let i = if truthy(p.get("input")) { &p["input"] } else { &empty };
     text(p.get("workspaceId"), false)?;
@@ -184,7 +184,7 @@ fn connect(p: &Value) -> R<Value> {
 }
 fn dismiss(p: &Value) -> R<Value> {
     if !truthy(p.get("workspaceFound")) || !truthy(p.get("callerFound")) || !truthy(p.get("targetFound")) { return refuse("Terminal or workspace not found.", 404); }
-    if !truthy(p.get("callerIsManager")) || !truthy(p.get("directlyConnected")) || truthy(p.get("selfTarget")) { return refuse("Dismiss only another directly connected terminal as Maestro.", 403); }
+    if !truthy(p.get("callerCommands")) || !truthy(p.get("directlyConnected")) || truthy(p.get("selfTarget")) { return refuse("Dismiss only another terminal directly connected to you; in manual mode, only one you recruited.", 403); }
     if truthy(p.get("bandName")) || truthy(p.get("bandWorkspaceName")) { return refuse("Dismissal from a band is not supported.", 409); }
     let name = text(if truthy(p.get("resolvedName")) { p.get("resolvedName") } else { p.get("targetName") }, false)?;
     Ok(json!({ "successBody": format!("Dismissed {name}."), "successBodyDissolvingBand": null, "failureStatus": 409, "failureBody": "Terminal could not be dismissed." }))
@@ -241,7 +241,7 @@ mod tests {
 
     #[test]
     fn unsupported_or_ambiguous_never_succeeds() {
-        let mutations: Vec<fn(&mut Value)> = vec![|p| p["manager"]["isManager"] = json!(false), |p| p["managerIsRemote"] = json!(true), |p| p["input"]["workspace"] = json!("Other"),
+        let mutations: Vec<fn(&mut Value)> = vec![|p| p["manager"] = json!(null), |p| p["managerIsRemote"] = json!(true), |p| p["input"]["workspace"] = json!("Other"),
             |p| p["input"]["presetName"] = json!("Missing"), |p| p["input"]["account"] = json!("personal"), |p| p["input"]["roleName"] = json!("Missing"),
             |p| p["input"]["commandOverride"] = json!("cmd\nother"), |p| { let first = p["presets"][0].clone(); p["presets"].as_array_mut().unwrap().push(first); p["input"]["presetName"] = json!("Claude Code"); }];
         for mutate in mutations {
@@ -315,9 +315,9 @@ mod tests {
 
     #[test]
     fn dismiss_requires_manager_and_connected_target() {
-        let p = json!({ "workspaceFound": true, "callerFound": true, "targetFound": true, "callerIsManager": true, "directlyConnected": true, "selfTarget": false, "targetName": "A" });
+        let p = json!({ "workspaceFound": true, "callerFound": true, "targetFound": true, "callerCommands": true, "directlyConnected": true, "selfTarget": false, "targetName": "A" });
         assert_eq!(handle("dismissVerdict", &p).unwrap()["ok"], true);
-        for (k, v) in [("selfTarget", json!(true)), ("callerIsManager", json!(false)), ("directlyConnected", json!(false)), ("targetFound", json!(false)), ("bandName", json!("Team"))] {
+        for (k, v) in [("selfTarget", json!(true)), ("callerCommands", json!(false)), ("directlyConnected", json!(false)), ("targetFound", json!(false)), ("bandName", json!("Team"))] {
             let mut q = p.clone();
             q[k] = v;
             assert_eq!(handle("dismissVerdict", &q).unwrap()["ok"], false);

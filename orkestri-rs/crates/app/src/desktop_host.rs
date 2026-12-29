@@ -756,6 +756,38 @@ impl CoreDesktop for Wiring {
         let run = crate::notebook::run_of(&doc, chain, &ids, |_, f| f["code"].as_str().unwrap_or_default().to_owned());
         crate::notebook::run(run).recv_timeout(Duration::from_secs(290)).map_err(|_| "Still running after 290 s: its card shows it; `orkestri cell read` later".to_string())?
     }
+    // Own (owner request 2026-12-28, BUGS #669): a terminal in manual mode asks to open another (recruits.rs).
+    fn allow_recruit(&self, workspace_id: &str, terminal: &Value, what: &Value) -> Result<(), String> {
+        use crate::recruits::{Answer, wait};
+        let english = CoreDesktop::preferences(self)["appLanguage"].as_str().is_some_and(|l| l.starts_with("en"));
+        let id = terminal["id"].as_str().unwrap_or_default();
+        let answer = wait(id, what.clone(), Duration::from_secs(290), || {
+            let note = json!({ "title": terminal["name"], "subtitle": what["name"], "body": if english { "Wants to open this terminal" } else { "Quer abrir este terminal" }, "workspaceId": workspace_id, "terminalId": id });
+            let _ = self.events.send(("ork.notification".into(), note.clone()));
+            let _ = os::notify(&note);
+            if let Some(ctx) = self.ctx.get() { ctx.request_repaint(); }
+        });
+        match answer {
+            Some(Answer::Open) => Ok(()),
+            Some(Answer::No) => Err("The person refused to open this terminal. Nothing was opened. Do not ask again: go on alone, or ask them in your answer.".into()),
+            None => Err("Nobody answered within 5 minutes. Nothing was opened. Say what you need in your answer; the person can put this terminal in automatic mode.".into()),
+            Some(Answer::Always) => {
+                let automatic = json!({ "content": { "kind": "terminal", "patch": { "isManager": true } } });
+                for _ in 0..3 {
+                    let w = workspace_id.to_owned();
+                    let Some(Ok(now)) = self.store(move |i| i.ws.get(&w)) else { break };
+                    let Some(card) = now["workspace"]["nodes"].as_array().into_iter().flatten().find(|n| n["content"]["terminal"]["_0"]["id"] == id) else { break };
+                    match self.call("node.patch", vec![json!(workspace_id), card["id"].clone(), automatic.clone()], now["generation"].as_str().map(str::to_owned)) {
+                        Err(e) if e.contains("stale") => continue,
+                        Err(e) => eprintln!("automatic mode not kept: {e}"),
+                        Ok(_) => {}
+                    }
+                    break;
+                }
+                Ok(())
+            }
+        }
+    }
     // Own (BUGS #86): the cells exist while the Jupyter extension is installed and enabled.
     fn cells_on(&self) -> bool {
         crate::notebook::on()

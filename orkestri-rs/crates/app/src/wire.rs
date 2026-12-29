@@ -701,6 +701,12 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
         }
         "/api/choose" => {
             let (id, pick) = (job.body["id"].as_str().unwrap_or_default(), job.body["pick"].as_u64().unwrap_or(u64::MAX) as usize);
+            if let Some(p) = recruit_of(app, id) {
+                return match crate::recruits::Answer::ALL.get(pick) {
+                    Some(a) => { p.answer(*a); ok(json!({ "ok": true })) }
+                    None => (409, "text/plain", b"no question".to_vec()),
+                };
+            }
             match (menu_of(app, id), app.terminals.manager.as_ref()) {
                 (Some(m), Some(manager)) if pick < m.choices.len() => {
                     crate::terminal_view::choose(manager, id, m.at, pick, job.body["text"].as_str().map(str::to_owned));
@@ -1000,6 +1006,8 @@ enum Op {
     Undraw { ids: Vec<String> },
     /// Own (owner request 2026-12-28, BUGS #666): terminal `terminal` (its own id) turned on or off; none: the workspace.
     Power { terminal: Option<String>, on: bool },
+    /// Own (BUGS #669): whether a terminal opens others on its own, or asks first.
+    Mode { id: String, auto: bool },
 }
 
 fn is_uuid(s: &str) -> bool {
@@ -1194,6 +1202,11 @@ fn check(op: &Value, ws: &Value) -> Result<Op, String> {
             };
             Op::Power { terminal, on: op["on"].as_bool().ok_or("bad on")? }
         }
+        "mode" => {
+            let (id, kind) = card("id")?;
+            only(&kind, "terminal")?;
+            Op::Mode { id, auto: op["auto"].as_bool().ok_or("bad auto")? }
+        }
         other => return Err(format!("unknown op {other}")),
     })
 }
@@ -1284,6 +1297,7 @@ fn apply(app: &mut App, ws: &Value, op: Op, ids: &mut serde_json::Map<String, Va
             }
         }
         Op::Undraw { ids: list } => drop(app.store.change("drawing.deleteMany", &w, vec![json!(list)])?),
+        Op::Mode { id, auto } => drop(app.store.change("node.patch", &w, vec![json!(id), patch(&node(&id), json!({ "isManager": auto }))])?),
         Op::Power { terminal, on } => {
             let (method, args) = match terminal {
                 Some(t) => (if on { "terminal.reload" } else { "terminal.unload" }, vec![json!(t)]),
@@ -1498,8 +1512,16 @@ fn hear(body: &[u8]) -> Reply {
 
 
 fn menu_of(app: &App, id: &str) -> Option<crate::terminal_view::Menu> {
+    // Own (BUGS #669): a terminal it asks to open comes before what its screen asks.
+    if let Some(p) = recruit_of(app, id) {
+        let (runs, more) = p.details(app);
+        return Some(crate::terminal_view::Menu { question: [runs, more, p.title(app)].into_iter().filter(|l| !l.is_empty()).collect(),
+            choices: crate::recruits::Answer::ALL.iter().map(|a| (a.label(app).to_owned(), String::new())).collect(), at: 0, tab: None });
+    }
     crate::terminal_view::menu_on_screen(&crate::terminal_view::View::screen_text(id, app.terminals.manager.as_ref()?))
 }
+
+fn recruit_of(app: &App, id: &str) -> Option<crate::recruits::Pending> { crate::recruits::pending(app).into_iter().find(|p| p.terminal == id) }
 
 /// `%xx` and `+` of a query value.
 fn decode(s: &str) -> String {
@@ -1954,6 +1976,9 @@ mod tests {
         assert!(check(&json!({ "op": "power", "id": "N", "on": true }), &ws).is_err(), "a note is not turned on");
         assert!(check(&json!({ "op": "delete" }), &ws).is_err());
         assert!(check(&json!({ "op": "power", "id": "T" }), &ws).is_err());
+        // BUGS #669: automatic or manual, a terminal's only.
+        assert_eq!(check(&json!({ "op": "mode", "id": "T", "auto": true }), &ws), Ok(Op::Mode { id: "T".into(), auto: true }));
+        assert!(check(&json!({ "op": "mode", "id": "N", "auto": true }), &ws).is_err() && check(&json!({ "op": "mode", "id": "T" }), &ws).is_err());
     }
 
     /// BUGS #668.

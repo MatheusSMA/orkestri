@@ -15,6 +15,8 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 - Workspaces de outro computador mostram a lua quando estão descansando, e o menu deles descansa e acorda daqui. Em "Mostrar Terminais", um terminal desligado também tem a lua: toque nela para ligar.
 - No celular dá para ligar e desligar terminais e workspaces inteiros. Segure o terminal ou o workspace, ou toque no nome do terminal dentro da conversa. O mesmo menu muda o nome do terminal.
 - Na lista do celular, os terminais recrutados ficam recolhidos dentro de quem os chamou, com quantos estão trabalhando e quantos têm pergunta.
+- Todo terminal pode abrir outros agora; não existe mais o Maestro. No lugar há dois modos. No manual, o terminal pede e um aviso mostra o comando com Abrir, Recusar ou Abrir e deixar no automático. No automático, ele abre sozinho. Os que eram Maestro ficam no automático e os outros no manual. Troque no menu do terminal, na edição dele ou pelo celular.
+- O pedido para abrir um terminal também chega no celular e no outro computador que está com o espaço aberto, e pode ser respondido de lá.
 
 ### Fixes
 - Uma lista numerada na nota continua em ordem quando um item vai para o começo.

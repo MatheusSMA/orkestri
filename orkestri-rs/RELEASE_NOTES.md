@@ -29,6 +29,8 @@ outside a bullet list, or an extension bullet without its id.
 - Another computer's workspaces show a moon while they rest, and their menu puts them to rest and wakes them from here. In "Show Terminals", a terminal that is off has the moon too: press it to turn it on.
 - On the phone you can turn terminals and whole workspaces on and off. Hold the terminal or the workspace, or press the terminal's name inside the conversation. The same menu renames the terminal.
 - In the phone's list, recruited terminals are folded inside the one that called them, with how many are working and how many have a question.
+- Every terminal can open others now; the Maestro is gone. There are two modes instead. In manual mode the terminal asks, and a notice shows the command with Open, Refuse or Open and stay automatic. In automatic mode it opens them on its own. The ones that were Maestros stay automatic and the others are manual. Switch it in the terminal's menu, when editing it, or from the phone.
+- The request to open a terminal also reaches the phone and the other computer that has the workspace open, and can be answered from there.
 
 ### Fixes
 - A numbered list in a note keeps its numbers in order when an item is moved to the top.

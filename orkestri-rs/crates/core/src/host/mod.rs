@@ -39,6 +39,9 @@ pub trait Desktop: Send + Sync {
     fn create_node(&self, _workspace_id: &str, _node: &Value) -> Result<(), String> { Err("cards cannot be made here".into()) }
     /// Own (BUGS #115): a picture of the whole screen, saved as a PNG in the workspace's media folder: its path.
     fn screen_picture(&self, _workspace_id: &str) -> Result<String, String> { Err("screen pictures are not available here".into()) }
+    /// Own (owner request 2026-12-28, BUGS #669): a terminal in manual mode wants to open or replace a terminal (`what`:
+    /// name, command, preset, role, dir, replace): the person is asked and waited for. `Err`: why not, for the terminal.
+    fn allow_recruit(&self, _workspace_id: &str, _terminal: &Value, _what: &Value) -> Result<(), String> { Err("This terminal is in manual mode and nobody can be asked here. Nothing was opened.".into()) }
     /// The last `lines` lines of the terminal's screen as plain text.
     fn visible_text(&self, terminal_id: &str, lines: usize) -> String;
     /// Own (owner request 2026-11-20): ms since the terminal last wrote to its screen; `None` when it does not run or the

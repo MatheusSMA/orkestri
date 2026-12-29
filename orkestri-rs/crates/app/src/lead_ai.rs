@@ -252,11 +252,11 @@ pub fn split(text: &str) -> (String, Vec<(String, String)>) {
 /// What the AI is given: who it is, what it sees, the conversation so far, the rule for sending, and the message.
 fn prompt(asked: &str, context: &str, terminals: &[String], history: &[(String, String)], portuguese: bool) -> String {
     let language = if portuguese { "Brazilian Portuguese" } else { "English" };
-    let mut out = format!("You are the Lead: the person's assistant over their coding agents, each in a terminal (Maestros lead teams of them). \
+    let mut out = format!("You are the Lead: the person's assistant over their coding agents, each in a terminal (some in automatic mode: they open terminals of their own). \
         You talk with the person and look at the terminals; you never act on your own and never run anything. Answer in {language}, short and direct.\n\n\
         Sending: only when the person explicitly tells you to send, forward, tell or ask something to one or more terminals (\"envie para X\", \"manda pro X\", \
         \"pergunta pro X\", \"diga ao X\"), end your answer with one line per terminal: SEND <exact terminal name>: <the message for it> \
-        (SEND allMaestro: … for every Maestro, SEND all: … for every terminal), and say in your answer that you sent it. A terminal mentioned or marked \
+        (SEND allAuto: … for every terminal in automatic mode, SEND all: … for every terminal), and say in your answer that you sent it. A terminal mentioned or marked \
         with @ is only for you to look at, never a reason to send. When unsure whether they want something sent, ask instead.\n\n\
         Terminals: {}\n\nWhat you see:\n{context}\n", terminals.join(", "));
     if !history.is_empty() {

@@ -140,6 +140,7 @@ pub fn frame(app: &mut App, ui: &mut egui::Ui) {
     let main = Rect::from_min_max(Pos2::new(window.left() + if app.sidebar_open { app.sidebar_width } else { 0.0 }, window.top()), window.max);
     notice(app, ui, main);
     toast_layer(app, ui, window);
+    crate::recruits::show(app, ui, main);
     crate::partituras::host(app, ui);
     crate::routines::host(app, ui);
     crate::floors::host(app, ui);

@@ -153,6 +153,9 @@ fn card_items(c: &Canvas, app: &App, scene: &Scene, node: &Value) -> Option<Vec<
                 // Own (owner request 2026-11-20, BUGS #118): the picture, animation or video behind its text.
                 Item::row(x.get("backdrop.menu"), Act::Tell("ork-backdrop", json!({ "node": id }))).icon("image"),
                 Item::not(x.get("menuMonitor")),
+                // Own (owner request 2026-12-28, BUGS #669): automatic, it opens terminals on its own; manual, it asks first.
+                if f["isManager"] == true { Item::row(crate::cards::tools::pick(app, "Passar para o Modo Manual", "Switch to Manual Mode"), patch(json!({ "isManager": false }))).icon("crown") }
+                    else { Item::row(crate::cards::tools::pick(app, "Passar para o Modo Automático", "Switch to Automatic Mode"), patch(json!({ "isManager": true }))).icon("crown") },
                 Item::separator(),
                 blur,
                 Item::row(x.get("menuReload"), Act::Change("terminal.reload", vec![tid.clone()])),

@@ -126,8 +126,10 @@ impl Core {
         let id = format!("mpq-{}", self.0.next_query.fetch_add(1, Ordering::SeqCst) + 1);
         let (tx, rx) = channel();
         self.0.queries.lock().unwrap().insert(id.clone(), tx);
+        // Own (BUGS #669): a recruit may wait for the person to say yes.
+        let limit = match method { "deliverPrompt" => DELIVERY_TIMEOUT, "portalOp" | "see" | "codeOp" | "drawOp" => PORTAL_TIMEOUT, "cellOp" => CELL_TIMEOUT, "httpRoute" if params["path"] == "/team/recruit" => CELL_TIMEOUT, _ => QUERY_TIMEOUT };
         self.emit(json!({ "type": "query", "id": id, "payload": { "method": method, "params": params } }));
-        match rx.recv_timeout(match method { "deliverPrompt" => DELIVERY_TIMEOUT, "portalOp" | "see" | "codeOp" | "drawOp" => PORTAL_TIMEOUT, "cellOp" => CELL_TIMEOUT, _ => QUERY_TIMEOUT }) {
+        match rx.recv_timeout(limit) {
             Ok(r) => r,
             Err(std::sync::mpsc::RecvTimeoutError::Timeout) => { self.0.queries.lock().unwrap().remove(&id); Err("Application query timed out".into()) }
             Err(_) => Err("Core stopped".into()),

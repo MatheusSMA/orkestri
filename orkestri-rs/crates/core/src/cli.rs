@@ -345,7 +345,7 @@ pub fn run(args: &[String], env: &dyn Fn(&str) -> Option<String>) -> i32 {
     let Some(address) = env("ORKESTRI_PIPE").filter(|a| !a.is_empty()) else { return fail("Run this command inside a Orkestri terminal") };
     if foreign(&address) { return fail("Refusing a foreign core endpoint"); }
     let method = request["method"].as_str().unwrap().to_string();
-    let limit = Duration::from_millis(match method.as_str() { "ask" | "askBatch" | "wait" | "receive" | "cell" => 310_000, "portal" | "see" | "code" | "draw" => 60_000, _ => 15_000 });
+    let limit = Duration::from_millis(match method.as_str() { "ask" | "askBatch" | "wait" | "receive" | "cell" | "recruit" => 310_000, "portal" | "see" | "code" | "draw" => 60_000, _ => 15_000 });
     let (tx, rx) = std::sync::mpsc::channel();
     let line = format!("{request}\n");
     std::thread::spawn(move || {

@@ -842,11 +842,12 @@ function wsName(id) { return (S.wsList.find((w) => w.id === id) || {}).name || "
 const wsChip = (w) => `<button class="wchip ${w.id === S.ws ? "on" : ""}" data-act="pickWs" data-id="${esc(w.id)}"${w.offline ? ' style="opacity:.55"' : ""}>${w.off ? ICON.moon("currentColor") + " " : ""}${esc(w.name)}${w.host ? ` <small>· ${esc(w.host)}</small>` : ""}</button>`;
 /// Own (owner request 2026-12-28, BUGS #666: "a habilidade de ligar tambem, no celular tambem, ligar e desligar"): a
 /// terminal (its card), or the whole workspace, turned on or off on the PC it runs on.
-async function power(ws, id, on, name) {
-  buzz(on ? "success" : "delete");
+const power = (ws, id, on, name) => { buzz(on ? "success" : "delete"); return order(ws, id ? { op: "power", id, on } : { op: "power", on }, `${on ? "Ligando" : "Desligando"} ${name}…`); };
+/// One op done now on the PC, and what is said once it took it.
+async function order(ws, op, said) {
   try {
-    const r = await api("/api/ops", { workspace: ws, ops: [id ? { op: "power", id, on } : { op: "power", on }] });
-    toast(r.errors.length ? "O PC não fez: " + r.errors[0].error : `${on ? "Ligando" : "Desligando"} ${name}…`);
+    const r = await api("/api/ops", { workspace: ws, ops: [op] });
+    toast(r.errors.length ? "O PC não fez: " + r.errors[0].error : said);
   } catch (e) { if (e.message !== "code") toast("Não foi: " + e.message); }
   lastWsList = 0;
   setTimeout(() => poll(true), 900);
@@ -878,7 +879,7 @@ function renderBar() {
   const inWs = S.terms.filter((x) => x.workspaceId === S.ws);
   const titles = { terms: wsName(S.ws) || "Orkestri", chat: t ? t.name : "Terminal", canvas: wsName(S.ws) || "Canvas", note: titleOf(open), list: titleOf(open), card: titleOf(open), lead: "Lead", settings: "Ajustes" };
   const hint = S.selected && !S.bar ? "toque de novo para abrir · arraste pelo título · bordas mudam o tamanho · segure para ações" : `${S.view.cards.length} cards · toque num card ou numa linha`;
-  const subs = { terms: `${inWs.length} terminais · ${inWs.filter((x) => x.maestro).length} Maestros`, chat: t ? `${stateWord(t)} · ${t.workspace}` : "", canvas: hint,
+  const subs = { terms: `${inWs.length} terminais · ${inWs.filter((x) => x.maestro).length} no automático`, chat: t ? `${stateWord(t)} · ${t.workspace}` : "", canvas: hint,
     note: "Nota", list: "Checklist", card: open ? kindName(open.kind) : "", lead: "Vê todos os terminais", settings: `Orkestri ${S.version}` };
   const title = $("#title");
   if (title.contentEditable !== "true") title.textContent = titles[s] || "";
@@ -984,7 +985,7 @@ function renderTerms() {
     }
     const t = r.t;
     const [l1, l2] = lastTwo(t.tail), [fill, ink] = CHIP[t.state] || CHIP.idle;
-    return `<button class="term ${r.depth ? "kid" : ""} ${t.off ? "off" : ""}"${pad} data-act="openTerm" data-id="${esc(t.id)}"><span class="h">${agentIcon(t.agent, t.color)}<span class="n">${esc(t.name || "Terminal")}</span>${t.maestro ? `<span class="maestro">MAESTRO</span>` : ""}
+    return `<button class="term ${r.depth ? "kid" : ""} ${t.off ? "off" : ""}"${pad} data-act="openTerm" data-id="${esc(t.id)}"><span class="h">${agentIcon(t.agent, t.color)}<span class="n">${esc(t.name || "Terminal")}</span>${t.maestro ? `<span class="maestro">AUTO</span>` : ""}
       <span class="state" data-l="${esc(t.state)}" style="background:${fill};color:${ink}">${t.off ? ICON.moon("currentColor", 11) + " " : ""}${esc(stateWord(t))}</span></span>
       <span class="b mono"><span>${esc(l1) || "&nbsp;"}</span><span>${esc(l2) || "&nbsp;"}</span></span></button>`;
   }, (n, old) => {
@@ -2078,6 +2079,9 @@ function termMenu(termId) {
   if (!t) return;
   openSheet(t.name, [
     { label: "Renomear…", run: () => setTimeout(() => openSheet("Nome do terminal", [{ label: "Salvar", needs: true, run: (name) => { if (name !== t.name) { edit({ op: "rename", id: t.card, name }); t.name = name; render(); } } }], { placeholder: "Nome do terminal", value: t.name }), 240) },
+    // Own (owner request 2026-12-28, BUGS #669): whether it opens terminals on its own, or asks first.
+    { label: t.maestro ? "Passar para o modo manual" : "Passar para o modo automático", sub: t.maestro ? "Agora ele abre terminais sozinho" : "Agora ele pede a sua confirmação para abrir terminais",
+      run: () => order(t.workspaceId, { op: "mode", id: t.card, auto: !t.maestro }, `${t.name} no modo ${t.maestro ? "manual" : "automático"}`) },
     { label: "Grupo…", run: () => setTimeout(() => termGroup(termId), 240) },
     t.off ? { label: "Ligar", icon: ICON.terms, run: () => power(t.workspaceId, t.card, true, t.name) }
       : { label: "Desligar", sub: "Para o programa; ao ligar de novo, começa uma conversa nova", danger: true, icon: ICON.moon("currentColor", 17), run: () => power(t.workspaceId, t.card, false, t.name) },
@@ -2113,7 +2117,7 @@ for (const [box, what, menu] of [["#termList", ".term", termMenu], ["#spaces", "
 function renderLead() {
   try { if (localStorage.getItem("leadIntroClosed")) $("#leadIntro").hidden = true; } catch (e) {}
   const maestros = S.terms.filter((t) => t.maestro);
-  keyed($("#marks"), maestros.length ? maestros : [{ none: true }], (m) => m.id || "none", (m) => m.none ? `<span style="font-size:13px;color:var(--mute)">Nenhum Maestro aberto.</span>` :
+  keyed($("#marks"), maestros.length ? maestros : [{ none: true }], (m) => m.id || "none", (m) => m.none ? `<span style="font-size:13px;color:var(--mute)">Nenhum terminal no modo automático.</span>` :
     `<button class="mchip ${S.marks.has(m.id) ? "on" : ""}" data-act="mark" data-id="${esc(m.id)}"><span class="dot" style="background:${DOT[m.state] || "#6b5a73"}"></span>${esc(m.name)}</button>`);
   const names = maestros.filter((m) => S.marks.has(m.id)).map((m) => m.name);
   $("#leadInput").placeholder = names.length ? `Sobre ${names.join(", ")}…` : "Fale com o Lead…";

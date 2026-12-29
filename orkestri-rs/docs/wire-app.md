@@ -19,6 +19,7 @@ and each op runs on the window's thread through the same store call the desktop 
 | `rename` | `id`, `name` | `note.rename` (a note) or `node.patch` `name` |
 | `note` | `id`, `text` | `note.write` (+ `autoName`, + the open editor reread) |
 | `power` | `on`, `id` (a terminal's card; left out: the whole workspace) | `terminal.reload` / `terminal.unload`, `workspace.setUnloaded` |
+| `mode` | `id`, `auto` | `node.patch` of a terminal's `isManager`: automatic (opens terminals on its own) or manual (asks) |
 | `items` | `id`, `items` | `node.patch` of a checklist's `items` |
 
 Anything else is refused. `check` in `wire.rs` validates each op against the workspace as the earlier ops left it
@@ -38,7 +39,8 @@ So a change to how the desktop makes, links or edits a card reaches the phone wi
 - `GET /api/terminals`: every terminal with `workspaceId`, `state` (`ask` while a question waits on its screen,
   else working / ready / fresh / idle / stopped), `label`, `question` and the last lines of its screen (`tail`).
   Also `card` (its card's id), `by` (the terminal that recruited it, while linked: the list folds it in there) and `off`;
-  `GET /api/workspaces` gives `off` for one that rests (BUGS #666, #668).
+  `GET /api/workspaces` gives `off` for one that rests (BUGS #666, #668). A terminal in manual mode that asks to open
+  another (`recruits.rs`, BUGS #669) is in state `ask` with that question, answered by `/api/choose` as any other.
 - `POST /api/logout`: forgets the code cookie.
 - `POST /api/upload?name=`: the raw bytes of a photo or file (30 MB at most), saved as `<profile>/wire/arquivos/<ms>-<name>` (cleared after 7 days, or oldest first past 300 MB: `prune`)
   (name kept to letters, digits, `.-_`); answers `{ path }`.

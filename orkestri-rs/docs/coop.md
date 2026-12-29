@@ -42,6 +42,8 @@ a checklist) is made only by full control.
   Servo engine, a page shows only while its card is on the host's screen.
 - A workspace that rests has a moon in the guest's list, open there or not (BUGS #666). Its menu rests and wakes it with
   full control; a terminal that is off has the moon in "Mostrar Terminais", and a press on it turns it on ("Terminais").
+- A terminal in manual mode that asks to open another (BUGS #669) shows its popup on the guest too, while the workspace is
+  open there; "Terminais" may answer. The guest sees the program's name, never the command line or the folder.
 - Copy and paste use the guest's own clipboard. A picture or file (up to 20 MB) pasted or dropped on a terminal, its chat,
   a note, a checklist or the canvas is handed over to the workspace's folder on the host and its path there is used:
   "Terminais" for a terminal and its chat, full control for the rest. Both computers need 0.1.181.

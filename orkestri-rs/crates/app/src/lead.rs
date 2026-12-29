@@ -10,8 +10,9 @@ use serde_json::{Value, json};
 
 const WIDTH: f32 = 440.0;
 const HEIGHT: f32 = 580.0;
-/// The mention of every Maestro (`@todos`, the older one, says the same) and of every terminal.
-const MAESTROS: &str = "@allMaestro";
+/// The mention of every terminal in automatic mode (BUGS #669; `@allMaestro` and `@todos`, the older ones, say the same)
+/// and of every terminal.
+const MAESTROS: &str = "@allAuto";
 const ALL: &str = "@all";
 
 /// A terminal the Lead sees: its id and name, its workspace's id and name, and whether it is a Maestro.
@@ -38,6 +39,8 @@ pub(crate) fn maestros(workspaces: &[Value]) -> Vec<Maestro> {
     }).collect()
 }
 
+fn automatic(app: &App, n: usize) -> &str { if n == 1 { pick(app, "automático", "automatic") } else { pick(app, "automáticos", "automatic") } }
+
 /// The message as a terminal gets it: the Lead's, to whom; a Maestro also gets it as a Maestro's prompt.
 fn message(text: &str, to: &str, maestro: bool) -> String {
     let body = format!("[Lead, to {to}] {}", text.trim());
@@ -59,7 +62,7 @@ fn targets(text: &str, list: &[Maestro]) -> Vec<usize> {
             named.push(i);
         }
     }
-    for group in [MAESTROS.to_lowercase(), "@todos".to_owned()] {
+    for group in [MAESTROS.to_lowercase(), "@allmaestro".to_owned(), "@todos".to_owned()] {
         if rest.contains(&group) {
             rest = rest.replace(&group, " ");
             named.extend((0..list.len()).filter(|&i| list[i].maestro));
@@ -117,7 +120,7 @@ fn picks(app: &App, list: &[Maestro], folds: &[(String, bool)], typed: &str, fla
         _ => (crate::canvas::glyph_of(n, prefs), None),
     };
     let mut out = vec![];
-    for (tag, side) in [(&MAESTROS[1..], pick(app, "todos os Maestros", "every Maestro")), (&ALL[1..], pick(app, "todos os terminais", "every terminal"))] {
+    for (tag, side) in [(&MAESTROS[1..], pick(app, "todos os automáticos", "every automatic terminal")), (&ALL[1..], pick(app, "todos os terminais", "every terminal"))] {
         if fits(tag) {
             out.push(row(0, tag.to_owned(), tag, side, true, false, false));
         }
@@ -169,7 +172,7 @@ fn picks(app: &App, list: &[Maestro], folds: &[(String, bool)], typed: &str, fla
                 continue;
             }
             let topen = is_open(&tkey, false);
-            out.push(Pick { glyph: own, ..row(1, tkey.clone(), &m.name, if m.maestro { "Maestro" } else { "" }, true, !near.is_empty(), topen) });
+            out.push(Pick { glyph: own, ..row(1, tkey.clone(), &m.name, if m.maestro { pick(app, "automático", "automatic") } else { "" }, true, !near.is_empty(), topen) });
             if topen {
                 for (title, kind, glyph) in near {
                     out.push(Pick { glyph: Some(glyph), ..row(2, format!("{tkey}>{title}"), &title, &kind, true, false, false) });
@@ -211,7 +214,7 @@ fn put(text: &str, from: usize, to: usize, name: &str) -> (String, usize) {
 /// The field's text with the mention of `name` added at its end (`None`: every mention taken out, the groups too).
 fn mark(text: &str, list: &[Maestro], name: Option<&str>) -> String {
     let Some(name) = name else {
-        let mut out = text.replace(MAESTROS, "").replace("@todos", "");
+        let mut out = text.replace(MAESTROS, "").replace("@allMaestro", "").replace("@todos", "");
         let mut names: Vec<&str> = list.iter().map(|m| m.name.as_str()).collect();
         names.sort_by_key(|n| std::cmp::Reverse(n.chars().count())); // "@Codex #2" before "@Codex"
         for name in names {
@@ -266,7 +269,7 @@ fn screens(app: &App, list: &[Maestro], marked: &[usize]) -> String {
         let m = &list[i];
         let lines: Vec<String> = app.terminals.manager.as_ref().and_then(|g| g.logical_lines(&m.terminal, 120)).unwrap_or_default()
             .into_iter().map(|l| l.text.trim_end().to_owned()).filter(|l| !l.trim().is_empty()).collect();
-        format!("- {} (workspace \"{}\"{}), last lines of its screen:\n{}", m.name, m.place, if m.maestro { ", Maestro" } else { "" }, lines[lines.len().saturating_sub(60)..].join("\n"))
+        format!("- {} (workspace \"{}\"{}), last lines of its screen:\n{}", m.name, m.place, if m.maestro { ", automatic mode" } else { "" }, lines[lines.len().saturating_sub(60)..].join("\n"))
     }).collect::<Vec<_>>().join("\n\n")
 }
 
@@ -291,7 +294,7 @@ fn flush(app: &mut App, list: &[Maestro]) {
 /// of each Maestro's screen.
 fn seen(app: &App, list: &[Maestro]) -> String {
     list.iter().map(|m| {
-        let head = format!("- {} (workspace \"{}\"{})", m.name, m.place, if m.maestro { ", Maestro" } else { "" });
+        let head = format!("- {} (workspace \"{}\"{})", m.name, m.place, if m.maestro { ", automatic mode" } else { "" });
         if !m.maestro {
             return head;
         }
@@ -335,7 +338,7 @@ pub fn corner(app: &mut App, ui: &mut egui::Ui, button: Rect, right: f32, overla
     let open_id = Id::new("ork-lead-open");
     let open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(false);
     overlays.push(button);
-    let tip = pick(app, "Lead: falar com os Maestros e terminais", "Lead: speak to the Maestros and terminals");
+    let tip = pick(app, "Lead: falar com os terminais", "Lead: speak to the terminals");
     let hit = ui.interact(button.expand(4.0), open_id.with("pet"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
     if hit.clicked() {
         ui.data_mut(|d| d.insert_temp(open_id, !open));
@@ -428,7 +431,7 @@ fn panel(app: &mut App, ui: &mut egui::Ui, r: Rect, list: &[Maestro], open_id: I
         ui.painter().image(tex.id(), Rect::from_min_size(Pos2::new(r.left() + 12.0, r.top() + 12.0), Vec2::new(22.0, 18.0)), Rect::from_min_max(Pos2::ZERO, Pos2::new(1.0, 1.0)), Color32::WHITE);
     }
     let count = list.iter().filter(|m| m.maestro).count();
-    let title = format!("Lead · {count} Maestro{} · {} {}", if count == 1 { "" } else { "s" }, list.len(), pick(app, "terminais", "terminals"));
+    let title = format!("Lead · {count} {} · {} {}", automatic(app, count), list.len(), pick(app, "terminais", "terminals"));
     draw::text(ui, r.left() + 38.0, r.top() + 12.0, 18.0, &title, sans(13.0, 700.0), t.fg, Align2::LEFT_TOP, None);
     let close = Rect::from_center_size(Pos2::new(r.right() - 22.0, r.top() + 21.0), Vec2::splat(24.0));
     if tools::tool(app, ui, close, Some("x"), pick(app, "Minimizar", "Minimize"), false, false).clicked() {
@@ -504,7 +507,7 @@ fn panel(app: &mut App, ui: &mut egui::Ui, r: Rect, list: &[Maestro], open_id: I
         if list_open {
         // The two groups: every Maestro, every terminal.
         let maestros = list.iter().filter(|m| m.maestro).count();
-        for (tag, label, tip) in [(MAESTROS, format!("{maestros} Maestro{}", if maestros == 1 { "" } else { "s" }), pick(app, "Mandar para todos os Maestros", "Send to every Maestro")),
+        for (tag, label, tip) in [(MAESTROS, format!("{maestros} {}", automatic(app, maestros)), pick(app, "Mandar para todos os terminais automáticos", "Send to every automatic terminal")),
             (ALL, format!("{} {}", list.len(), pick(app, "terminais", "terminals")), pick(app, "Mandar para todos os terminais", "Send to every terminal"))] {
             let (row, hit) = ui.allocate_exact_size(Vec2::new(ui.available_width(), ROW), Sense::click());
             let hit = hit.on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(tip);
@@ -752,7 +755,7 @@ fn panel(app: &mut App, ui: &mut egui::Ui, r: Rect, list: &[Maestro], open_id: I
         if rounds.is_empty() && !intro_closed {
             egui::Frame::new().fill(t.fg.gamma_multiply(0.05)).stroke(Stroke::new(1.0, t.border)).corner_radius(10.0).inner_margin(egui::Margin { left: 10, right: 28, top: 8, bottom: 8 }).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(egui::RichText::new(pick(app, "Converse com o Lead: ele vê os terminais e responde, sem mandar nada para eles. Marque com @ quem ele deve olhar de perto (um terminal, @allMaestro, @all). Ele só envia uma mensagem quando você pedir, por exemplo \"envie para o Codex: rode os testes\". Clique num terminal para ver a tela dele aqui.", "Talk with the Lead: it sees the terminals and answers, sending them nothing. Mark with @ whom it should look at closely (a terminal, @allMaestro, @all). It sends a message only when you ask, e.g. \"send to Codex: run the tests\". Click a terminal to see its screen here.")).color(t.fg_muted).size(12.0));
+                ui.label(egui::RichText::new(pick(app, "Converse com o Lead: ele vê os terminais e responde, sem mandar nada para eles. Marque com @ quem ele deve olhar de perto (um terminal, @allAuto, @all). Ele só envia uma mensagem quando você pedir, por exemplo \"envie para o Codex: rode os testes\". Clique num terminal para ver a tela dele aqui.", "Talk with the Lead: it sees the terminals and answers, sending them nothing. Mark with @ whom it should look at closely (a terminal, @allAuto, @all). It sends a message only when you ask, e.g. \"send to Codex: run the tests\". Click a terminal to see its screen here.")).color(t.fg_muted).size(12.0));
                 let x = Rect::from_center_size(Pos2::new(ui.max_rect().right() + 16.0, ui.max_rect().top() + 6.0), Vec2::splat(18.0));
                 let hit = ui.interact(x, Id::new("ork-lead-intro-x"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(pick(app, "Fechar", "Close"));
                 if hit.hovered() {
@@ -934,7 +937,7 @@ mod tests {
         assert_eq!(super::targets("vai", &list), Vec::<usize>::new());
         assert_eq!(super::targets("@Codex #2 vai", &list), vec![1]);
         assert_eq!(super::targets("@codex vai @claude code", &list), vec![0, 2]);
-        assert_eq!(super::targets("@allMaestro vai", &list), vec![0, 2]);
+        assert_eq!((super::targets("@allAuto vai", &list), super::targets("@allMaestro vai", &list)), (vec![0, 2], vec![0, 2]));
         assert_eq!(super::targets("@todos vai @Codex #2", &list), vec![0, 1, 2]);
         assert_eq!(super::targets("@all vai", &list), vec![0, 1, 2]);
         let choices: Vec<String> = ["allMaestro", "all", "Codex", "Claude Code"].iter().map(|s| s.to_string()).collect();
