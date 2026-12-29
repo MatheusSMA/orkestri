@@ -512,6 +512,30 @@ fn a_stranger_that_says_nothing_is_not_waited_for() {
     until("two of six turned away", || lines.iter().filter(|(_, t)| t.is_finished()).count() == 2);
 }
 
+// BUGS #672: a shared workspace opens where this computer left it, after the application closed too; at first, where its
+// host looks at it.
+#[test]
+fn a_shared_workspace_is_looked_at_where_this_computer_left_it() {
+    let (_pc, host, road) = pc();
+    let seat = laptop();
+    let g = online(&seat, &host, &road, only(Caps { canvas: true, ..Caps::SEE }));
+    let w = opened(&g, "Formify");
+    assert_eq!([&w["canvasOrigin"], &w["canvasZoom"]], [&json!({ "x": 5, "y": 5 }), &json!(1.0)]);
+    let at = [json!({ "x": -900.5, "y": 40 }), json!(0.5)];
+    g.call("workspace.setCamera", vec![w["id"].clone(), at[0].clone(), at[1].clone()], false).unwrap();
+    assert_eq!(seen(&g, &w["id"])["canvasOrigin"], at[0]);
+    g.stop();
+    let kept = seat.kept.lock().unwrap().clone().unwrap();
+    let kept: Known = serde_json::from_str(&serde_json::to_string(&kept).unwrap()).unwrap();
+    let g = Guest::start(seat.clone(), kept);
+    until("the list", || !g.workspaces().is_empty());
+    let before = seen(&g, &w["id"]);
+    assert_eq!([&before["coop"]["opened"], &before["canvasOrigin"], &before["canvasZoom"]], [&json!(false), &at[0], &at[1]], "before its cards come");
+    let w = opened(&g, "Formify");
+    assert_eq!([&w["canvasOrigin"], &w["canvasZoom"]], [&at[0], &at[1]]);
+    g.stop();
+}
+
 #[test]
 fn a_guest_does_not_name_the_file_of_its_note() {
     let (pc, host, road) = pc();

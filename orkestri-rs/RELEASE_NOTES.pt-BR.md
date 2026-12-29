@@ -6,6 +6,11 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.197 (2026-12-29)
+
+### Fixes
+- Um workspace de outro computador abre onde você parou nele, mesmo depois de fechar o Orkestri. Na primeira vez, abre onde o dono está olhando. Antes podia abrir num canto vazio, longe dos terminais.
+
 ## 0.1.196 (2026-12-29)
 
 ### Fixes

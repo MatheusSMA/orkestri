@@ -322,6 +322,8 @@ pub struct Canvas {
     origin: (f64, f64),
     zoom: f64,
     saved: ((f64, f64), f64),
+    /// Another computer's workspace whose cards have not come yet.
+    waits: bool,
     last_camera: ((f64, f64), f64),
     moved_at: f64,
     glide: Option<Glide>,
@@ -446,6 +448,7 @@ impl Canvas {
         self.zoom = clamp_zoom(ws["canvasZoom"].as_f64().unwrap_or(1.0));
         self.saved = (self.origin, self.zoom);
         self.last_camera = self.saved;
+        self.waits = ws["coop"]["opened"] == false;
     }
 
     pub(crate) fn to_screen(&self, rect: Rect, x: f64, y: f64) -> Pos2 {
@@ -737,9 +740,11 @@ pub fn ui(app: &mut App, ui: &mut egui::Ui, main: Rect) {
     };
     let mut c = std::mem::take(&mut app.canvas);
     let now = ui.ctx().input(|i| i.time) * 1000.0;
-    if c.workspace != ws["id"].as_str().unwrap_or_default() {
+    // Own (owner report 2026-12-29, BUGS #672): a workspace of another computer opens before its cards came: where it is
+    // looked at is known only then, and nothing is stored meanwhile.
+    if c.workspace != ws["id"].as_str().unwrap_or_default() || c.waits && ws["coop"]["opened"] == true {
         // The view closes (another workspace): what was not stored yet is stored now.
-        if !c.workspace.is_empty() && c.saved != (c.origin, c.zoom) {
+        if !c.workspace.is_empty() && !c.waits && c.saved != (c.origin, c.zoom) {
             let _ = app.store.call("workspace.setCamera", vec![json!(c.workspace), json!({ "x": c.origin.0, "y": c.origin.1 }), json!(c.zoom)]);
         }
         c.reset(&ws);
@@ -1966,7 +1971,7 @@ impl Canvas {
             self.last_camera = (self.origin, self.zoom);
             self.moved_at = now;
         }
-        if (self.origin, self.zoom) != self.saved {
+        if !self.waits && (self.origin, self.zoom) != self.saved {
             if now - self.moved_at >= CAMERA_STORE_MS {
                 self.saved = (self.origin, self.zoom);
                 let _ = app.store.call("workspace.setCamera", vec![json!(self.workspace), json!({ "x": self.origin.0, "y": self.origin.1 }), json!(self.zoom)]);

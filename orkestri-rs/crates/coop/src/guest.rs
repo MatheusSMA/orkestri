@@ -42,11 +42,13 @@ pub trait Seat: Send + Sync + 'static {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Known { pub key: String, pub id: String, pub secret: Secret, pub host: String, pub addresses: Vec<String>, pub beacon: String, #[serde(default)] pub last: Option<String>,
     /// The simple view of each of its workspaces (the host's id), as this computer left it: never the host's own.
-    #[serde(default)] pub views: HashMap<String, Value> }
+    #[serde(default)] pub views: HashMap<String, Value>,
+    /// Where this computer left the canvas of each of its workspaces, `[origin, zoom]` (BUGS #672).
+    #[serde(default)] pub cameras: HashMap<String, Value> }
 
 impl Known {
     pub fn new(door: &Door) -> Known {
-        Known { key: crate::random::<4>().iter().map(|b| format!("{b:02x}")).collect(), id: door.id.clone(), secret: door.secret, host: door.host.clone(), addresses: door.addresses.clone(), beacon: door.beacon.clone(), last: None, views: HashMap::new() }
+        Known { key: crate::random::<4>().iter().map(|b| format!("{b:02x}")).collect(), id: door.id.clone(), secret: door.secret, host: door.host.clone(), addresses: door.addresses.clone(), beacon: door.beacon.clone(), last: None, views: HashMap::new(), cameras: HashMap::new() }
     }
     /// What every id of this host starts with here, so it never meets one of this computer (a copied profile has them).
     fn prefix(&self) -> String { format!("coop-{}-", self.key) }
@@ -86,7 +88,6 @@ struct Copy {
     ahead: Vec<(u64, String, Vec<Value>)>,
     /// What the window sees: `base` with `ahead` made on it, in this computer's ids.
     view: Value,
-    camera: Option<(Value, Value)>,
 }
 
 #[derive(Default)]
@@ -295,6 +296,7 @@ impl Guest {
         let known = self.known();
         w["coop"] = json!({ "host": known.host, "computer": known.computer(), "key": known.key, "online": online, "opened": s.copies.contains_key(id), "caps": listed["caps"] });
         if let Some(view) = known.views.get(id) { w["simpleView"] = view.clone(); }
+        if let Some(at) = known.cameras.get(id) { (w["canvasOrigin"], w["canvasZoom"]) = (at[0].clone(), at[1].clone()); }
         w
     }
 
@@ -308,10 +310,8 @@ impl Guest {
         match method {
             "workspace.switch" => { self.open(&id); return self.one(&id); }
             "workspace.setCamera" => {
-                if let Some(c) = self.state.lock().unwrap().copies.get_mut(&id) {
-                    (c.view["canvasOrigin"], c.view["canvasZoom"]) = (args[1].clone(), args[2].clone());
-                    c.camera = Some((args[1].clone(), args[2].clone()));
-                }
+                let known = { let mut k = self.known.lock().unwrap(); k.cameras.insert(id, json!([args[1], args[2]])); k.clone() };
+                self.seat.keep(&known);
                 return Ok(json!(true));
             }
             "workspace.setSimpleView" => {
@@ -480,9 +480,7 @@ impl Guest {
     fn redraw(&self, s: &mut State, id: &str) -> Option<String> {
         let native = std::mem::take(&mut s.native);
         let generation = s.copies.get_mut(id).map(|c| {
-            let camera = c.camera.clone();
             let mut view = self.inward(crate::policy::harmless(&c.base_now()), &native);
-            if let Some((origin, zoom)) = camera { (view["canvasOrigin"], view["canvasZoom"]) = (origin, zoom); }
             let generation = format!("coop@{}", self.next.fetch_add(1, SeqCst));
             view["generation"] = json!(generation);
             let was = std::mem::replace(&mut c.view, view);
@@ -628,17 +626,25 @@ impl Guest {
                 self.seat.changed(None);
             }
             ToGuest::Document { workspace, document, .. } => {
-                let (generation, shown) = {
+                let (generation, shown, first) = {
                     let mut s = self.state.lock().unwrap();
-                    let camera = s.copies.remove(&workspace).and_then(|c| c.camera);
-                    s.copies.insert(workspace.clone(), Copy { base: document, ahead: vec![], view: Value::Null, camera });
+                    // The first time the window opens it, it is looked at where the host looks at it; from then on it stays
+                    // where this computer leaves it, wherever the host goes (BUGS #672).
+                    let mut known = self.known.lock().unwrap();
+                    let at = json!([document["canvasOrigin"], document["canvasZoom"]]);
+                    let first = s.active.as_ref() == Some(&workspace) && at[0].is_object() && !known.cameras.contains_key(&workspace);
+                    if first { known.cameras.insert(workspace.clone(), at); }
+                    let first = first.then(|| known.clone());
+                    drop(known);
+                    s.copies.insert(workspace.clone(), Copy { base: document, ahead: vec![], view: Value::Null });
                     let generation = self.redraw(&mut s, &workspace);
                     // Its terminals are asked for again: the connection, or its being open, is new. Those of another
                     // workspace open here go on as they are.
                     let shown: Vec<String> = s.feeds.keys().filter(|t| s.place(t).as_ref() == Some(&workspace)).cloned().collect();
                     for t in &shown { s.feeds.remove(t); }
-                    (generation, shown)
+                    (generation, shown, first)
                 };
+                if let Some(known) = first { self.seat.keep(&known); }
                 if let Some(m) = self.seat.terminals() { for t in shown { m.detach(&t); } }
                 self.follow();
                 self.say_changed(&workspace, generation);

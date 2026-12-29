@@ -20,6 +20,11 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.197 (2026-12-29)
+
+### Fixes
+- A workspace of another computer opens where you left it, even after Orkestri was closed. The first time, it opens where its owner is looking. It could open in an empty corner, far from the terminals.
+
 ## 0.1.196 (2026-12-29)
 
 ### Fixes
