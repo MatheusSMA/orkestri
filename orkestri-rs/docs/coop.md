@@ -67,6 +67,13 @@ a checklist) is made only by full control.
   A filter lists them all together.
 - As a name only: extension windows, bots and any other kind.
 
+## The Lead
+
+The Lead of the computer in front of you sees and commands the terminals of your other connected ones (BUGS #674): it
+asks that computer itself (`ask` with the key `lead`), so no workspace has to be open here. Only a computer given whole,
+with full control, answers; full control of one workspace is not enough. It is logged there as what else a guest does,
+except looking. See `docs/superpowers/specs/2026-12-29-lead-24-7-design.md`.
+
 ## How it travels
 
 Port 7787 (or 17787, 27787, 37787 when it does not open: Windows sets ports aside for WSL, Docker and Hyper-V; the link says

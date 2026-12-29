@@ -517,8 +517,9 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
     <section id="s-lead" class="screen" hidden>
       <div class="list scroll" id="leadScroll" style="gap: 12px"><div class="wrap" style="gap: 12px">
         <div class="intro" id="leadIntro"><span class="av"><img src="/icon.png" alt="" width="34" style="display:block"></span>
-          <span>Converse comigo. Marque um terminal para eu olhar de perto. Só envio algo quando você pedir. Digite @ para escolher terminais e o que está ligado a eles.</span>
+          <span>Converse comigo. Marque um terminal para eu olhar de perto. Vejo todos os terminais, também dos seus outros PCs, sem atrapalhar. Só envio algo quando você pedir. Digite @ para escolher terminais e o que está ligado a eles.</span>
           <button class="x" data-act="closeIntro" aria-label="Fechar"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" aria-hidden="true"><path d="M18 6 6 18"></path><path d="m6 6 12 12"></path></svg></button></div>
+        <div class="switches" id="leadState"></div>
         <div class="marks" id="marks"></div>
         <div id="rounds" style="display: flex; flex-direction: column; gap: 12px"></div>
       </div></div>
@@ -2122,11 +2123,13 @@ function renderLead() {
   const names = maestros.filter((m) => S.marks.has(m.id)).map((m) => m.name);
   $("#leadInput").placeholder = names.length ? `Sobre ${names.join(", ")}…` : "Fale com o Lead…";
   const sc = $("#leadScroll"), atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 60;
-  keyed($("#rounds"), S.rounds.map((r, i) => Object.assign({ i }, r)), (r) => r.i + "|" + r.asked, (r) => `<div class="round-of"><div class="me">${esc(r.asked)}</div><span class="to">→ Lead${r.names ? " · olhando " + esc(r.names) : ""}</span>` +
+  keyed($("#rounds"), S.rounds.map((r, i) => Object.assign({ i }, r)), (r) => r.n + "|" + r.asked, (r) => `<div class="round-of">` + (r.asked ? `<div class="me">${esc(r.asked)}</div><span class="to">→ Lead${r.names ? " · olhando " + esc(r.names) : ""}</span>` : `<span class="to" style="align-self:flex-start">Lead acordou sozinho</span>`) +
     (r.phase === "off" ? "" : `<div class="say" style="white-space:pre-line">${r.phase === "done" ? esc(r.answer) : r.phase === "failed" ? "A IA do Lead falhou: " + esc(r.answer) : `<span class="working" style="padding:0"><i></i><i></i><i></i><span>pensando</span></span>`}</div>`) +
-    (r.sent && r.sent.length ? `<span class="sent">Enviado para ${esc(r.sent.join(", "))}</span>` : "") + `</div>`,
+    (r.acts || []).map((a) => `<span class="sent" ${a.bad ? `style="color:#f0b44c"` : a.asks ? `style="color:var(--ink)"` : ""}>${esc(a.words)}</span>` +
+      (a.asks ? `${a.text ? `<span class="to" style="align-self:flex-start">${esc(a.text)}</span>` : ""}<div class="prow"><button data-act="leadYes" data-n="${a.n}">Pode</button><button data-act="leadNo" data-n="${a.n}">Não</button></div>` : "")).join("") + `</div>`,
     (n, old) => !old && anim(n, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 300 }));
   if (atEnd) sc.scrollTop = sc.scrollHeight;
+  renderLeadState();
 }
 // Own (owner checklist 2026-11-27, BUGS #341): "@" in the Lead's field opens a tree, as on the PC: the two groups, each
 // workspace, its terminals and, unfolded with the arrow, what each is connected to. A choice goes into the field.
@@ -2169,6 +2172,19 @@ function treePick(i) {
   closeSheet(); buzz(8); setTimeout(() => input.focus(), 240);
 }
 $("#leadInput").addEventListener("input", (e) => { if (e.target.value.endsWith("@")) openLeadTree(); });
+/// Own (BUGS #674): 24/7 and what the Lead follows; each note goes with a tap on its x.
+function renderLeadState() {
+  const s = S.lead; if (!s) return;
+  const rows = [{ k: "always", on: s.always, label: "Ligado 24/7", hint: s.notes.length ? "Acorda sozinho quando um terminal termina ou pergunta algo" : "Acompanha sozinho o que você pedir" },
+    ...s.notes.map((n, i) => ({ k: i + "|" + n, i, label: n }))];
+  keyed($("#leadState"), rows, (r) => r.k, (r) => r.k === "always"
+    ? `<button class="sw ${r.on ? "on" : ""}" data-act="leadAlways"><span class="w"><b>${r.label}</b><small>${r.hint}</small></span><span class="track"><i></i></span></button>`
+    : `<button class="sw" data-act="leadDrop" data-i="${r.i}" aria-label="Parar de acompanhar"><span class="w"><small>Acompanhando</small><b>${esc(r.label)}</b></span><span style="color:var(--mute)">✕</span></button>`);
+}
+async function leadState(body) {
+  try { S.lead = await api("/api/lead/state", body); renderLeadState(); } catch (e) { toast("Não foi: " + e.message); }
+  setTimeout(() => poll(true), 300);
+}
 async function sendLead() {
   const input = $("#leadInput"), text = input.value;
   if (!text.trim()) return;
@@ -2305,6 +2321,8 @@ const ACT = {
     try { await api("/api/choose", { id: S.term, pick }); } catch (e) { toast("A pergunta já mudou."); }
     setTimeout(() => poll(true), 350);
   },
+  leadAlways: () => { buzz(6); leadState({ always: !S.lead.always }); }, leadDrop: (t) => leadState({ drop: +t.dataset.i }),
+  leadYes: (t) => { buzz("send"); leadState({ act: +t.dataset.n, yes: true }); }, leadNo: (t) => leadState({ act: +t.dataset.n, yes: false }),
   sendChat, mic: (t) => record(t), clip, sendLead, chooseWords: (t) => chooseWords(+t.dataset.pick),
   unattach: (t) => { S.attach[S.term] = (S.attach[S.term] || []).filter((a) => a.key !== t.dataset.key); renderChat(); },
   closeSheet, sheetPick: (t) => pickSheet(+t.dataset.i),
@@ -2435,7 +2453,7 @@ async function poll(now) {
   if (Date.now() - lastWsList > 15000) jobs.push(once("wsList", loadWorkspaces));
   if (["canvas", "note", "list", "card", "chat"].includes(s) || !S.base) jobs.push(once("ws", pollWs));
   if (s === "chat" && S.term) jobs.push(once("screen", async () => { const id = S.term, r = await api("/api/screen?id=" + encodeURIComponent(id)); r.id = id; S.scr = r; }));
-  if (s === "lead") jobs.push(once("lead", async () => { S.rounds = await api("/api/lead"); }));
+  if (s === "lead") jobs.push(once("lead", async () => { [S.rounds, S.lead] = await Promise.all([api("/api/lead"), api("/api/lead/state")]); }));
   if (s === "settings") jobs.push(once("ping", async () => { const t0 = performance.now(); await api("/api/ping?t=" + Date.now()); S.ms = Math.round(performance.now() - t0); }));
   await Promise.all(jobs);
   if (!g && S.screen === s) render();

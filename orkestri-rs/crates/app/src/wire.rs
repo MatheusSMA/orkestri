@@ -736,6 +736,17 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
         "/api/tree" => ok(crate::lead::tree(app)),
         // Own (owner request 2026-11-28, BUGS #383): the PC's themes, for the phone's own choice in Ajustes.
         "/api/themes" => ok(crate::themes::for_phone(app)),
+        // Own (BUGS #674): 24/7 on or off, a note taken off, and the answer to what the Lead wants to do.
+        "/api/lead/state" => {
+            let mut c = crate::lead_ai::Choice::of(&app.store.state.preferences);
+            if let Some(on) = job.body["always"].as_bool() {
+                c.always = on;
+                if let Err(e) = app.store.call("preferences.set", vec![json!({ "leadAi": c.json() })]) { return (500, "text/plain", e.into_bytes()); }
+            }
+            if let Some(i) = job.body["drop"].as_u64() { crate::lead_agent::drop_note(i as usize); }
+            if let Some(n) = job.body["act"].as_u64() { crate::lead_agent::settle(n, job.body["yes"] == true); }
+            ok(json!({ "always": c.always, "by": c.by(), "notes": crate::lead_agent::notes() }))
+        }
         "/api/lead" if !job.body.is_null() => {
             let list = crate::lead::maestros(&app.store.state.workspaces);
             let picked: Vec<String> = job.body["to"].as_array().into_iter().flatten().filter_map(|v| v.as_str().map(str::to_owned)).collect();
@@ -749,15 +760,18 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             ok(json!({ "ok": true }))
         }
         "/api/lead" => {
-            let rounds = crate::lead_ai::ROUNDS.lock().unwrap();
-            let out: Vec<Value> = rounds.iter().map(|r| {
-                let (phase, text) = match &*r.phase.lock().unwrap() {
-                    crate::lead_ai::Phase::Off => ("off", String::new()),
-                    crate::lead_ai::Phase::Thinking => ("summing", String::new()),
-                    crate::lead_ai::Phase::Done(t) => ("done", t.clone()),
-                    crate::lead_ai::Phase::Failed(e) => ("failed", e.clone()),
+            use crate::lead_agent::{Phase, Stand};
+            let english = app.texts.english;
+            let out: Vec<Value> = crate::lead_agent::rounds().iter().map(|r| {
+                let (phase, text) = match &r.phase {
+                    Phase::Off => ("off", ""),
+                    Phase::Thinking => ("summing", ""),
+                    Phase::Done(t) => ("done", t.as_str()),
+                    Phase::Failed(e) => ("failed", e.as_str()),
                 };
-                json!({ "asked": r.asked, "names": r.names, "sent": r.delivered, "by": r.by, "phase": phase, "answer": text })
+                // Own (BUGS #674): what it did or wants to do, in words; `asks`: the phone may answer too.
+                let acts: Vec<Value> = r.acts.iter().map(|a| json!({ "n": a.n, "words": crate::lead::in_words(english, a), "text": a.text, "asks": a.stand == Stand::Asks, "bad": matches!(a.stand, Stand::Failed(_)) })).collect();
+                json!({ "n": r.n, "asked": r.asked, "names": r.names, "by": r.by, "phase": phase, "answer": text, "acts": acts })
             }).collect();
             ok(json!(out))
         }

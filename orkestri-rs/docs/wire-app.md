@@ -46,6 +46,8 @@ So a change to how the desktop makes, links or edits a card reaches the phone wi
   (name kept to letters, digits, `.-_`); answers `{ path }`.
 - `POST /api/voice`: a WAV (the page decodes any recording and resamples it to 16 kHz mono) heard by the desktop's
   dictation (`voice::transcribe`); `{ text }`, 409 while the voice pack is not downloaded.
+- `GET /api/lead`: the talk with the Lead, each round with `acts` (`{ n, words, text, asks, bad }`). `POST /api/lead/state`
+  (`{ always }`, `{ drop: note }`, `{ act: n, yes }`, or nothing): 24/7, what it follows, and the answer to what it asks.
 - `GET /api/tree`: the Lead's `@` tree (`lead::tree`): rows `{ depth, key, label, side, tag, kids, agent, color }`, every
   workspace and terminal unfolded (the page folds them).
 - `/api/terminals` gives each terminal's `color` (its icon's) and `agent` `antigravity` too.

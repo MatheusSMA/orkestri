@@ -9,6 +9,9 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 ## 0.1.198 (2026-12-29)
 
 ### New
+- O Lead vê todos os terminais, deste PC e dos seus outros conectados, sem digitar em nenhum e sem abrir os workspaces. Pergunte como as coisas estão, ou peça para mandar mensagens, abrir terminais, ligar, desligar e dividir trabalho entre os PCs. Os outros precisam desta versão, conectados com controle total.
+- 24/7, no painel do Lead e no celular: ele anota o que você pediu para acompanhar e acorda sozinho quando um terminal termina, para ou pergunta algo, e a cada 20 minutos. Sozinho, ele só escreve para terminais no automático; para um no manual, ou para abrir, ligar ou desligar um, pede sua confirmação. Funciona com o Orkestri aberto neste PC, acorda no máximo 12 vezes por hora e, sem nada anotado, não gasta nada.
+- Escolha a IA do Lead: Claude Code ou Codex, com assinatura ou chave de API; Hermes, com a conta que você configurar nele; um modelo no seu PC (Ollama, LM Studio) ou qualquer servidor compatível com a OpenAI. As chaves ficam criptografadas para o seu usuário.
 - Responsabilidades e os painéis delas (mods) vão de um computador seu para outro e ficam lá, prontos para usar. Configurações › Agentes › Responsabilidades: "Enviar para…" na responsabilidade ou no mod escolhido. Os botões no alto mostram o que cada computador conectado tem: baixe para este PC ou escolha daqui o mod que os terminais mostram lá. Se o outro já tem uma com o mesmo nome e conteúdo diferente, o Orkestri pergunta antes de substituir. Os dois computadores precisam desta versão, e você precisa de controle total do outro.
 - Num terminal de outro computador, a lista de responsabilidades (na edição dele e no menu `@`) mostra as de lá e depois as que só existem neste. Escolher uma sua leva ela para lá e já coloca no terminal.
 

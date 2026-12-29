@@ -523,15 +523,22 @@ impl Host {
                 self.desk.act(&w, &card, &what);
             }
             ToHost::Ask { id, workspace, card, what } => {
-                let w = if card.is_empty() { self.caps(&g.member, &workspace).filter(|c| policy::allows(*c, policy::ask("", &what))).and_then(|_| self.desk.workspace(&workspace)) }
+                let w = if card.is_empty() { self.caps(&g.member, &workspace).filter(|c| policy::allows(*c, policy::ask("", &what)))
+                        .filter(|_| !policy::of_the_computer(&what) || self.book.lock().unwrap().members.get(&g.member).is_some_and(|m| m.scope == Scope::Computer))
+                        .and_then(|_| self.desk.workspace(&workspace)) }
                     else { self.card_of(g, &workspace, &card, |kind| policy::ask(kind, &what)) };
                 let answer = w.ok_or_else(|| "not-allowed".to_owned()).and_then(|w| {
                     let name = self.book.lock().unwrap().members.get(&g.member).map(|m| m.name.clone()).unwrap_or_default();
-                    if let Some(k) = what.as_object().and_then(|o| o.keys().next()).filter(|k| *k != "targets") { self.desk.log(&name, &format!("{k} {card}")); }
-                    self.desk.ask(&w, &card, &what)
+                    if let Some(k) = what.as_object().and_then(|o| o.keys().next()).filter(|k| *k != "targets" && !what["lead"]["see"].is_boolean()) { self.desk.log(&name, &format!("{k} {card}")); }
+                    Ok(w)
                 });
-                let (ok, error) = match answer { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
-                g.out.send(&ToGuest::Answer { id, ok, error });
+                let (desk, out, apart) = (self.desk.clone(), g.out.clone(), what["lead"].is_object());
+                let work = move || {
+                    let (ok, error) = match answer.and_then(|w| desk.ask(&w, &card, &what)) { Ok(v) => (Some(v), None), Err(e) => (None, Some(e)) };
+                    out.send(&ToGuest::Answer { id, ok, error });
+                };
+                // Own (BUGS #674): the Lead's may wait for a terminal to start; what else this guest does goes on meanwhile.
+                if apart { std::thread::spawn(work); } else { work(); }
             }
             ToHost::Watch { terminal } => {
                 if !self.place(&terminal).is_some_and(|w| self.caps(&g.member, w["id"].as_str().unwrap_or("")).is_some()) { return; }

@@ -70,6 +70,8 @@ mod notebook; // Own (owner request 2026-11-19, BUGS #75): the Jupyter kernels o
 mod blocks; // Own (owner request 2026-11-20, BUGS #110): the blocks of an extension's service (n8n's nodes)
 mod lead; // Own (owner request 2026-11-25, BUGS #302): the Lead bar, a message to every Maestro
 mod wire; // Own (owner request 2026-11-26, BUGS #314): Orkestri from the phone, through Tailscale or NetBird
+mod lead_agent; // Own (owner request 2026-12-29, BUGS #674): the Lead that stays on, over every connected computer
+mod lead_desk;
 mod lead_ai; // Own (owner request 2026-11-26, BUGS #310): the Lead's own AI, one answer out of the Maestros'
 mod focus; // Own (owner request 2026-11-19, BUGS #84): focus mode, one card over the whole window
 mod backdrop; // Own (owner request 2026-11-20, BUGS #118): pictures, animations and videos behind the canvas and the terminals

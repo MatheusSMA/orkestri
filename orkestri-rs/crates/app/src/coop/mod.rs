@@ -101,12 +101,15 @@ impl Side {
         if serde_json::to_string(&*kept).ok().and_then(|t| write_sealed(&dir.join("coop.sealed"), &t)).is_none() { eprintln!("coop: not kept"); }
     }
     fn wake(&self) { if let Some(ctx) = self.w.ctx.get() { ctx.request_repaint(); } }
-    fn hostname(&self) -> String {
-        std::env::var("COMPUTERNAME").ok().or_else(|| std::fs::read_to_string("/etc/hostname").ok()).map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Orkestri".into())
-    }
+    fn hostname(&self) -> String { hostname() }
     fn version(&self) -> String {
         include_str!("../../../../version.json").split("\"version\"").nth(1).and_then(|r| r.split('"').nth(1)).unwrap_or_default().to_owned()
     }
+}
+
+/// This computer's name.
+pub fn hostname() -> String {
+    std::env::var("COMPUTERNAME").ok().or_else(|| std::fs::read_to_string("/etc/hostname").ok()).map(|n| n.trim().to_owned()).filter(|n| !n.is_empty()).unwrap_or_else(|| "Orkestri".into())
 }
 
 /// What is selected on a page, a password never.
@@ -366,6 +369,7 @@ impl Desk for Side {
         }
         // Own (BUGS #673): of the computer itself, whatever the workspace.
         if card.is_empty() {
+            if what["lead"].is_object() { return crate::lead_desk::answer(&self.w, &what["lead"]); } // Own (BUGS #674)
             if what["roles"] == true { return Ok(json!(Desk::roles(self))); }
             if what["role"].is_object() { return self.take_role(&what["role"]); }
             if let Some([id, name]) = what["mod"].as_array().and_then(|m| <&[Value; 2]>::try_from(m.as_slice()).ok()) { return self.choose_mod(id, name); }

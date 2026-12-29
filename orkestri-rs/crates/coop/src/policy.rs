@@ -139,11 +139,16 @@ pub fn ask(kind: &str, what: &Value) -> Option<Need> {
         ("terminal", "put" | "targets") => Some(Terminals),
         ("", "put") => Some(Total),
         // Own (BUGS #673): the responsibilities of the computer itself, with their instructions: only for the owner's own.
-        ("", "roles" | "role" | "mod") => Some(Total),
+        // Own (BUGS #674): what the Lead of the owner's other computer sees and does here. Both: `of_the_computer`.
+        ("", "roles" | "role" | "mod" | "lead") => Some(Total),
         ("portal", "copy" | "cut") => Some(Pages),
         _ => None,
     }
 }
+
+/// Whether `what` reaches the whole computer, not one workspace of it: only for who was given the computer
+/// (`Scope::Computer`), never for full control of a workspace.
+pub fn of_the_computer(what: &Value) -> bool { what.get("put").is_none() }
 
 /// What seeing the picture of a card of `kind` takes. A page may be signed in as the person: seeing it is given apart.
 pub fn picture(kind: &str) -> Option<Need> {
@@ -504,7 +509,11 @@ mod tests {
         assert!(!allows(Caps { files: true, canvas: true, ..Caps::SEE }, ask("terminal", &put)) && !allows(Caps::TOTAL, ask("stickyNote", &put)));
         assert!(allows(pages, ask("portal", &json!({ "copy": true }))) && !allows(TERM, ask("portal", &json!({ "copy": true }))));
         assert!(!allows(Caps::TOTAL, act("terminal", &put)), "only as one that is answered");
-        for what in [json!({ "roles": true }), json!({ "role": {} }), json!({ "mod": ["r", "A"] })] {
+        for what in [json!({ "roles": true }), json!({ "role": {} }), json!({ "mod": ["r", "A"] }), json!({ "lead": { "see": true } })] {
+            assert!(super::of_the_computer(&what));
+            let mut two = what.clone();
+            two["put"] = json!(["a", "b"]);
+            assert!(ask("", &two).is_none(), "nothing rides along with another");
             assert!(allows(Caps::TOTAL, ask("", &what)) && !allows(Caps { canvas: true, files: true, pages: true, notebooks: true, ..TERM }, ask("", &what)) && !allows(Caps::TOTAL, ask("terminal", &what)), "BUGS #673: {what}");
         }
         // Its size, and what is linked to it: with typing in it.

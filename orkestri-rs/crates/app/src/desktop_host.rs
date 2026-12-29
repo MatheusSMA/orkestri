@@ -228,6 +228,23 @@ impl Wiring {
         }
     }
 
+    /// Own (BUGS #674): "working", "idle" or "stopped", as this app can tell (activity.rs).
+    pub fn doing(&self, terminal_id: &str) -> &'static str {
+        let still = self.service().and_then(|s| s.manager().still_ms(terminal_id));
+        match self.activity.lock().unwrap().of(terminal_id, still, false).0 { "working" => "working", _ if still.is_some() => "idle", _ => "stopped" }
+    }
+    /// Own (BUGS #674): `text` typed into a terminal once it takes input, as a message of another terminal is: { delivered, error }.
+    pub fn deliver(&self, terminal_id: &str, text: &str) -> Value {
+        self.facade.get().map_or(json!({ "delivered": false, "error": CLOSED }), |f| f.deliver_when_ready(&json!(terminal_id), text))
+    }
+    /// Own (BUGS #674): a notification of the app and of the system.
+    pub fn notify(&self, title: &str, body: &str) {
+        let note = json!({ "title": title, "subtitle": "", "body": body });
+        let _ = self.events.send(("ork.notification".into(), note.clone()));
+        let _ = os::notify(&note);
+        if let Some(ctx) = self.ctx.get() { ctx.request_repaint(); }
+    }
+
     fn told(&self, workspace_id: &str) {
         let id = workspace_id.to_owned();
         if let Some(Ok(item)) = self.store(move |i| i.ws.get(&id)) {
@@ -1132,6 +1149,7 @@ pub fn start(w: &Arc<Wiring>) {
     let service = w.service().unwrap().clone();
     later(move || service.start_stored());
     watch_work(Arc::downgrade(w));
+    crate::lead_agent::start(w); // Own (BUGS #674)
     watch_chats(Arc::downgrade(w));
 }
 

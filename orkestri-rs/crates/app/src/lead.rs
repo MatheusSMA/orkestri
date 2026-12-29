@@ -1,7 +1,6 @@
 // Own (owner request 2026-11-25, BUGS #302, #331): Lead mode. A crown among the canvas' corner controls (shown while a
 // workspace has a Maestro terminal) opens, growing out of it, a chat with the Lead: its own AI, which sees every terminal
-// and answers the person; a terminal marked with `@` is one it looks at closely. It sends a message to terminals (marked
-// as the Lead's, and as a Maestro's prompt, `<orkestri-maestro />`) only when the person asks it to.
+// and answers the person; a terminal marked with `@` is one it looks at closely. What it does and how: lead_agent.rs.
 use crate::App;
 use crate::cards::tools::{self, pick};
 use crate::draw::{self, sans};
@@ -9,7 +8,7 @@ use eframe::egui::{self, Align2, Color32, Id, Key, Pos2, Rect, Sense, Stroke, Ve
 use serde_json::{Value, json};
 
 const WIDTH: f32 = 440.0;
-const HEIGHT: f32 = 580.0;
+const HEIGHT: f32 = 608.0;
 /// The mention of every terminal in automatic mode (BUGS #669; `@allMaestro` and `@todos`, the older ones, say the same)
 /// and of every terminal.
 const MAESTROS: &str = "@allAuto";
@@ -40,12 +39,6 @@ pub(crate) fn maestros(workspaces: &[Value]) -> Vec<Maestro> {
 }
 
 fn automatic(app: &App, n: usize) -> &str { if n == 1 { pick(app, "automático", "automatic") } else { pick(app, "automáticos", "automatic") } }
-
-/// The message as a terminal gets it: the Lead's, to whom; a Maestro also gets it as a Maestro's prompt.
-fn message(text: &str, to: &str, maestro: bool) -> String {
-    let body = format!("[Lead, to {to}] {}", text.trim());
-    if maestro { format!("{body}\n<orkestri-maestro />") } else { body }
-}
 
 /// Own (owner request 2026-11-26, BUGS #309, #323): the terminals a message is for: the ones it names (`@Name`, the
 /// longest name first, so `@Codex #2` is not also `@Codex`), every Maestro with `@allMaestro` (or `@todos`), every
@@ -227,23 +220,14 @@ fn mark(text: &str, list: &[Maestro], name: Option<&str>) -> String {
     if base.is_empty() { format!("@{name} ") } else { format!("{base} @{name} ") }
 }
 
-/// Own (owner report 2026-11-26, BUGS #331): a message to the Lead is always a question to its AI, which sends nothing
-/// on its own. The terminals the message marks (`@Name`, `@allMaestro`, `@all`) are only what it looks at (the last
-/// lines of their screens); none marked, it sees every terminal and the Maestros' screens. It sends to a terminal only
-/// when the person says so (its answer's `SEND` lines, `flush`). Also Wire's (wire.rs).
+/// A message to the Lead (BUGS #331): the terminals it marks (`@Name`, `@allAuto`, `@all`) are only what it looks at. Also
+/// Wire's (wire.rs).
 pub(crate) fn send(app: &mut App, list: &[Maestro], text: &str) {
     let marked = targets(text, list);
     let names = marked.iter().map(|&i| list[i].name.as_str()).collect::<Vec<_>>().join(", ");
-    let mut context = if marked.is_empty() { seen(app, list) } else { screens(app, list, &marked) };
-    // Own (owner checklist 2026-11-27, BUGS #341): a note chosen in the `@` menu (a terminal's connection) goes to the
-    // Lead's AI with its text.
+    // Own (owner checklist 2026-11-27, BUGS #341): a note chosen in the `@` menu (a terminal's connection) goes with its text.
     let notes = mentioned_notes(app, text);
-    if !notes.is_empty() {
-        context = format!("{context}\n\n{notes}");
-    }
-    let choice = crate::lead_ai::Choice::of(&app.store.state.preferences);
-    let terminals: Vec<String> = list.iter().map(|m| m.name.clone()).collect();
-    crate::lead_ai::sent(text.trim(), names, choice, context, &terminals, !app.texts.english);
+    crate::lead_agent::said(text.trim(), names, marked.iter().map(|&i| list[i].terminal.clone()).collect(), notes);
 }
 
 /// The notes `text` mentions (`@Title`), each with its text (6000 characters at most).
@@ -261,47 +245,6 @@ fn mentioned_notes(app: &mut App, text: &str) -> String {
         let body = app.store.call("note.read", vec![json!(ws), json!(id)]).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default();
         format!("- note \"{title}\":\n{}", body.chars().take(6000).collect::<String>())
     }).collect::<Vec<_>>().join("\n\n")
-}
-
-/// The marked terminals as the Lead's AI sees them: each with its workspace and the last 60 lines of its screen.
-fn screens(app: &App, list: &[Maestro], marked: &[usize]) -> String {
-    marked.iter().map(|&i| {
-        let m = &list[i];
-        let lines: Vec<String> = app.terminals.manager.as_ref().and_then(|g| g.logical_lines(&m.terminal, 120)).unwrap_or_default()
-            .into_iter().map(|l| l.text.trim_end().to_owned()).filter(|l| !l.trim().is_empty()).collect();
-        format!("- {} (workspace \"{}\"{}), last lines of its screen:\n{}", m.name, m.place, if m.maestro { ", automatic mode" } else { "" }, lines[lines.len().saturating_sub(60)..].join("\n"))
-    }).collect::<Vec<_>>().join("\n\n")
-}
-
-/// The Lead's sends: each answer's `SEND` lines delivered to the terminals they name (a name, `allMaestro`, `all`),
-/// marked as the Lead's; who got them is kept in the round.
-fn flush(app: &mut App, list: &[Maestro]) {
-    let mut rounds = crate::lead_ai::ROUNDS.lock().unwrap();
-    for round in rounds.iter_mut() {
-        let sends = std::mem::take(&mut *round.outbox.lock().unwrap());
-        for (to, body) in sends {
-            for i in targets(&format!("@{to}"), list) {
-                let prompt = message(&body, &list[i].name, list[i].maestro);
-                if app.store.call("prompter.deliver", vec![json!(list[i].terminal), json!(prompt), json!([{ "kind": "text", "text": prompt }])]).is_ok() {
-                    round.delivered.push(list[i].name.clone());
-                }
-            }
-        }
-    }
-}
-
-/// What the Lead's AI is shown for a question to it: each terminal (its workspace, a Maestro or not) and the last lines
-/// of each Maestro's screen.
-fn seen(app: &App, list: &[Maestro]) -> String {
-    list.iter().map(|m| {
-        let head = format!("- {} (workspace \"{}\"{})", m.name, m.place, if m.maestro { ", automatic mode" } else { "" });
-        if !m.maestro {
-            return head;
-        }
-        let lines: Vec<String> = app.terminals.manager.as_ref().and_then(|g| g.logical_lines(&m.terminal, 60)).unwrap_or_default()
-            .into_iter().map(|l| l.text.trim_end().to_owned()).filter(|l| !l.trim().is_empty()).collect();
-        format!("{head}, last lines of its screen:\n{}", lines[lines.len().saturating_sub(20)..].join("\n"))
-    }).collect::<Vec<_>>().join("\n")
 }
 
 /// Own (owner request 2026-11-26, BUGS #313): the message with `marks` as its mentions, at its start (none: no mention,
@@ -330,10 +273,10 @@ pub fn corner(app: &mut App, ui: &mut egui::Ui, button: Rect, right: f32, overla
         return None;
     }
     let list = maestros(&app.store.state.workspaces);
-    if !list.iter().any(|m| m.maestro) {
+    // Own (BUGS #674): with another computer connected there is one's terminals to speak to, even with none here.
+    if !list.iter().any(|m| m.maestro) && crate::coop::get().is_none_or(|c| c.guests().is_empty()) {
         return None;
     }
-    flush(app, &list);
     let t = app.theme;
     let open_id = Id::new("ork-lead-open");
     let open: bool = ui.data(|d| d.get_temp(open_id)).unwrap_or(false);
@@ -438,7 +381,7 @@ fn panel(app: &mut App, ui: &mut egui::Ui, r: Rect, list: &[Maestro], open_id: I
         ui.data_mut(|d| d.insert_temp(open_id, false));
     }
     ui.painter().hline(r.x_range(), r.top() + 42.0, Stroke::new(1.0, t.border));
-    ai_strip(app, ui, Rect::from_min_max(Pos2::new(r.left() + 10.0, r.top() + 48.0), Pos2::new(r.right() - 10.0, r.top() + 72.0)));
+    ai_strip(app, ui, Rect::from_min_max(Pos2::new(r.left() + 10.0, r.top() + 48.0), Pos2::new(r.right() - 10.0, r.top() + 100.0)));
     // The field at the foot.
     let foot = Rect::from_min_max(Pos2::new(r.left() + 10.0, r.bottom() - 50.0), Pos2::new(r.right() - 10.0, r.bottom() - 10.0));
     draw::rounded(ui, foot, 20.0, t.bg, Stroke::new(1.0, t.border));
@@ -465,7 +408,7 @@ fn panel(app: &mut App, ui: &mut egui::Ui, r: Rect, list: &[Maestro], open_id: I
             None => groups.push((m.workspace.clone(), m.place.clone(), vec![i])),
         }
     }
-    let area = Rect::from_min_size(Pos2::new(r.left() + 10.0, r.top() + 80.0), Vec2::new(r.width() - 20.0, 270.0));
+    let area = Rect::from_min_size(Pos2::new(r.left() + 10.0, r.top() + 108.0), Vec2::new(r.width() - 20.0, 270.0));
     let mut top = ui.new_child(egui::UiBuilder::new().max_rect(area));
     top.set_clip_rect(area.intersect(ui.clip_rect()));
     let (unmark, mark_tip, go_tip) = (pick(app, "Desmarcar", "Unmark").to_owned(), pick(app, "Marcar na mensagem", "Mark in the message").to_owned(), pick(app, "Ir para o terminal", "Go to the terminal").to_owned());
@@ -750,12 +693,14 @@ fn panel(app: &mut App, ui: &mut egui::Ui, r: Rect, list: &[Maestro], open_id: I
     let mut close_intro = false;
     egui::ScrollArea::vertical().id_salt("ork-lead-scroll").stick_to_bottom(true).auto_shrink([false, false]).show(&mut child, |ui| {
         ui.spacing_mut().item_spacing = Vec2::new(0.0, 8.0);
-        let rounds = crate::lead_ai::ROUNDS.lock().unwrap();
+        let rounds = crate::lead_agent::rounds();
+        following(app, ui);
         // Own (owner checklist 2026-11-27, BUGS #341): the how-to shows until it is closed (preference `leadIntroClosed`).
         if rounds.is_empty() && !intro_closed {
             egui::Frame::new().fill(t.fg.gamma_multiply(0.05)).stroke(Stroke::new(1.0, t.border)).corner_radius(10.0).inner_margin(egui::Margin { left: 10, right: 28, top: 8, bottom: 8 }).show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(egui::RichText::new(pick(app, "Converse com o Lead: ele vê os terminais e responde, sem mandar nada para eles. Marque com @ quem ele deve olhar de perto (um terminal, @allAuto, @all). Ele só envia uma mensagem quando você pedir, por exemplo \"envie para o Codex: rode os testes\". Clique num terminal para ver a tela dele aqui.", "Talk with the Lead: it sees the terminals and answers, sending them nothing. Mark with @ whom it should look at closely (a terminal, @allAuto, @all). It sends a message only when you ask, e.g. \"send to Codex: run the tests\". Click a terminal to see its screen here.")).color(t.fg_muted).size(12.0));
+                ui.label(egui::RichText::new(pick(app, "Converse com o Lead: ele vê todos os terminais, deste computador e dos seus outros conectados, sem atrapalhar nenhum. Peça para mandar mensagens, abrir terminais e dividir trabalho. Com o 24/7 ligado, ele anota o que precisa acompanhar e acorda sozinho quando um terminal termina ou pergunta algo. Marque com @ quem ele deve olhar de perto.",
+                    "Talk to the Lead: it sees every terminal, of this computer and of your other connected ones, without disturbing any. Ask it to send messages, open terminals and divide work. With 24/7 on, it notes what to follow and wakes by itself when a terminal finishes or asks something. Mark with @ whom it should look at closely.")).color(t.fg_muted).size(11.5));
                 let x = Rect::from_center_size(Pos2::new(ui.max_rect().right() + 16.0, ui.max_rect().top() + 6.0), Vec2::splat(18.0));
                 let hit = ui.interact(x, Id::new("ork-lead-intro-x"), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(pick(app, "Fechar", "Close"));
                 if hit.hovered() {
@@ -766,30 +711,35 @@ fn panel(app: &mut App, ui: &mut egui::Ui, r: Rect, list: &[Maestro], open_id: I
             });
         }
         for round in rounds.iter() {
-            let names = &round.names;
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                egui::Frame::new().fill(t.accent.gamma_multiply(0.85)).corner_radius(12.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
-                    ui.set_max_width(body.width() * 0.8);
-                    ui.label(egui::RichText::new(&round.asked).color(Color32::WHITE).size(13.0));
+            use crate::lead_agent::Phase;
+            // Own (BUGS #674): a turn of its own has no message of the person's before it.
+            if !round.asked.is_empty() {
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                    egui::Frame::new().fill(t.accent.gamma_multiply(0.85)).corner_radius(12.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+                        ui.set_max_width(body.width() * 0.8);
+                        ui.label(egui::RichText::new(&round.asked).color(Color32::WHITE).size(13.0));
+                    });
                 });
-            });
-            let who = if names.is_empty() { "→ Lead".to_owned() } else { format!("→ Lead · {} {names}", pick(app, "olhando", "looking at")) };
-            ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
-                ui.label(egui::RichText::new(who).color(t.fg_muted).size(10.5));
-            });
-            // Own (BUGS #310): the Lead's one answer, at the left, made of the Maestros' answers.
-            let phase = round.phase.lock().unwrap().clone();
-            let (line, ink) = match phase {
-                crate::lead_ai::Phase::Off => (pick(app, "Nenhuma IA do Lead escolhida: escolha uma acima.", "No Lead AI picked: pick one above.").to_owned(), t.warning),
-                crate::lead_ai::Phase::Thinking => (pick(app, "Pensando…", "Thinking…").to_owned(), t.fg_muted),
-                crate::lead_ai::Phase::Done(text) if !round.delivered.is_empty() => (format!("{text}\n\n{} {}", pick(app, "Enviado para", "Sent to"), round.delivered.join(", ")), t.fg),
-                crate::lead_ai::Phase::Done(text) => (text, t.fg),
-                crate::lead_ai::Phase::Failed(e) => (format!("{} {e}", pick(app, "A IA do Lead falhou:", "The Lead's AI failed:")), t.warning),
+                let who = if round.names.is_empty() { "→ Lead".to_owned() } else { format!("→ Lead · {} {}", pick(app, "olhando", "looking at"), round.names) };
+                ui.with_layout(egui::Layout::right_to_left(egui::Align::TOP), |ui| {
+                    ui.label(egui::RichText::new(who).color(t.fg_muted).size(10.5));
+                });
+            }
+            // Own (BUGS #310): the Lead's answer, at the left, then what it did or wants to do.
+            let (line, ink) = match &round.phase {
+                Phase::Off => (pick(app, "Nenhuma IA do Lead pronta: escolha uma acima.", "No Lead AI ready: pick one above.").to_owned(), t.warning),
+                Phase::Thinking => (pick(app, "Pensando…", "Thinking…").to_owned(), t.fg_muted),
+                Phase::Done(text) => (text.clone(), t.fg),
+                Phase::Failed(e) => (format!("{} {e}", pick(app, "A IA do Lead falhou:", "The Lead's AI failed:")), t.warning),
             };
             egui::Frame::new().fill(t.fg.gamma_multiply(0.07)).corner_radius(12.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
                 ui.set_max_width(body.width() * 0.9);
-                ui.label(egui::RichText::new(format!("Lead · {}", round.by)).color(t.fg_muted).size(10.5));
-                ui.add(egui::Label::new(egui::RichText::new(line).color(ink).size(12.5)).selectable(true));
+                let own = if round.asked.is_empty() { pick(app, " · acordou sozinho", " · woke by itself") } else { "" };
+                ui.label(egui::RichText::new(format!("Lead · {}{own}", round.by)).color(t.fg_muted).size(10.5));
+                if !line.is_empty() {
+                    ui.add(egui::Label::new(egui::RichText::new(line).color(ink).size(12.5)).selectable(true));
+                }
+                for a in &round.acts { act(app, ui, a); }
             });
         }
     });
@@ -802,49 +752,139 @@ fn panel(app: &mut App, ui: &mut egui::Ui, r: Rect, list: &[Maestro], open_id: I
     reach(app, &workspace, &terminal)
 }
 
-/// Own (BUGS #310, #312): the Lead's AI as menus in a row: the CLI (every known one, those not installed greyed; none:
-/// only pass the message on; Personalizado: a command of the person's, the input on its stdin), its model (the known
-/// ones, or one typed: Personalizado) and its effort; kept in preference `leadAi`.
+/// Own (BUGS #674): what the Lead follows (its notes), each with an x that takes it off.
+fn following(app: &mut App, ui: &mut egui::Ui) {
+    let t = app.theme;
+    let notes = crate::lead_agent::notes();
+    if notes.is_empty() {
+        return;
+    }
+    egui::Frame::new().stroke(Stroke::new(1.0, t.border)).corner_radius(10.0).inner_margin(egui::Margin::symmetric(10, 6)).show(ui, |ui| {
+        ui.set_width(ui.available_width());
+        ui.spacing_mut().item_spacing.y = 3.0;
+        let on = crate::lead_ai::Choice::of(&app.store.state.preferences).always;
+        ui.label(egui::RichText::new(if on { pick(app, "Acompanhando", "Following") } else { pick(app, "Anotado (ligue o 24/7 para ele acompanhar sozinho)", "Noted (turn 24/7 on for it to follow by itself)") }).color(t.fg_muted).size(10.5));
+        for (i, note) in notes.iter().enumerate() {
+            let width = ui.available_width() - 22.0;
+            let row = ui.scope(|ui| { ui.set_max_width(width); ui.label(egui::RichText::new(note).color(t.fg).size(11.5)); }).response.rect;
+            let x = Rect::from_center_size(Pos2::new(row.left() + width + 12.0, row.top() + 8.0), Vec2::splat(16.0));
+            let hit = ui.interact(x, Id::new("ork-lead-note-x").with(i), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(pick(app, "Parar de acompanhar", "Stop following"));
+            if hit.hovered() {
+                ui.painter().circle_filled(x.center(), 8.0, t.fg.gamma_multiply(0.1));
+            }
+            app.glyphs.paint(ui, "x", x.center() - Vec2::splat(4.5), 9.0, 2.0, t.fg_muted);
+            if hit.clicked() {
+                crate::lead_agent::drop_note(i);
+            }
+        }
+    });
+}
+
+/// Something the Lead did, or its question about something it wants to do.
+fn act(app: &mut App, ui: &mut egui::Ui, a: &crate::lead_agent::Act) {
+    use crate::lead_agent::Stand;
+    let t = app.theme;
+    let ink = match a.stand { Stand::Failed(_) => t.warning, Stand::Asks => t.fg, _ => t.fg_muted };
+    ui.add_space(3.0);
+    ui.label(egui::RichText::new(in_words(app.texts.english, a)).color(ink).size(11.0));
+    if a.stand == Stand::Asks {
+        if !a.text.is_empty() {
+            ui.label(egui::RichText::new(&a.text).color(t.fg_muted).size(11.0));
+        }
+        let (row, _) = ui.allocate_exact_size(Vec2::new(ui.available_width(), 26.0), Sense::hover());
+        let mut x = row.left();
+        for (yes, label) in [(true, pick(app, "Pode", "Go ahead")), (false, pick(app, "Não", "No"))] {
+            let w = draw::width(ui, label, sans(11.5, 500.0)) + 24.0;
+            let r = Rect::from_min_size(Pos2::new(x, row.top()), Vec2::new(w, 24.0));
+            let (fill, border, ink) = if yes { (t.accent, None, Color32::WHITE) } else { (t.bg_active, Some(t.border), t.fg) };
+            if crate::dialog::button(ui, Id::new("ork-lead-act").with((a.n, yes)), r, 8.0, fill, border, label, sans(11.5, 500.0), ink, true).clicked() {
+                crate::lead_agent::settle(a.n, yes);
+            }
+            x += w + 6.0;
+        }
+    }
+}
+
+/// An act in the person's words ("Enviado para Codex (NOTE)"), also the phone's.
+pub(crate) fn in_words(english: bool, a: &crate::lead_agent::Act) -> String {
+    use crate::lead_agent::Stand;
+    let w = |pt: &str, en: &str| format!("{} {}", if english { en } else { pt }, a.who);
+    match (&a.stand, a.verb) {
+        (Stand::Done, "send") => w("Enviado para", "Sent to"),
+        (Stand::Done, "open") => w("Abriu", "Opened"),
+        (Stand::Done, "on") => w("Ligou", "Turned on"),
+        (Stand::Done, _) => w("Desligou", "Turned off"),
+        (Stand::Asks, "send") => w("Quer mandar para", "Wants to send to"),
+        (Stand::Asks, "open") => w("Quer abrir", "Wants to open"),
+        (Stand::Asks, "on") => w("Quer ligar", "Wants to turn on"),
+        (Stand::Asks, _) => w("Quer desligar", "Wants to turn off"),
+        (Stand::Doing, _) => w("Fazendo:", "Doing:"),
+        (Stand::Refused, _) => w("Você recusou:", "You refused:"),
+        (Stand::Failed(e), _) => format!("{}: {}", w("Não deu:", "Not done:"), crate::lead_agent::why(e, english)),
+    }
+}
+
+/// Own (BUGS #310, #312, #674): the Lead's AI, in two rows. The first: which one (a CLI, those not installed greyed; a
+/// server, on this computer or not; a command of the person's; none), its model (the known ones, the ones it lists, or a
+/// typed name) and effort. The second: how it is paid for (subscription or API key) or where its server is, and 24/7.
+/// Kept in the preference `leadAi`.
 fn ai_strip(app: &mut App, ui: &mut egui::Ui, r: Rect) {
-    use crate::lead_ai::{self as ai, Choice};
-    const TYPED: &str = "\u{1}typed";
+    use crate::lead_ai::{self as ai, Choice, SERVER};
+    #[derive(Clone)]
+    enum Pick { Set(Choice), Type(&'static str), Account, Site }
     let t = app.theme;
     let choice = Choice::of(&app.store.state.preferences);
     let engine = ai::engine(&choice.engine).filter(|e| ai::found(e.key).is_some());
+    let server = choice.engine == SERVER;
     let default = pick(app, "padrão", "default");
-    let custom_label = pick(app, "Personalizado…", "Custom…");
-    let mut x = r.left();
-    draw::text(ui, x, r.top() + 4.0, 16.0, pick(app, "IA do Lead", "Lead's AI"), sans(11.0, 600.0), t.fg_muted, Align2::LEFT_TOP, None);
-    x += 66.0;
-    // A value typed in place of a menu (a model, or the custom command): Enter keeps it, Escape leaves it.
+    let (first, second) = (r.top(), r.top() + 28.0);
+    // A value typed in place of the first row: Enter keeps it, Escape leaves it. A key is never shown.
     let edit_id = Id::new("ork-lead-ai-edit");
-    if let Some((kind, mut text)) = ui.data(|d| d.get_temp::<(String, String)>(edit_id)) {
-        let field = Rect::from_min_max(Pos2::new(x, r.top()), Pos2::new(r.right(), r.top() + 22.0));
+    let typing = ui.data(|d| d.get_temp::<(String, String)>(edit_id));
+    if let Some((kind, mut text)) = typing.clone() {
+        let field = Rect::from_min_max(Pos2::new(r.left(), first), Pos2::new(r.right(), first + 22.0));
         ui.painter().rect(field, 11.0, t.bg, Stroke::new(1.0, t.accent), egui::StrokeKind::Inside);
-        let hint = if kind == "command" { pick(app, "comando, ex.: ollama run llama3 (a entrada vai no stdin)", "command, e.g. ollama run llama3 (input on stdin)") } else { pick(app, "nome do modelo", "model name") };
-        let edit = egui::TextEdit::singleline(&mut text).id(edit_id.with("field")).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).hint_text(hint)
+        let hint = match kind.as_str() {
+            "command" => pick(app, "comando (a pergunta vai no stdin)", "command (the question comes on stdin)"),
+            "url" => pick(app, "endereço, ex.: http://localhost:11434/v1", "address, e.g. http://localhost:11434/v1"),
+            "key" => pick(app, "cole a chave de API e aperte Enter", "paste the API key and press Enter"),
+            _ => pick(app, "nome do modelo", "model name"),
+        };
+        let edit = egui::TextEdit::singleline(&mut text).id(edit_id.with("field")).frame(egui::Frame::NONE).margin(egui::Margin::ZERO).hint_text(hint).password(kind == "key")
             .font(egui::FontId::proportional(11.5)).text_color(t.fg).desired_width(field.width() - 16.0);
         let response = ui.put(field.shrink2(Vec2::new(8.0, 4.0)), edit);
         if !response.has_focus() && !response.lost_focus() {
             response.request_focus();
         }
         let (enter, escape) = ui.input(|i| (i.key_pressed(Key::Enter), i.key_pressed(Key::Escape)));
-        if escape || (response.lost_focus() && !enter) {
+        if escape || enter || response.lost_focus() {
             ui.data_mut(|d| d.remove::<(String, String)>(edit_id));
-        } else if enter {
-            ui.data_mut(|d| d.remove::<(String, String)>(edit_id));
-            let next = if kind == "command" { Choice { engine: "custom".into(), command: text.trim().to_owned(), ..Default::default() } } else { Choice { model: text.trim().to_owned(), ..choice.clone() } };
-            save(app, &next);
         } else {
-            ui.data_mut(|d| d.insert_temp(edit_id, (kind, text)));
+            ui.data_mut(|d| d.insert_temp(edit_id, (kind.clone(), text.clone())));
         }
-        return;
+        let text = text.trim().to_owned();
+        if enter && !escape {
+            let mut next = choice.clone();
+            match kind.as_str() {
+                "command" => next = Choice { command: text, ..choice.with("custom") },
+                "url" => next = to_server(&choice, &text),
+                "key" => match crate::gateway::seal(&text).filter(|_| !text.is_empty()) {
+                    Some(sealed) => {
+                        next.keys.insert(choice.engine.clone(), json!(sealed));
+                        if !server && !next.by_key.contains(&choice.engine) { next.by_key.push(choice.engine.clone()); }
+                    }
+                    None => {} // nothing typed: as it was
+                },
+                _ => next.model = text,
+            }
+            save(app, &next);
+        }
     }
-    let mut picked: Option<Choice> = None;
-    let mut chip = |app: &mut App, ui: &mut egui::Ui, x: &mut f32, key: &str, label: String, rows: Vec<(String, Choice, bool)>| {
+    let mut picked: Option<Pick> = None;
+    let mut chip = |app: &mut App, ui: &mut egui::Ui, at: Pos2, key: &str, label: String, rows: Vec<(String, Pick, bool, bool)>| -> f32 {
         let shown: String = if label.chars().count() > 26 { label.chars().take(25).chain(['…']).collect() } else { label.clone() };
         let galley = ui.painter().layout_no_wrap(format!("{shown} ▾"), egui::FontId::proportional(11.5), t.fg);
-        let rect = Rect::from_min_size(Pos2::new(*x, r.top()), Vec2::new(galley.size().x + 16.0, 22.0));
+        let rect = Rect::from_min_size(at, Vec2::new(galley.size().x + 16.0, 22.0));
         let hit = ui.interact(rect, Id::new("ork-lead-ai").with(key), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand).on_hover_text(label);
         ui.painter().rect(rect, 11.0, if hit.hovered() { t.fg.gamma_multiply(0.12) } else { t.fg.gamma_multiply(0.06) }, Stroke::new(1.0, t.border), egui::StrokeKind::Inside);
         ui.painter().galley(Pos2::new(rect.left() + 8.0, rect.center().y - galley.size().y / 2.0), galley, t.fg);
@@ -852,51 +892,108 @@ fn ai_strip(app: &mut App, ui: &mut egui::Ui, r: Rect) {
         if hit.clicked() {
             tools::open_menu(app, &menu_key, Pos2::new(rect.left(), rect.bottom() + 4.0));
         }
-        let items: Vec<crate::menu::Item<Choice>> = rows.into_iter().map(|(text, value, off)| {
-            let row = crate::menu::Item::row(text, value.clone()).disabled(off);
-            if value == choice { row.icon("check") } else { row }
+        let items: Vec<crate::menu::Item<Pick>> = rows.into_iter().map(|(text, value, on, off)| {
+            let row = crate::menu::Item::row(text, value).disabled(off);
+            if on { row.icon("check") } else { row }
         }).collect();
         if let Some(c) = tools::menu(app, ui, &menu_key, &items) {
             picked = Some(c);
         }
-        *x = rect.right() + 6.0;
+        rect.right() + 6.0
     };
-    let not_installed = pick(app, "não instalado", "not installed");
-    let mut engines = vec![(pick(app, "Nenhuma (só repassar)", "None (only pass on)").to_owned(), Choice { engine: "off".into(), ..Default::default() }, false)];
-    engines.extend(ai::ENGINES.iter().map(|e| {
-        let here = ai::found(e.key).is_some();
-        (if here { e.name.to_owned() } else { format!("{} ({not_installed})", e.name) }, Choice { engine: e.key.into(), ..Default::default() }, !here)
-    }));
-    engines.push((custom_label.to_owned(), Choice { engine: "custom".into(), command: TYPED.into(), ..Default::default() }, false));
-    let engine_label = match (engine, choice.engine.as_str()) {
-        (Some(e), _) => e.name.to_owned(),
-        (None, "custom") => choice.command.clone(),
-        _ => pick(app, "nenhuma", "none").to_owned(),
-    };
-    chip(app, ui, &mut x, "engine", engine_label, engines);
-    if let Some(e) = engine {
-        let mut models = vec![(default.to_owned(), Choice { model: String::new(), ..choice.clone() }, false)];
-        models.extend(ai::models(e).into_iter().map(|m| (m.clone(), Choice { model: m, ..choice.clone() }, false)));
-        models.push((custom_label.to_owned(), Choice { model: TYPED.into(), ..choice.clone() }, false));
-        let label = if choice.model.is_empty() { default.to_owned() } else { choice.model.clone() };
-        chip(app, ui, &mut x, "model", label, models);
-        if !e.efforts.is_empty() {
-            let mut efforts = vec![(default.to_owned(), Choice { effort: String::new(), ..choice.clone() }, false)];
-            efforts.extend(e.efforts.iter().map(|f| (f.to_string(), Choice { effort: f.to_string(), ..choice.clone() }, false)));
-            let label = if choice.effort.is_empty() { default.to_owned() } else { choice.effort.clone() };
-            chip(app, ui, &mut x, "effort", label, efforts);
+    if typing.is_none() {
+        draw::text(ui, r.left(), first + 4.0, 16.0, pick(app, "IA do Lead", "Lead's AI"), sans(11.0, 600.0), t.fg_muted, Align2::LEFT_TOP, None);
+        let mut x = r.left() + 66.0;
+        let local = pick(app, "Modelo local ou servidor", "Local model or server");
+        let mut engines = vec![(pick(app, "Nenhuma", "None").to_owned(), Pick::Set(choice.with("off")), choice.engine == "off", false)];
+        for e in &ai::ENGINES {
+            let here = ai::found(e.key).is_some();
+            engines.push(match (here, e.key) {
+                (true, _) => (e.name.to_owned(), Pick::Set(choice.with(e.key)), choice.engine == e.key, false),
+                (false, "hermes") => (pick(app, "Hermes (instalar pelo site…)", "Hermes (install from its site…)").to_owned(), Pick::Site, false, false),
+                (false, _) => (format!("{} ({})", e.name, pick(app, "não instalado", "not installed")), Pick::Set(choice.with(e.key)), false, true),
+            });
+        }
+        engines.push((local.to_owned(), Pick::Set(choice.with(SERVER)), server, false));
+        engines.push((pick(app, "Personalizado…", "Custom…").to_owned(), Pick::Type("command"), choice.engine == "custom", false));
+        let label = match (engine, choice.engine.as_str()) {
+            (Some(e), _) => e.name.to_owned(),
+            (None, "custom") => choice.command.clone(),
+            (None, SERVER) => local.to_owned(),
+            _ => pick(app, "nenhuma", "none").to_owned(),
+        };
+        x = chip(app, ui, Pos2::new(x, first), "engine", label, engines);
+        if engine.is_some() || server {
+            let mut models: Vec<_> = if server { vec![] } else { vec![(default.to_owned(), Pick::Set(Choice { model: String::new(), ..choice.clone() }), choice.model.is_empty(), false)] };
+            let known = engine.map_or_else(|| ai::served_models(&choice), ai::models);
+            models.extend(known.into_iter().map(|m| (m.clone(), Pick::Set(Choice { model: m.clone(), ..choice.clone() }), choice.model == m, false)));
+            models.push((pick(app, "Outro…", "Another…").to_owned(), Pick::Type("model"), false, false));
+            let label = match (choice.model.as_str(), server) { ("", true) => pick(app, "escolha o modelo", "pick the model"), ("", false) => default, (m, _) => m }.to_owned();
+            x = chip(app, ui, Pos2::new(x, first), "model", label, models);
+        }
+        if let Some(e) = engine.filter(|e| !e.efforts.is_empty()) {
+            let mut efforts = vec![(default.to_owned(), Pick::Set(Choice { effort: String::new(), ..choice.clone() }), choice.effort.is_empty(), false)];
+            efforts.extend(e.efforts.iter().map(|f| (f.to_string(), Pick::Set(Choice { effort: f.to_string(), ..choice.clone() }), choice.effort == *f, false)));
+            chip(app, ui, Pos2::new(x, first), "effort", if choice.effort.is_empty() { default.to_owned() } else { choice.effort.clone() }, efforts);
         }
     }
+    let mut x = r.left();
+    let has_key = choice.keys.contains_key(&choice.engine);
+    let new_key = if has_key { pick(app, "Trocar a chave…", "Change the key…") } else { pick(app, "Colar a chave…", "Paste the key…") }.to_owned();
+    if server {
+        let mut rows: Vec<_> = [("Ollama", ai::LOCAL), ("LM Studio", "http://localhost:1234/v1"), ("OpenRouter", "https://openrouter.ai/api/v1"), ("OpenAI", "https://api.openai.com/v1")].into_iter()
+            .map(|(name, url)| (name.to_owned(), Pick::Set(to_server(&choice, url)), choice.server() == url, false)).collect();
+        rows.push((pick(app, "Outro endereço…", "Another address…").to_owned(), Pick::Type("url"), false, false));
+        x = chip(app, ui, Pos2::new(x, second), "url", choice.server().split("//").last().unwrap_or_default().to_owned(), rows);
+        let mut without = choice.clone();
+        without.keys.remove(SERVER);
+        let rows = vec![(pick(app, "Sem chave (modelo neste computador)", "No key (a model on this computer)").to_owned(), Pick::Set(without), !has_key, false), (new_key, Pick::Type("key"), has_key, false)];
+        chip(app, ui, Pos2::new(x, second), "key", if has_key { pick(app, "com chave", "with a key") } else { pick(app, "sem chave", "no key") }.to_owned(), rows);
+    } else if let Some(e) = engine.filter(|e| ai::takes_key(e.key)) {
+        let (mut plan, mut key) = (choice.clone(), choice.clone());
+        plan.by_key.retain(|k| k != e.key);
+        if !choice.uses_key() { key.by_key.push(e.key.to_owned()); }
+        let mut rows = vec![(format!("{} ({} {})", pick(app, "Assinatura", "Subscription"), pick(app, "a conta do", "the account in"), e.name), Pick::Set(plan), !choice.uses_key(), false)];
+        if has_key { rows.push((pick(app, "Chave de API", "API key").to_owned(), Pick::Set(key), choice.uses_key(), false)); }
+        rows.push((new_key, Pick::Type("key"), false, false));
+        chip(app, ui, Pos2::new(x, second), "access", if choice.uses_key() { pick(app, "chave de API", "API key") } else { pick(app, "assinatura", "subscription") }.to_owned(), rows);
+    } else if engine.is_some_and(|e| e.key == "hermes") {
+        let rows = vec![(pick(app, "Escolher conta, chave ou modelo num terminal", "Choose account, key or model in a terminal").to_owned(), Pick::Account, false, false)];
+        chip(app, ui, Pos2::new(x, second), "account", pick(app, "conta do Hermes", "Hermes account").to_owned(), rows);
+    }
+    let track = Rect::from_min_size(Pos2::new(r.right() - 38.0, second), Vec2::new(38.0, 22.0));
+    let label = Rect::from_min_max(Pos2::new(track.left() - 40.0, second), Pos2::new(track.left(), second + 22.0));
+    draw::text(ui, track.left() - 7.0, second + 3.0, 16.0, "24/7", sans(11.0, 600.0), if choice.always { t.accent } else { t.fg_muted }, Align2::RIGHT_TOP, None);
+    ui.interact(label.union(track), Id::new("ork-lead-always-tip"), Sense::hover()).on_hover_text(pick(app, "Ligado, ele acompanha sozinho o que você pediu: acorda quando um terminal termina ou pergunta algo. Sem nada anotado, não gasta nada.",
+        "On, it follows by itself what you asked: it wakes when a terminal finishes or asks something. With nothing noted, it costs nothing."));
+    let mut always = choice.always;
+    if crate::dialog::switch(&t, ui, Id::new("ork-lead-always"), track, &mut always, true) {
+        picked = Some(Pick::Set(Choice { always, ..choice.clone() }));
+    }
     match picked {
-        Some(c) if c.model == TYPED => { ui.data_mut(|d| d.insert_temp(edit_id, ("model".to_owned(), choice.model.clone()))); }
-        Some(c) if c.command == TYPED => { ui.data_mut(|d| d.insert_temp(edit_id, ("command".to_owned(), if choice.engine == "custom" { choice.command.clone() } else { String::new() }))); }
-        Some(c) => save(app, &c),
+        Some(Pick::Set(c)) => save(app, &c),
+        Some(Pick::Type(kind)) => {
+            let now = match kind { "model" => choice.model.clone(), "command" => choice.command.clone(), "url" => choice.url.clone(), _ => String::new() };
+            ui.data_mut(|d| d.insert_temp(edit_id, (kind.to_owned(), now)));
+        }
+        Some(Pick::Account) => if let (Some(exe), Some(ws)) = (ai::found("hermes"), app.active_id().map(str::to_owned)) { crate::lead_agent::sign_in(&exe, &ws); },
+        Some(Pick::Site) => drop(crate::desktop_host::open_as_person("https://hermes-agent.nousresearch.com/docs/")),
         None => {}
     }
 }
 
+/// The server at `url`: the key and the model of another one are not its own.
+fn to_server(c: &crate::lead_ai::Choice, url: &str) -> crate::lead_ai::Choice {
+    let mut next = crate::lead_ai::Choice { url: url.to_owned(), ..c.clone() };
+    if next.server() != c.server() {
+        next.keys.remove(crate::lead_ai::SERVER);
+        next.model.clear();
+    }
+    next
+}
+
 fn save(app: &mut App, c: &crate::lead_ai::Choice) {
-    let _ = app.store.call("preferences.set", vec![json!({ "leadAi": { "engine": c.engine, "model": c.model, "effort": c.effort, "command": c.command } })]);
+    let _ = app.store.call("preferences.set", vec![json!({ "leadAi": c.json() })]);
 }
 
 /// Opens `terminal`'s workspace; its card, to bring to the middle.
@@ -921,8 +1018,18 @@ mod tests {
             { "id": "w2", "name": "Dois", "nodes": [{ "content": { "kind": "terminal", "terminal": { "id": "c", "name": "App", "isManager": true } } }] }]);
         let found: Vec<(String, String, bool)> = super::maestros(ws.as_array().unwrap()).into_iter().map(|m| (m.terminal, m.workspace, m.maestro)).collect();
         assert_eq!(found, vec![("a".into(), "w1".into(), true), ("b".into(), "w1".into(), false), ("c".into(), "w2".into(), true)]);
-        assert_eq!(super::message(" go ", "every Maestro", true), "[Lead, to every Maestro] go\n<orkestri-maestro />");
-        assert_eq!(super::message("go", "Worker", false), "[Lead, to Worker] go");
+    }
+
+    // BUGS #674: a key goes only to the server it was given for.
+    #[test]
+    fn a_key_stays_with_its_server() {
+        use crate::lead_ai::{Choice, LOCAL, SERVER};
+        let mut c = Choice { engine: SERVER.into(), url: "https://a/v1".into(), model: "m".into(), ..Default::default() };
+        c.keys.insert(SERVER.into(), serde_json::json!("k"));
+        c.keys.insert("claude".into(), serde_json::json!("c"));
+        assert_eq!(super::to_server(&c, "https://a/v1/").keys.len(), 2);
+        let other = super::to_server(&c, LOCAL);
+        assert!(other.keys.len() == 1 && other.keys.contains_key("claude") && other.model.is_empty());
     }
 
     fn named(names: &[(&str, bool)]) -> Vec<super::Maestro> {

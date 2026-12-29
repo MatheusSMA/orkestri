@@ -206,6 +206,12 @@ fn a_responsibility_is_sent_and_brought_between_the_owners_computers() {
     assert!(!some.is_whole() && some.ask_it(json!({ "roles": true })).is_err());
     let id = some.workspaces()[0]["id"].as_str().unwrap().to_owned();
     assert_eq!(some.ask(&id, "", json!({ "roles": true })), Err("not-allowed".into()), "the host asks too");
+    // Full control of one workspace is not the owner's own computer: nothing of the rest of it.
+    let one = laptop();
+    let guest = online(&one, &host, &road, only(Caps::TOTAL));
+    for what in [json!({ "roles": true }), json!({ "role": { "it": role } }), json!({ "lead": { "see": true } })] {
+        assert_eq!(guest.ask_it(what), Err("not-allowed".into()));
+    }
 }
 
 /// BUGS #647: two that see each other on the network pair with no link carried by hand, and only when both people agree.

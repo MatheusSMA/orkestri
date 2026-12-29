@@ -23,6 +23,9 @@ outside a bullet list, or an extension bullet without its id.
 ## 0.1.198 (2026-12-29)
 
 ### New
+- The Lead sees every terminal of this computer and of your other connected ones, without typing in any of them and without opening their workspaces. Ask it how things are going, or to send messages, open terminals, turn them on or off and divide work between computers. The other computers need this version, connected with full control.
+- 24/7, in the Lead's panel and on the phone: it notes what you asked it to follow and wakes by itself when a terminal finishes, stops or asks something, and every 20 minutes. By itself it writes only to terminals in automatic mode; for one in manual mode, or to open one or turn one on or off, it asks you first. It works while Orkestri is open on this computer, wakes at most 12 times an hour, and with nothing noted it spends nothing.
+- Pick the Lead's AI: Claude Code or Codex, with your subscription or an API key; Hermes, with the account you set in it; a model on your computer (Ollama, LM Studio) or any OpenAI-compatible server. Keys are kept encrypted for your user.
 - Responsibilities and their panels (mods) go from one of your computers to another and stay there, ready to use. Settings › Agents › Responsibilities: "Send to…" on a responsibility, or on the chosen mod. The buttons at the top show what each connected computer has: bring one to this computer, or pick from here the mod its terminals show there. When the other computer has one of the same name with other contents, Orkestri asks before replacing it. Both computers need this version, and full control of the other one.
 - In a terminal of another computer, the list of responsibilities (its edit window and the `@` menu) shows the ones of that computer, then the ones only this one has. Choosing one of yours takes it there and gives it to the terminal.
 
