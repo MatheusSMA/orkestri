@@ -415,6 +415,11 @@ fn ordered(a: Point, b: Point) -> (Point, Point) {
 /// How much smaller a terminal of `whole` points is drawn to fit in `place`: 1 when it does.
 fn whole_in(place: Vec2, whole: Vec2) -> f32 { (place.x / whole.x).min(place.y / whole.y).min(1.0) }
 
+/// Whether a terminal two computers show is used on this one now: pressed, come back to, or typed in. Own (owner report
+/// 2026-12-29, BUGS #671): `focused` is the keyboard's and the window's both. A window left behind with a terminal chosen
+/// counted as in use on every frame, and took its size back after each key typed on the other computer.
+fn used_here(pressed: bool, focused: bool, was_focused: bool, typed: bool) -> bool { pressed || focused && (!was_focused || typed) }
+
 impl View {
     /// Draws the screen of terminal `id` in `rect` (on screen; `zoom` points per css px), fits the terminal to it, and
     /// while it has the keyboard sends what is typed. Nothing is drawn but the paper when the terminal does not run.
@@ -438,7 +443,8 @@ impl View {
     fn shared(&mut self, ui: &egui::Ui, rect: Rect, zoom: f32, id: &str, manager: &Manager, look: &Look, cell: Vec2, keyboard: bool, response: &egui::Response) -> f32 {
         let far = crate::coop::of(id).is_some();
         if !far && !crate::coop::sized(id, manager) || rect.width() / zoom < 20.0 || rect.height() / zoom < 20.0 { return zoom; }
-        let used = response.is_pointer_button_down_on() || keyboard && (!self.focused || ui.input(|i| i.events.iter().any(|e| matches!(e, Event::Key { .. } | Event::Text(_) | Event::Paste(_)))));
+        let typed = ui.input(|i| i.events.iter().any(|e| matches!(e, Event::Key { .. } | Event::Text(_) | Event::Paste(_))));
+        let used = used_here(response.is_pointer_button_down_on(), response.has_focus(), self.focused, typed);
         if !far && used { crate::coop::unsize(id); return zoom; }
         let Some(now) = manager.with_screen(id, |term| (term.grid().columns(), term.grid().screen_lines())) else { return zoom };
         let here = fit(rect.size() / zoom, cell, look.padding);
@@ -1192,6 +1198,13 @@ mod tests {
             fit(screen.size() / zoom, cell, Vec2::ZERO)
         }).collect();
         assert_eq!(fits.into_iter().collect::<Vec<_>>(), vec![(194, 48)]);
+    }
+
+    #[test]
+    fn a_shared_terminal_in_a_window_left_behind_is_not_used_here() {
+        assert!(!used_here(false, false, false, false), "chosen, its window behind (BUGS #671)");
+        assert!(!used_here(false, true, true, false), "in front, nobody types");
+        assert!(used_here(false, true, false, false) && used_here(false, true, true, true) && used_here(true, false, false, false));
     }
 
     // Owner checklist 2026-11-26: Claude Code redrawn over and over (its header copied up the scroll) — not by the canvas'

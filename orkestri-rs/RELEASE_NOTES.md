@@ -20,6 +20,11 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.196 (2026-12-29)
+
+### Fixes
+- A terminal of another computer no longer jumps while you type in it. The computer that owns the terminal, left with it selected, took its size back at every key. The fix works once the computer that owns the terminal is updated.
+
 ## 0.1.195 (2026-12-29)
 
 ### New
