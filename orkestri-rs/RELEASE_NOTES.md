@@ -20,11 +20,11 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
-## 0.1.194 (2026-12-28)
+## 0.1.194 (2026-12-29)
 
 ### New
 - Notes have shortcuts for whole lines. Alt+↑ and Alt+↓ move the line, or all the lines selected, with what is under them. Shift+Alt+↑ and Shift+Alt+↓ duplicate them, and so does Ctrl+D. Ctrl+Shift+K deletes them.
-- The terminals a Maestro calls, and the ones called from the `@` menu, line up in the shape you choose: a column going down, a row, a grid or a circle. They go past what is already on the canvas and take again the place of one that left. A new option gives them all the default size of terminals. Settings › General › Canvas › Item defaults › Terminals.
+- The terminals that another terminal opens, and the ones called from the `@` menu, line up in the shape you choose: a column going down, a row, a grid or a circle. They go past what is already on the canvas and take again the place of one that left. A new option gives them all the default size of terminals. Settings › General › Canvas › Item defaults › Terminals.
 - The panels agents keep over their terminals (`orkestri mod`, such as DevOps Review's) now show on the phone, with their colours, charts and animations: in the terminal, with a button to go to the conversation and back, and in its card on the canvas.
 - Another computer's workspaces show a moon while they rest, and their menu puts them to rest and wakes them from here. In "Show Terminals", a terminal that is off has the moon too: press it to turn it on.
 - On the phone you can turn terminals and whole workspaces on and off. Hold the terminal or the workspace, or press the terminal's name inside the conversation. The same menu renames the terminal.

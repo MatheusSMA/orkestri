@@ -13,7 +13,7 @@ struct L {
     name: &'static str, name_hint: &'static str, command: &'static str, command_hint: &'static str, presets_hint: &'static str,
     codex_daemon: &'static str, runs_in: &'static str, runs_in_workspace: &'static str, local: &'static str,
     folder: &'static str, folder_hint: &'static str, browse: &'static str, shell: &'static str, shell_workspace: &'static str, shell_next: &'static str, shell_wsl: &'static str,
-    monitor: &'static str, monitor_hint: &'static str, maestro: &'static str, maestro_hint: &'static str, maestro_about: &'static str, maestro_body: &'static str,
+    monitor: &'static str, monitor_hint: &'static str, maestro: &'static str, maestro_modes: [&'static str; 2], maestro_hint: &'static str, maestro_about: &'static str, maestro_body: &'static str,
     maestro_can: [(&'static str, &'static str); 3],
     agent_about: &'static str, search_roles: &'static str, all: &'static str, global: &'static str, new_role: &'static str, show_prompt: &'static str,
     hide_prompt: &'static str, in_use: &'static str, discover: &'static str, discover_hint: &'static str, remove_role: &'static str, discover_none: &'static str,
@@ -32,7 +32,7 @@ const PT: L = L {
     runs_in: "Executa em", runs_in_workspace: "Padrão do Espaço de Trabalho", local: "Local", folder: "Diretório de Trabalho",
     folder_hint: "ex. ~/projeto ou /home/usuario/projeto", browse: "Procurar...", shell: "Shell", shell_workspace: "Padrão do espaço de trabalho",
     shell_next: "Terá efeito na próxima vez que este terminal iniciar.", shell_wsl: "No WSL o terminal usa o shell padrão da distro (o de login do seu usuário).", monitor: "Monitorar Atividade", monitor_hint: "Detecta a saída do terminal e avisa quando o trabalho termina.",
-    maestro: "Modo Automático", maestro_hint: "Ligado, este terminal abre outros sozinho. Desligado, ele pede a sua confirmação para cada um.", maestro_about: "Sobre o Modo Automático",
+    maestro: "Modo", maestro_modes: ["Manual", "Auto"], maestro_hint: "Manual: pede a sua confirmação para abrir outro terminal. Auto: abre sozinho.", maestro_about: "Modos manual e automático",
     maestro_body: "Todo terminal pode montar e comandar uma equipe. O modo diz quanto ele faz sozinho:",
     maestro_can: [("Abrir terminais", "No automático ele abre na hora. No manual aparece um pedido, e nada abre sem você aprovar."),
         ("Comandar a equipe", "No automático ele encerra e dá responsabilidades aos terminais ligados a ele. No manual, só aos que ele abriu."),
@@ -56,8 +56,8 @@ const EN: L = L {
     codex_daemon: "Recent versions of Codex need --no-daemon to communicate correctly with other agents in Orkestri.",
     runs_in: "Runs in", runs_in_workspace: "Workspace Default", local: "Local", folder: "Working Directory", folder_hint: "e.g. ~/project or /home/user/project",
     browse: "Browse...", shell: "Shell", shell_workspace: "Workspace default", shell_next: "Takes effect the next time this terminal starts.", shell_wsl: "In WSL the terminal uses the distro's default shell (your user's login shell).",
-    monitor: "Monitor Activity", monitor_hint: "Detects the output of the terminal and tells you when the work ends.", maestro: "Automatic Mode",
-    maestro_hint: "On, this terminal opens others on its own. Off, it asks you to confirm each one.", maestro_about: "About Automatic Mode",
+    monitor: "Monitor Activity", monitor_hint: "Detects the output of the terminal and tells you when the work ends.", maestro: "Mode", maestro_modes: ["Manual", "Auto"],
+    maestro_hint: "Manual: asks you to confirm before it opens another terminal. Auto: opens it on its own.", maestro_about: "Manual and automatic modes",
     maestro_body: "Every terminal can build and command a team. The mode says how much it does on its own:",
     maestro_can: [("Open terminals", "In automatic mode it opens them at once. In manual mode you get a request, and nothing opens unless you agree."),
         ("Command the team", "In automatic mode it ends and gives roles to the terminals connected to it. In manual mode, only to the ones it opened."),
@@ -913,7 +913,25 @@ fn details(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, panel: Rect, mut y
     if response.clicked() {
         d.open = if d.open.is_some_and(|(w, _)| w == "maestro") { None } else { Some(("maestro", info)) };
     }
-    y += switch_row(u, x, y, l.maestro, Some(l.maestro_hint), &mut d.draft.is_manager, "maestro");
+    // Own (owner request 2026-12-29, BUGS #669): the mode is a pill that names both, not a switch.
+    u.text(x, y, 18.5714, l.maestro, sans(13.0, 400.0), t.fg, Align2::LEFT_TOP, None);
+    let wide = l.maestro_modes.map(|name| draw::width(u.ui, name, sans(12.0, 500.0)) + 22.0);
+    let pill = Rect::from_min_size(Pos2::new(x + 454.0 - wide[0] - wide[1] - 4.0, y), Vec2::new(wide[0] + wide[1] + 4.0, 26.0));
+    draw::fill(u.ui, pill, 13.0, t.fg.gamma_multiply(0.1));
+    for (auto, name) in [false, true].into_iter().zip(l.maestro_modes) {
+        let left = pill.left() + 2.0 + if auto { wide[0] } else { 0.0 };
+        let half = Rect::from_min_size(Pos2::new(left, pill.top() + 2.0), Vec2::new(wide[usize::from(auto)], 22.0));
+        let chosen = d.draft.is_manager == auto;
+        if chosen {
+            draw::fill(u.ui, half, 11.0, t.accent);
+        }
+        u.text(half.center().x, half.top() + 2.0, 18.0, name, sans(12.0, 500.0), if chosen { crate::cards::lists::ink_on(t.accent) } else { t.fg_muted }, Align2::CENTER_TOP, None);
+        if u.click(half, ("mode", auto)).clicked() {
+            d.draft.is_manager = auto;
+        }
+    }
+    y += 26.0 + 1.5;
+    y += hint(u, x, y, l.maestro_hint, 454.0);
     y
 }
 
@@ -1422,7 +1440,7 @@ fn popovers(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, l: &L, preference
                 }
             }
             _ => {
-                // "Sobre o Modo Maestro": over the control, 260 wide.
+                // About the two modes: over the control, 260 wide.
                 let body = super::wrapped(ui, l.maestro_body, sans(12.0, 400.0), t.fg_muted, 19.5, 260.0 - 2.0 - 22.75);
                 let items: Vec<_> = l.maestro_can.iter().map(|(_, text)| super::wrapped(ui, text, sans(11.0, 400.0), t.fg_muted, 17.875, 260.0 - 2.0 - 22.75 - 9.75 - 6.5)).collect();
                 let list_h: f32 = items.iter().map(|g| 16.8 + 1.0 + g.size().y).sum::<f32>() + 8.125 * 3.0;
@@ -1431,7 +1449,7 @@ fn popovers(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, l: &L, preference
                 floating(ui, rect);
                 let (x, mut y) = (rect.left() + 1.0 + 11.375, rect.top() + 1.0 + 11.375);
                 super::paint_glyph(&mut app.glyphs, ui, "wand-sparkles", Pos2::new(x, y + 3.4), 11.375, 2.0, t.accent);
-                draw::text(ui, x + 11.375 + 4.875, y, 18.2, l.maestro, sans(13.0, 600.0), t.fg, Align2::LEFT_TOP, None);
+                draw::text(ui, x + 11.375 + 4.875, y, 18.2, l.maestro_about, sans(13.0, 600.0), t.fg, Align2::LEFT_TOP, None);
                 y += 18.2 + 9.75;
                 let h = body.size().y;
                 super::paint_wrapped(ui, body, x, y, 19.5, 12.0, false, t.fg_muted);
