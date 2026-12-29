@@ -2471,7 +2471,7 @@ pub fn create(app: &App, fields: &Value) -> ((f64, f64), Value) {
         "id": id, "name": fields["name"], "agentType": fields["agentType"], "command": fields["command"], "shellPath": null, "workingDirectory": folder,
         "fontSize": fields["fontSize"].as_f64().or(preferences["defaultTerminalFontSize"].as_f64()).unwrap_or(13.0), "status": "idle", "exitCode": null,
         "isUnloaded": false, "scrollbackFile": format!("{id}.scrollback"), "scrollbackLineCount": 0, "color": fields["color"].as_str().or_else(|| agent_color(fields)).unwrap_or("#007AFF"),
-        "isManager": fields["isManager"] == true, "assignedRoleId": null, "monitorWithOmbro": fields["monitorWithOmbro"] != false,
+        "isManager": fields["isManager"] != false, "assignedRoleId": null, "monitorWithOmbro": fields["monitorWithOmbro"] != false,
         "icon": or_null(&fields["icon"]), "fontFamily": or_null(&fields["fontFamily"]), "themeId": or_null(&fields["themeId"]),
         // Own (BUGS #138): where it runs, as its box chose (its workspace's unless it says otherwise).
         "inheritsWorkspaceEnvironment": fields["inheritsWorkspaceEnvironment"] != false, "wslConfig": or_null(&fields["wslConfig"]),

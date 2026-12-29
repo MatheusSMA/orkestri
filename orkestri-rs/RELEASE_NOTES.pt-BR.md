@@ -6,6 +6,12 @@ app is in Portuguese, and the English ones while it is in English (a version mis
 format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`### New`, `### Fixes`,
 `### Extensions`; the panel names them in the app's language), an extension bullet is `- <id>: <one line>`.
 
+## 0.1.195 (2026-12-29)
+
+### New
+- Todo terminal que você cria começa no modo automático. Só começa no manual o que foi aberto por outro terminal, e ele pede sua confirmação para abrir mais. Os terminais que você já tinha seguem a mesma regra: na primeira vez que esta versão abre, os seus passam para o automático e os abertos por outros ficam como estavam. Depois disso vale o que você escolher.
+- As skills do Orkestri explicam aos agentes em que modo cada terminal começa.
+
 ## 0.1.194 (2026-12-29)
 
 ### New

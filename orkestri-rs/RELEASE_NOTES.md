@@ -20,6 +20,12 @@ A part with nothing to say is left out. A section with a plain bullet list and n
 works: all of it counts as New. `tools/release.ps1` refuses a section that is neither: another `###` heading, text
 outside a bullet list, or an extension bullet without its id.
 
+## 0.1.195 (2026-12-29)
+
+### New
+- Every terminal you make starts in automatic mode. Only one opened by another terminal starts in manual mode, and it asks you before it opens more. The terminals you already had follow the same rule: the first time this version opens, yours turn automatic and the ones opened by others stay as they were. After that, what you choose stays.
+- Orkestri's skills tell the agents which mode each terminal starts in.
+
 ## 0.1.194 (2026-12-29)
 
 ### New

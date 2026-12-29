@@ -196,7 +196,10 @@ impl Inner {
             None => data_root.to_path_buf(),
         };
         let root = ork_store::open_root(&root_path.to_string_lossy(), ork_store::preference_defaults::preference_defaults()).map_err(|e| e.to_string())?;
-        let ws = Workspaces::open(&root).map_err(|e| e.to_string())?;
+        let mut ws = Workspaces::open(&root).map_err(|e| e.to_string())?;
+        if let Err(e) = ws.start_modes() {
+            eprintln!("the terminals keep their modes: {e}");
+        }
         let updates = match &o.install_dir {
             Some(dir) => match updates::Engine::new(dir, &o.version) {
                 Ok(engine) => Some(engine),

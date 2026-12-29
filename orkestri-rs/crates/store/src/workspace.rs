@@ -89,6 +89,21 @@ fn terminal_mut<'a>(payload: &'a mut Value, terminal_id: &str) -> &'a mut Map<St
     nodes[ni]["content"]["terminal"]["_0"].as_object_mut().unwrap()
 }
 
+/// `Workspaces::start_modes` on one floor (or a workspace without floors).
+fn automatic_modes(place: &mut Value) {
+    let terminal = |n: &Value| n["content"]["terminal"]["_0"].clone();
+    let leads: Vec<Value> = place["nodes"].as_array().into_iter().flatten().map(terminal).filter(|t| t["isManager"] == true).map(|t| t["id"].clone()).collect();
+    let links: Vec<(Value, Value)> = place["connections"].as_array().into_iter().flatten().map(|l| (l["terminalIdA"].clone(), l["terminalIdB"].clone())).collect();
+    for node in place["nodes"].as_array_mut().into_iter().flatten() {
+        let Some(t) = node.pointer_mut("/content/terminal/_0").and_then(Value::as_object_mut) else { continue };
+        let id = t.get("id").cloned().unwrap_or_default();
+        let called = t.get("recruitedBy").is_some_and(|v| !v.is_null()) || links.iter().any(|(a, b)| (*a == id && leads.contains(b)) || (*b == id && leads.contains(a)));
+        if !called && t.get("isManager") != Some(&json!(true)) {
+            t.insert("isManager".into(), json!(true));
+        }
+    }
+}
+
 fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
@@ -245,6 +260,34 @@ impl Workspaces {
                 other => other,
             }
         }).collect()
+    }
+
+    /// Own (owner request 2026-12-29, BUGS #670: "todos começam auto, a não ser os criados por outros terminais"): once per
+    /// profile, the terminals from before that rule get it: automatic, but not one another terminal opened (`recruitedBy`;
+    /// from before that was kept, one linked to a Maestro). A workspace that cannot be changed is left as it is.
+    pub fn start_modes(&mut self) -> Result<()> {
+        if self.app_state.get()?.get("terminalModesStarted") == Some(&json!(true)) {
+            return Ok(());
+        }
+        for entry in self.entries()? {
+            let Some(id) = entry["id"].as_str() else { continue };
+            let changed = self.raw(id).and_then(|w| {
+                let mut next = w["workspace"].clone();
+                automatic_modes(&mut next);
+                for floor in next["floors"].as_array_mut().into_iter().flatten() {
+                    automatic_modes(floor);
+                }
+                if next != w["workspace"] {
+                    self.commit_raw(id, |draft| { *draft = next; Ok(()) }, true)?;
+                }
+                Ok(())
+            });
+            if let Err(e) = changed {
+                eprintln!("the terminals of workspace {id} keep their modes: {e}");
+            }
+        }
+        self.app_state.set(json!({ "terminalModesStarted": true }))?;
+        Ok(())
     }
 
     pub fn active_id(&self) -> Result<Option<String>> {
@@ -769,6 +812,38 @@ mod tests {
             assert_eq!(err(store.write_note(W, name, "x")), "invalid-note-name", "{name}");
         }
         assert_eq!(disk(dir, W), fixture());
+    }
+
+    // BUGS #670: once, every terminal turns automatic but the ones another terminal opened; a mode chosen later stays.
+    #[test]
+    fn terminals_from_before_the_modes_start_automatic_once_except_recruits() {
+        let t = seeded(None);
+        let (root, mut store) = run(&t.0);
+        let g = generation_of(&store.raw(W).unwrap());
+        let node = |id: &str, more: Value| {
+            let mut fields = json!({ "id": id, "isManager": false });
+            fields.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            json!({ "id": id, "content": { "terminal": { "_0": fields } } })
+        };
+        store.mutate_raw(W, &g, |d| {
+            d["nodes"] = json!([node("lead", json!({ "isManager": true })), node("old recruit", json!({})), node("recruit", json!({ "recruitedBy": "gone" })), node("mine", json!({})),
+                { "id": "note", "content": { "stickyNote": { "_0": { "name": "n" } } } }]);
+            d["connections"] = json!([{ "terminalIdA": "lead", "terminalIdB": "old recruit" }, { "terminalIdA": "mine", "terminalIdB": "recruit" }]);
+            d["floors"] = json!([{ "id": "f", "nodes": [node("upstairs", json!({}))] }]);
+            Ok(())
+        }).unwrap();
+        let modes = |w: &Value| w["nodes"].as_array().unwrap().iter().map(|n| n["content"]["terminal"]["_0"]["isManager"].clone()).collect::<Vec<_>>();
+        store.start_modes().unwrap();
+        let w = store.raw(W).unwrap()["workspace"].clone();
+        assert_eq!(modes(&w), [json!(true), json!(false), json!(false), json!(true), Value::Null]);
+        assert_eq!(modes(&w["floors"][0]), [json!(true)]);
+        assert!(w["nodes"][4]["content"]["stickyNote"]["_0"].get("isManager").is_none());
+        let g = generation_of(&store.raw(W).unwrap());
+        store.mutate_raw(W, &g, |d| { d["nodes"][3]["content"]["terminal"]["_0"]["isManager"] = json!(false); Ok(()) }).unwrap();
+        close((root, store), true);
+        let (_root, mut store) = run(&t.0);
+        store.start_modes().unwrap();
+        assert_eq!(modes(&store.raw(W).unwrap()["workspace"])[3], false, "a mode the person chose since stays");
     }
 
     #[test]

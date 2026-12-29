@@ -179,7 +179,8 @@ impl Management {
         let agent_type = preset.as_ref().map(|p| p["agentType"].clone()).filter(|v| !v.is_null())
             .or_else(|| (input.get("command").is_none() && preset.is_none()).then(|| m["agentType"].clone()).filter(|v| !v.is_null()))
             .unwrap_or_else(|| agent_of(input["command"].as_str().unwrap_or("")));
-        for (k, v) in [("id", json!(id)), ("name", plan["name"].clone()), ("command", plan["command"].clone()), ("isManager", json!(plan["isManager"] == true)), ("workingDirectory", plan["workingDirectory"].clone()),
+        for (k, v) in [("id", json!(id)), ("name", plan["name"].clone()), ("command", plan["command"].clone()), ("isManager", json!(false)), ("workingDirectory", plan["workingDirectory"].clone()),
+            // Own (owner request 2026-12-29, BUGS #670): a terminal another one opens starts in manual mode.
             // Own (owner request 2026-12-28, BUGS #668): who called it, so a list can show it inside that one.
             ("recruitedBy", m["id"].clone()),
             ("agentType", agent_type), ("status", json!("idle")), ("isUnloaded", json!(false)), ("scrollbackFile", json!(format!("{id}.scrollback"))), ("scrollbackLineCount", json!(0))] { fields.insert(k.into(), v); }
@@ -243,8 +244,6 @@ impl Management {
         fields["command"] = json!(command);
         fields["agentType"] = preset.as_ref().map(|p| p["agentType"].clone()).filter(Value::is_string).unwrap_or_else(|| agent_of(&command));
         fields["status"] = json!("idle");
-        // The mode (automatic or manual) changes only with a preset that says so.
-        if let Some(p) = &preset { fields["isManager"] = json!(p["maestroMode"] == true); }
         if let Some(icon) = input.get("icon").or_else(|| preset.as_ref().map(|p| &p["icon"]).filter(|i| i.is_string())) { fields["icon"] = icon.clone(); }
         if let Some(color) = input.get("color") { fields["color"] = color.clone(); }
         if let Some(dir) = input["dir"].as_str() {
@@ -650,7 +649,7 @@ mod tests {
         let (preset, clone, line) = (t(0), t(1), t(2));
         assert_eq!([&preset["command"], &preset["agentType"], &preset["icon"], &preset["isManager"], &preset["workingDirectory"], &preset["color"]],
             [&json!("codex --no-daemon"), &json!("codex"), &json!("sparkles"), &json!(false), &json!(crate::win_resolve(&app.dir, "sub")), &json!("green")]);
-        assert_eq!([&clone["command"], &clone["agentType"], &clone["icon"], &clone["isManager"], &clone["color"]], [&json!("claude --model x"), &json!("claudeCode"), &json!("star"), &json!(true), &json!("blue")]);
+        assert_eq!([&clone["command"], &clone["agentType"], &clone["icon"], &clone["isManager"], &clone["color"]], [&json!("claude --model x"), &json!("claudeCode"), &json!("star"), &json!(false), &json!("blue")]);
         assert_eq!([&line["command"], &line["agentType"], &line["icon"]], [&json!("npm run dev"), &json!("genericShell"), &json!("bolt")]);
     }
 

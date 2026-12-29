@@ -374,7 +374,7 @@ impl TerminalDialog {
             Some(node) => node["content"]["terminal"].clone(),
             None => {
                 let p = &presets[0];
-                json!({ "name": p["name"], "command": p["command"].as_str().unwrap_or_default(), "monitorWithOmbro": true, "isManager": p["maestroMode"] == true,
+                json!({ "name": p["name"], "command": p["command"].as_str().unwrap_or_default(), "monitorWithOmbro": true, "isManager": true, // Own (owner request 2026-12-29, BUGS #670): the person's start in automatic mode
                     "color": p["color"].as_str().or_else(|| super::agent_color(p)) })
             }
         };
@@ -703,7 +703,6 @@ fn body(app: &mut App, u: &mut Ui, d: &mut TerminalDialog, rect: Rect) -> bool {
                 d.preset = index;
                 d.draft.name = preset["name"].as_str().unwrap_or_default().to_owned();
                 d.draft.command = preset["command"].as_str().unwrap_or_default().to_owned();
-                d.draft.is_manager = preset["maestroMode"] == true;
                 // Own (BUGS #365): each agent starts in its colour (the preset's own, else the agent's).
                 if let Some(color) = preset["color"].as_str().or_else(|| super::agent_color(preset)) {
                     d.draft.color = color.to_owned();

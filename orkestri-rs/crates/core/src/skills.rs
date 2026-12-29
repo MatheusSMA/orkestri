@@ -108,7 +108,7 @@ Run `{cli} list` first: if a connected teammate already covers the job, use `{cl
 
 ## Limits
 
-- Every terminal can `recruit`. In automatic mode (`<orkestri-maestro />` in the prompt) it opens at once. In manual mode the person gets a popup and the command waits up to 5 minutes for the answer: give your shell tool a timeout of 5+ minutes, run it once and never send it again while it waits. `error: The person refused ...` is final: do not retry or look for another way; go on alone or ask them. The person changes the mode in the terminal's menu; you cannot.
+- Every terminal can `recruit`. One the person opened starts in automatic mode; one another terminal opened (every recruit) starts in manual mode, and only the person changes it: plan for your recruits to need the person's yes to open terminals of their own. In automatic mode (`<orkestri-maestro />` in the prompt) it opens at once. In manual mode the person gets a popup and the command waits up to 5 minutes for the answer: give your shell tool a timeout of 5+ minutes, run it once and never send it again while it waits. `error: The person refused ...` is final: do not retry or look for another way; go on alone or ask them. The person changes the mode in the terminal's menu; you cannot.
 - In manual mode you `dismiss` or give a role only to terminals you recruited; in automatic mode, to any terminal connected to you.
 - Recruits are local and land in your own workspace and floor. Remote terminals, other workspaces or floors, bands and presets bound to an account are refused.
 - `--preset` and `--role` must match exactly one existing name. A recruit whose name is taken gets a suffix such as \"Name (2)\"; use the name printed in the answer.

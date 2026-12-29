@@ -322,6 +322,9 @@ pub fn create_beside(app: &mut App, workspace: &str, host: &str, kind: &str, giv
     // Own (2026-11-26): at its right, under the cards already there. Own (BUGS #664): a terminal another one calls (the `@`
     // menu's DevOps Review) goes where the settings put a Maestro's recruits.
     let calls = kind == "terminal" && host["content"]["kind"] == "terminal";
+    if calls {
+        fields["isManager"] = Value::from(false); // Own (BUGS #670): one that comes from another terminal starts in manual mode
+    }
     let shape = app.store.state.preferences["terminalPlacement"].as_str().filter(|_| calls).unwrap_or("freeSpace");
     let host_terminal = &host["content"]["terminal"]["id"];
     let last = ws["connections"].as_array().into_iter().flatten().rev().find_map(|l| {

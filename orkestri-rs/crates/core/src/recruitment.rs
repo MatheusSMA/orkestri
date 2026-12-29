@@ -64,8 +64,7 @@ fn recruit(p: &Value) -> R<Value> {
     if dir == "~" { dir = home.clone(); } else if dir.starts_with("~\\") || dir.starts_with("~/") { dir = format!("{home}\\{}", &dir[2..]); }
     let dir = crate::dir_resolve(&cwd, &dir);
     let icon = or(preset.and_then(|x| x.get("icon")), m.get("icon")).filter(|v| !v.is_null()).cloned().unwrap_or(Value::Null);
-    let is_manager = match preset { Some(x) => json!(x["maestroMode"] == true), None => m.get("isManager").cloned().unwrap_or(Value::Null) };
-    Ok(json!({ "name": name, "command": command, "icon": icon, "isManager": is_manager, "workingDirectory": dir, "roleId": role_id,
+    Ok(json!({ "name": name, "command": command, "icon": icon, "workingDirectory": dir, "roleId": role_id,
         "presetId": preset.and_then(|x| x.get("id")).filter(|v| !v.is_null()).cloned().unwrap_or(Value::Null), "monitorWithOmbro": false, "targetFloorId": floor,
         "isCrossFloor": false, "targetWorkspaceId": null, "isCrossWorkspace": false, "remoteInheritance": "manager", "accountId": null,
         "successBody": format!("Recruited {name}. Connected to {}.", m["name"].as_str().unwrap_or("undefined")) }))
@@ -222,7 +221,6 @@ mod tests {
         assert_eq!(r["workingDirectory"], "C:\\work\\src");
         assert_eq!(r["roleId"], "r");
         assert_eq!(r["presetId"], "claude");
-        assert_eq!(r["isManager"], false);
         assert_eq!(r["isCrossWorkspace"], false);
         assert_eq!(p.to_string(), before);
     }
@@ -236,7 +234,6 @@ mod tests {
         let r = handle("resolveRecruit", &p).unwrap()["result"].clone();
         assert_eq!(r["command"], "codex");
         assert_eq!(r["name"], "Maestro (2)");
-        assert_eq!(r["isManager"], true);
     }
 
     #[test]

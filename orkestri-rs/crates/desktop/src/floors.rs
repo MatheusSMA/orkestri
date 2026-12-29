@@ -558,6 +558,8 @@ mod tests {
         let tmp = Tmp::new("ork-floors-ref-");
         write(tmp.join("data/manifest.json"), json!({ "schemaVersion": 1, "workspaces": [{ "id": w, "name": written["name"], "path": format!("workspaces/{w}") }] }).to_string());
         write(tmp.join(format!("data/workspaces/{w}/workspace.json")), fixture.to_string());
+        // The modes of its terminals were started before (BUGS #670), so opening it changes nothing.
+        write(tmp.join("data/app-state.json"), json!({ "schemaVersion": 1, "type": "appState", "payload": { "terminalModesStarted": true } }).to_string());
         let (mut i, _) = open(&tmp, options(AT));
         let names = |s: &Value| s["nodes"].as_array().unwrap().iter().map(|n| { let k = st(&n["content"]["kind"]); let f = &n["content"][k]; if f["name"].is_null() { f["fileName"].clone() } else { f["name"].clone() } }).collect::<Vec<_>>();
         let ground = i.ws.get(&w).unwrap();
