@@ -21,7 +21,7 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
     /* Own (owner request 2026-11-28, BUGS #383): the theme chosen in Ajustes (or the PC's) sets these; Orkestri keeps them. */
     --ground: #12051a; --glass: 28 12 36; --glass2: 24 10 32; --glass3: 36 17 44; --accent-rgb: 226 61 111; --sel: 90 18 50;
     --accent-text: #ff8fb1; --line2: #5a3a66; --glow1: #4b1670; --glow2: #6a1036; --ink2: #e3d4ea; --soft2: #cdb9d8; --mute2: #8f7a9c;
-    --card2: #170a1e; --deep: #0d0412; --head2: #24112c;
+    --card2: #170a1e; --deep: #0d0412; --head2: #24112c; --pass: #3ddc84; --fail: #ff7043; --warn: #ffb02e;
     --ease: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.2, 1.3, .35, 1); }
   * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; background: var(--ground); overscroll-behavior: none; color: var(--ink); font-family: Geist, system-ui, -apple-system, 'Segoe UI', sans-serif; }
@@ -54,7 +54,7 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
   #sync i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
   #sync.busy { color: #f6c768; border-color: #5a4313; }
   #sync.busy i { animation: pulse 1s ease-in-out infinite; }
-  #rawBtn { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 17px; background: rgb(var(--glass) / .85); color: var(--ink2); font-size: 13px; flex-shrink: 0; }
+  #rawBtn, #modBtn { height: 34px; padding: 0 12px; border: 1px solid var(--line); border-radius: 17px; background: rgb(var(--glass) / .85); color: var(--ink2); font-size: 13px; flex-shrink: 0; }
 
   /* The screens: one shown, sliding in. */
   #stage { flex-grow: 1; position: relative; overflow: hidden; }
@@ -207,6 +207,28 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
   #portalNote:empty { display: none; }
   .prow { display: flex; gap: 8px; }
   .prow button { flex: 1; height: 44px; border-radius: 14px; border: 1px solid var(--line); background: var(--head); color: var(--ink); font-size: 13.5px; font-weight: 600; }
+  /* Own (BUGS #665): an agent's panel: the whole screen of its terminal, and small in its card on the canvas. */
+  .mod { min-height: 100%; display: flex; flex-direction: column; overflow: hidden; }
+  #modWrap .mod { border: 1px solid var(--line); border-radius: 14px; min-height: 0; }
+  .mn { position: relative; min-width: 0; flex-shrink: 0; } .mrow > .mn { flex-shrink: 1; } .mrow > .mfix { flex-shrink: 0; }
+  .mod > .mn { flex-grow: 1; }
+  .mn > svg { display: block; width: 100%; height: 100%; }
+  .mglow, .mshim { position: absolute; inset: 0; border-radius: inherit; pointer-events: none; overflow: hidden; } .mglow { overflow: visible; }
+  .mshim > i { position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgb(255 255 255 / .24), transparent); width: 35%; }
+  .c .cm { flex-grow: 1; min-height: 0; overflow: hidden; display: block; }
+  .c .cz { display: block; transform-origin: 0 0; }
+  @keyframes m-pulse { 50% { opacity: calc(var(--o, 1) * .55); } }
+  @keyframes m-blink { 0%, 49.9% { opacity: var(--o, 1); } 50%, 100% { opacity: calc(var(--o, 1) * .2); } }
+  @keyframes m-bounce { 50% { transform: translateY(-6px); } }
+  @keyframes m-float { 25% { transform: translateY(3px); } 75% { transform: translateY(-3px); } }
+  @keyframes m-shake { 12.5%, 62.5% { transform: translateX(3px); } 37.5%, 87.5% { transform: translateX(-3px); } }
+  @keyframes m-fade-in { from { opacity: 0; } }
+  @keyframes m-slide-up { from { opacity: 0; transform: translateY(14px); } }
+  @keyframes m-slide-left { from { opacity: 0; transform: translateX(18px); } }
+  @keyframes m-glow { 50% { opacity: .35; } }
+  @keyframes m-spin { to { transform: rotate(360deg); } }
+  @keyframes m-shimmer { from { left: -35%; } to { left: 100%; } }
+  @keyframes m-ping { to { transform: scale(2.6); opacity: 0; } }
   .c .li { display: flex; align-items: flex-start; gap: 6px; font-size: 11px; line-height: 1.35; color: var(--ink2); flex-shrink: 0; }
   .c .li i { margin-top: 1px; }
   .c .li i { width: 11px; height: 11px; border-radius: 3px; border: 1.5px solid var(--line2); flex-shrink: 0; }
@@ -393,6 +415,7 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
     <button class="round" data-act="back" id="backBtn" aria-label="Voltar" hidden><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 18-6-6 6-6"></path></svg></button>
     <div id="titles"><span id="title" data-act="rename"></span><span id="sub"><span class="dot" id="subDot"></span><span id="subText"></span></span></div>
     <span id="sync" hidden><i></i><span id="syncText">No PC</span></span>
+    <button id="modBtn" data-act="mod" hidden>Painel</button>
     <button id="rawBtn" data-act="raw" hidden>Tela</button>
   </div>
 
@@ -407,7 +430,7 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
 
     <section id="s-chat" class="screen" hidden>
       <div id="linked" class="scroll"></div>
-      <div class="list scroll" id="chatScroll"><div class="wrap" id="msgs"></div><div class="wrap" hidden id="rawWrap"><pre id="rawText" class="mono"></pre></div><div class="wrap" id="tasksWrap"></div></div>
+      <div class="list scroll" id="chatScroll"><div class="wrap" hidden id="modWrap"></div><div class="wrap" id="msgs"></div><div class="wrap" hidden id="rawWrap"><pre id="rawText" class="mono"></pre></div><div class="wrap" id="tasksWrap"></div></div>
       <button id="freshBtn" class="fresh" data-act="fresh" hidden>Nova resposta ↓</button>
       <div id="attached" class="scroll"></div>
       <div class="foot"><div class="pill">
@@ -627,7 +650,7 @@ function lastTwo(tail) {
 // ---- State ----------------------------------------------------------------------------------------------------------
 const flags = (() => { try { return Object.assign({ asks: true, done: true, vibrate: true, rope: true }, JSON.parse(localStorage.getItem("wireFlags") || "{}")); } catch (e) { return { asks: true, done: true, vibrate: true, rope: true }; } })();
 const S = {
-  screen: "pair", stack: [], wsList: [], kinds: [], version: "", ws: null, terms: [], term: null, scr: null, raw: false,
+  screen: "pair", stack: [], wsList: [], kinds: [], version: "", ws: null, terms: [], term: null, scr: null, raw: false, modOn: {},
   sent: {}, answered: {}, marks: new Set(), rounds: [], ms: null, online: true,
   base: null, etag: "", pending: [], inflight: [], view: { cards: [], links: [] }, seq: 0,
   zoom: 1, panX: 0, panY: 0, fitted: null, selected: null, bar: false, connectFrom: null, open: null,
@@ -833,7 +856,10 @@ function renderBar() {
   $("#subText").textContent = (["terms", "canvas"].includes(s) && wsWaits()) || subs[s] || "";
   $("#subDot").style.background = s === "chat" && t ? DOT[t.state] : S.online ? "#4fd08a" : "#6b5a73";
   $("#backBtn").hidden = !DEEP.includes(s);
-  $("#rawBtn").hidden = s !== "chat";
+  const scr = s === "chat" && S.scr && S.scr.id === S.term ? S.scr : null, panel = !!scr && modShows(S.term, scr.mod, scr.menu);
+  $("#modBtn").hidden = !scr || !scr.mod || !!scr.menu;
+  $("#modBtn").textContent = panel ? "Conversa" : "Painel";
+  $("#rawBtn").hidden = s !== "chat" || panel;
   $("#rawBtn").textContent = S.raw ? "Conversa" : "Tela";
   const sync = $("#sync");
   sync.hidden = !["canvas", "note", "list", "card"].includes(s);
@@ -925,8 +951,16 @@ function renderChat() {
   if (!rec && !hearing) $("#chatInput").placeholder = S.typing ? "Sua resposta para a pergunta…" : `Mensagem para ${t ? t.name : "o terminal"}… (@ menciona)`;
   keyed($("#attached"), S.attach[id] || [], (a) => a.key, (a) => `<span class="att ${a.path ? "" : "busy"}">${a.image ? "📷" : "📄"}<span>${esc(a.path ? a.name : "enviando " + a.name)}</span><button data-act="unattach" data-key="${esc(a.key)}" aria-label="Tirar">×</button></span>`,
     (n, old) => !old && anim(n, [{ opacity: 0, transform: "scale(.8)" }, { opacity: 1, transform: "none" }], { duration: 260 }));
-  $("#rawWrap").hidden = !S.raw; $("#msgs").hidden = S.raw;
+  const panel = !!s && modShows(id, s.mod, s.menu), modWrap = $("#modWrap");
+  modWrap.hidden = !panel; $("#rawWrap").hidden = !S.raw || panel; $("#msgs").hidden = S.raw || panel;
   if (!s) return;
+  if (panel) {
+    const html = modHtml(s.mod);
+    if (modWrap._h !== id + html) { modWrap.innerHTML = html; modWrap._h = id + html; }
+    $("#freshBtn").hidden = true;
+    renderTasks(s);
+    return;
+  }
   const sc = $("#chatScroll"), atEnd = sc.scrollTop + sc.clientHeight >= sc.scrollHeight - 60;
   renderTasks(s);
   if (S.raw) { $("#rawText").textContent = s.lines.join("\n"); if (atEnd) sc.scrollTop = sc.scrollHeight; return; }
@@ -1057,7 +1091,8 @@ async function sendChat() {
   const to = S.term, parts = partsOf(text, S.mentions[S.term] || [], files);
   input.value = ""; S.attach[S.term] = []; S.mentions[S.term] = [];
   (S.sent[S.term] ||= []).push({ text: text || files.map((a) => a.name).join(" "), at: Date.now() });
-  buzz(8); renderChat();
+  S.modOn[S.term] = false; // the answer comes in the conversation, under the panel (BUGS #665)
+  buzz(8); renderBar(); renderChat();
   const sc = $("#chatScroll"); sc.scrollTop = sc.scrollHeight;
   try { await api("/api/send", { id: S.term, text, parts }); } catch (e) { toast("Não foi: " + e.message); input.value = text; S.attach[to] = files; renderChat(); }
   setTimeout(() => poll(true), 400);
@@ -1326,12 +1361,115 @@ function linkPath(l) {
 const linkKey = (l) => [l.a, l.b].sort().join("|");
 function cardInner(c) {
   const head = `<span class="ch">${c.kind === "terminal" && c.term ? agentIcon(c.term.agent, c.term.color) : `<i class="sq" style="background:${TINT[c.kind] || "#cdb9d8"}"></i>`}<span>${esc(titleOf(c))}</span></span>`;
+  if (c.kind === "terminal" && c.term && modShows(c.term.id, c.term.mod, c.term.state === "ask")) return head + `<span class="cm"><span class="cz" style="width:${100 / U}%;height:${100 / U}%;transform:scale(${U})">${modHtml(c.term.mod)}</span></span>`;
   if (c.kind === "terminal") return head + termBody(c.term);
   // Own (owner request 2026-11-27, BUGS #338): the whole text, scrolled inside the chosen card.
   if (c.kind === "stickyNote" || c.kind === "textBlock") return head + `<span class="nb">${esc((c.text || "").slice(0, 20000))}</span>`;
   if (c.kind === "checklist") return head + `<span class="lb">${(c.items || []).map((i) => `<span class="li ${i.done ? "done" : ""}"><i></i><span>${esc(i.text.replace(MARKS, ""))}${(i.files || []).length ? " 🖼" : ""}</span></span>`).join("")}</span>`;
   // Any other kind, an extension's too: its kind's name and its text.
   return head + `<span class="ob">${esc(kindName(c.kind))}${c.text ? `<small>${esc(c.text.split("\n").slice(0, 4).join("\n"))}</small>` : ""}</span>`;
+}
+/// Own (owner request 2026-12-28, BUGS #665: "mods funcionando no celular tbm"): the panels agents keep over their
+/// terminals (`orkestri mod`), drawn as the PC does (mod_view.rs; crates/core/src/mod_reference.md) with the browser's own
+/// flex box and animations. A panel is an agent's words, maybe one of another computer: each value goes in the page only
+/// as a number, a known colour or escaped text. A question waiting for an answer shows the conversation instead.
+const MOD_KINDS = ["col", "row", "box", "text", "icon", "bar", "ring", "spark", "spinner", "dot", "space"];
+const MOD_INK = { fg: "var(--ink)", text: "var(--ink)", muted: "var(--soft)", idle: "var(--soft)", subtle: "var(--mute)", accent: "var(--accent)", pass: "var(--pass)", success: "var(--pass)",
+  fail: "var(--fail)", danger: "var(--fail)", error: "var(--fail)", warn: "var(--warn)", warning: "var(--warn)", run: "#3b82f6", info: "#3b82f6", bg: "var(--card)", card: "var(--head)", border: "var(--line)", transparent: "transparent" };
+const MOD_CSS = /^(#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|black|white|red|green|blue|purple|orange|yellow|pink|cyan|gray|grey|teal|brown|indigo|magenta|lime|navy)$/;
+const MOD_ANIM = { pulse: 1400, blink: 1400, bounce: 1400, float: 1400, shake: 600, glow: 1400, shimmer: 1400, spin: 900, ping: 1400, "fade-in": 450, "slide-up": 450, "slide-left": 450 };
+const MOD_AT = { start: "flex-start", center: "center", end: "flex-end", stretch: "stretch", between: "space-between", around: "space-around", evenly: "space-evenly", "space-between": "space-between", "space-around": "space-around", "space-evenly": "space-evenly" };
+const own = (o, k) => (typeof k === "string" && Object.prototype.hasOwnProperty.call(o, k) ? o[k] : undefined);
+const modShows = (id, mod, asked) => !!mod && !asked && (S.modOn[id] ?? mod.shown);
+function modNum(v) {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\s*-?\d*\.?\d+(px)?\s*$/.test(v) ? parseFloat(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+function modLen(v) {
+  const share = typeof v === "string" && v.match(/^\s*(\d*\.?\d+)\s*%\s*$/), n = modNum(v);
+  return share ? share[1] + "%" : n === null ? null : n + "px";
+}
+function modInk(v) {
+  const m = typeof v === "string" && v.trim().toLowerCase().match(/^([^/]+?)\s*(?:\/\s*(\d*\.?\d+))?$/);
+  if (!m) return "";
+  const c = own(MOD_INK, m[1]) || (MOD_CSS.test(m[1]) ? m[1] : "");
+  return c && m[2] !== undefined ? `color-mix(in srgb, ${c} ${Math.min(100, +m[2])}%, transparent)` : c;
+}
+const modHtml = (mod) => `<div class="mod" style="background:${modInk(mod.background) || "var(--card)"}">${modNode(mod.view, mod.icons || {}, true)}</div>`;
+function modNode(n, icons, root) {
+  n = n && typeof n === "object" ? n : {};
+  const st = (k) => (n.style && n.style[k] != null ? n.style[k] : n[k]), num = (k, d) => modNum(st(k)) ?? d;
+  const inks = (k) => (Array.isArray(st(k)) ? st(k).map(modInk).filter(Boolean) : []);
+  const kind = MOD_KINDS.find((k) => n[k] != null) || "space", ink = modInk(st("color"));
+  const css = [], add = (k, v) => { if (v !== null && v !== undefined && v !== "") css.push(k + ":" + v); };
+  let cls = "mn", inner = "", over = "";
+  // The box: its size, opacity, glow, shadow, background and border.
+  add("width", modLen(st("width"))); add("height", modLen(st("height")));
+  if (num("grow", 0) > 0) add("flex-grow", num("grow", 0));
+  const opacity = num("opacity", 1);
+  if (opacity < 1) { const o = Math.max(0, opacity); add("opacity", o); add("--o", o); }
+  if (st("radius") != null) add("border-radius", num("radius", 0) + "px");
+  const shadows = [];
+  if (num("border", 0) > 0) shadows.push(`inset 0 0 0 ${num("border", 0)}px ${modInk(st("border-color")) || "var(--line)"}`);
+  if (num("shadow", 0) > 0) shadows.push(`0 ${num("shadow", 0) * .4}px ${num("shadow", 0)}px rgb(0 0 0 / .35)`);
+  if (shadows.length) add("box-shadow", shadows.join(","));
+  const stops = inks("gradient"), dir = st("gradient-direction");
+  const deg = dir === "horizontal" || dir === "to right" ? 90 : modNum(String(dir ?? "").replace(/deg$/, "")) ?? 180;
+  if (stops.length > 1) add("background", `linear-gradient(${deg}deg,${stops.join(",")})`); else add("background", modInk(st("background")));
+  // Its animation: on the node itself, or on the part of it that moves.
+  const a = st("anim"), name = typeof a === "string" ? a : a && a.name, cycle = own(MOD_ANIM, name);
+  const once = ["fade-in", "slide-up", "slide-left"].includes(name);
+  const run = cycle && `m-${name} ${Math.max(50, modNum(a.duration) ?? cycle)}ms ${once ? "cubic-bezier(.2,.8,.2,1)" : ["spin", "shimmer"].includes(name) ? "linear" : "ease-in-out"} ${modNum(a.delay) ?? 0}ms ${once ? "both" : "infinite"}`;
+  if (run && !["glow", "shimmer", "spin", "ping"].includes(name)) add("animation", run);
+  const glow = modInk(st("glow"));
+  if (glow) over += `<i class="mglow" style="box-shadow:0 0 14px 2px ${glow}${name === "glow" ? ";animation:" + run : ""}"></i>`;
+  if (name === "shimmer") over += `<i class="mshim"><i style="animation:${run}"></i></i>`;
+  const square = (d) => { cls += " mfix"; const s = num("size", d); if (st("width") == null) add("width", s + "px"); if (st("height") == null) add("height", s + "px"); if (st("width") == null) add("align-self", "var(--at,flex-start)"); return s; };
+  if (kind === "col" || kind === "row" || kind === "box") {
+    const row = kind === "row" || st("direction") === "row", at = own(MOD_AT, st("align")) || (row ? "center" : "stretch");
+    const p = (Array.isArray(st("padding")) ? st("padding").map(modNum).filter((x) => x !== null) : [num("padding", root ? 16 : 0)]);
+    if (row) cls += " mrow";
+    add("display", "flex"); add("flex-direction", row ? "row" : "column"); add("gap", num("gap", kind === "box" ? 0 : 8) + "px");
+    add("align-items", at); add("--at", at === "stretch" ? "flex-start" : at); add("justify-content", own(MOD_AT, st("justify")));
+    if (row && st("wrap") === true) add("flex-wrap", "wrap");
+    if ([1, 2, 4].includes(p.length)) add("padding", p.map((x) => Math.max(0, x) + "px").join(" "));
+    inner = (Array.isArray(n[kind]) ? n[kind] : []).map((k) => modNode(k, icons)).join("");
+  } else if (kind === "text") {
+    const weight = st("font-weight") === "bold" ? 700 : num("font-weight", 400), side = st("text-align");
+    add("font-size", num("font-size", 13) + "px"); add("line-height", 1.4); add("font-weight", Math.min(900, Math.max(100, Math.round(weight / 100) * 100)));
+    add("color", ink || "var(--ink)"); add("text-align", side === "center" ? "center" : side === "right" || side === "end" ? "right" : "left");
+    add("white-space", "pre-wrap"); add("overflow-wrap", "anywhere");
+    if (st("font") === "mono") cls += " mono";
+    inner = esc(typeof n.text === "string" ? n.text : JSON.stringify(n.text));
+  } else if (kind === "icon") {
+    square(18); add("color", ink || "var(--ink)"); add("stroke-width", num("stroke", 2));
+    inner = (own(icons, n.icon) || "").replace(/ stroke-width="[^"]*"/, "");
+  } else if (kind === "dot") {
+    const c = modInk(n.dot) || ink || "var(--accent)";
+    square(10); add("border-radius", "50%"); add("background", c);
+    if (name === "ping") over += `<i class="mglow" style="border-radius:50%;box-shadow:0 0 0 1.5px ${c};animation:${run}"></i>`;
+  } else if (kind === "bar") {
+    // The spacer gives it the 120 px it asks for where nothing stretches it.
+    const fill = inks("fill"), r = num("radius", num("size", 8) / 2) + "px";
+    if (st("height") == null) add("height", num("size", 8) + "px");
+    add("border-radius", r); add("overflow", "hidden"); add("background", modInk(st("track")) || "color-mix(in srgb, var(--ink) 12%, transparent)");
+    inner = `<i style="display:block;width:120px"></i><i style="position:absolute;inset:0 auto 0 0;border-radius:${r};width:${Math.min(1, Math.max(0, modNum(n.bar) ?? 0)) * 100}%;background:${fill.length > 1 ? `linear-gradient(90deg,${fill.join(",")})` : ink || "var(--accent)"}"></i>`;
+  } else if (kind === "ring" || kind === "spinner") {
+    const s = square(kind === "ring" ? 48 : 20), w = num("thickness", s * .12), r = Math.max(0, (s - w) / 2), spin = kind === "spinner";
+    const share = spin ? .72 : Math.min(1, Math.max(0, modNum(n.ring) ?? 0)), track = modInk(st("track")) || (spin ? "transparent" : "color-mix(in srgb, var(--ink) 12%, transparent)");
+    const turn = spin ? "m-spin 900ms linear infinite" : name === "spin" ? run : "";
+    const arc = (c, more) => `<circle cx="${s / 2}" cy="${s / 2}" r="${r}" fill="none" stroke-width="${w}" style="stroke:${c}"${more}></circle>`;
+    inner = `<svg viewBox="0 0 ${s} ${s}"${turn ? ` style="animation:${turn}"` : ""}>${arc(track, "")}${share ? arc(ink || "var(--accent)", ` pathLength="1" stroke-dasharray="${share} 1" transform="rotate(-90 ${s / 2} ${s / 2})"`) : ""}</svg>` +
+      (typeof n.label === "string" ? `<i style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:${s * .22}px;font-weight:700;font-style:normal;color:var(--ink)">${esc(n.label)}</i>` : "");
+  } else if (kind === "spark") {
+    const v = (Array.isArray(n.spark) ? n.spark : []).map(modNum).filter((x) => x !== null), lo = Math.min(...v), span = Math.max(...v) - lo || 1, c = ink || "var(--accent)";
+    if (st("height") == null) add("height", "32px");
+    const pts = v.map((x, i) => `${(i / (v.length - 1)) * 100},${100 - ((x - lo) / span) * 100}`).join(" "), box = 'viewBox="0 0 100 100" preserveAspectRatio="none"';
+    const lay = "position:absolute;inset:0;width:100%;height:100%;overflow:visible";
+    inner = `<i style="display:block;width:120px"></i>` + (v.length < 2 ? "" : (st("area") === true ? `<svg ${box} style="${lay};-webkit-mask-image:linear-gradient(#000,transparent);mask-image:linear-gradient(#000,transparent)"><polygon points="0,100 ${pts} 100,100" style="fill:${c};fill-opacity:.25"></polygon></svg>` : "") +
+      `<svg ${box} style="${lay}"><polyline points="${pts}" fill="none" vector-effect="non-scaling-stroke" stroke-linejoin="round" style="stroke:${c};stroke-width:${num("thickness", 2)}px"></polyline></svg>`);
+  }
+  return `<div class="${cls}" style="${css.join(";")}">${over}${inner}</div>`;
 }
 /// Own (owner request 2026-11-27, BUGS #379): what a terminal's card shows on the canvas: its conversation as the chat
 /// reads it (what was asked, what the agent said, its tools folded), a question or the work going on at the end.
@@ -1970,7 +2108,7 @@ const SWITCHES = [["asks", "Avisar quando um agente perguntar", "A notificação
 // follows the PC's. Its colours come from /api/themes and set the page's colour variables; Orkestri keeps the page's own.
 let themes = null, themesAt = 0;
 let themePick = (() => { try { return localStorage.getItem("wireTheme") || ""; } catch (e) { return ""; } })();
-const THEME_VARS = ["--ground", "--glass", "--glass2", "--glass3", "--accent", "--accent-rgb", "--sel", "--accent-text", "--ink", "--ink2", "--soft", "--soft2", "--mute", "--mute2", "--card", "--card2", "--deep", "--head", "--head2", "--line", "--line2", "--glow1", "--glow2"];
+const THEME_VARS = ["--ground", "--glass", "--glass2", "--glass3", "--accent", "--accent-rgb", "--sel", "--accent-text", "--ink", "--ink2", "--soft", "--soft2", "--mute", "--mute2", "--card", "--card2", "--deep", "--head", "--head2", "--line", "--line2", "--glow1", "--glow2", "--pass", "--fail", "--warn"];
 const rgbOf = (h) => { h = String(h || "").replace("#", ""); if (h.length < 6) h = h.split("").map((c) => c + c).join(""); return [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) || 0); };
 async function loadThemes() {
   themesAt = Date.now();
@@ -1991,7 +2129,8 @@ function applyTheme() {
     "--soft": c.fg_muted, "--soft2": c.fg_muted, "--mute": c.fg_subtle, "--mute2": c.fg_subtle, "--card": c.bg, "--card2": c.bg, "--deep": c.background,
     "--head": c.bg_elevated, "--head2": c.bg_elevated, "--line": c.border, "--line2": c.border_strong,
     "--glow1": `color-mix(in srgb, ${a} 38%, transparent)`, "--glow2": `color-mix(in srgb, ${c.link_active || a} 28%, transparent)` };
-  for (const k in set) st.setProperty(k, set[k]);
+  Object.assign(set, { "--pass": c.success, "--fail": c.destructive, "--warn": c.warning });
+  for (const k in set) if (set[k]) st.setProperty(k, set[k]);
   meta.content = c.background.slice(0, 7);
 }
 function pickTheme(key) {
@@ -2076,6 +2215,7 @@ const ACT = {
   portalReload: async () => { const c = cardOf(S.open); if (!c) return; try { await api("/api/portal-reload", { id: c.id }); toast("Recarregando no PC."); } catch (e) { toast("O portal não está aberto no PC."); } },
   portalOpen: () => { const c = cardOf(S.open); if (c && /^https?:/.test(c.text || "")) window.open(c.text, "_blank"); },
   tab: (t) => tab(t.dataset.tab), back, raw: () => { S.raw = !S.raw; renderBar(); renderChat(); },
+  mod: () => { const on = !modShows(S.term, S.scr && S.scr.mod, false), sc = $("#chatScroll"); S.modOn[S.term] = on; buzz("tick"); renderBar(); renderChat(); sc.scrollTop = on ? 0 : sc.scrollHeight; },
   pickWs: (t) => { if (S.ws !== t.dataset.id) { pickWs(t.dataset.id); buzz(6); } },
   openTerm: (t) => openTerm(t.dataset.id), openCard: (t) => openCard(t.dataset.id),
   stopTask: (t) => stopTask(t.dataset.id),

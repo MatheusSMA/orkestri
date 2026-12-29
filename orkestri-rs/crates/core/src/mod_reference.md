@@ -1,7 +1,7 @@
 # orkestri mod: the view library
 
 `orkestri mod 'JSON'` (or `--file panel.json`) draws your panel over your terminal. Orkestri draws it natively: no web
-page, no HTML. Each call replaces the whole panel. `orkestri mod off` removes it.
+page, no HTML. Each call replaces the whole panel. `orkestri mod off` removes it. The person's phone shows the same panel.
 
 ## Two ways to write a panel
 

@@ -683,8 +683,13 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             // Own (BUGS #330): the question it waits on, as buttons.
             let menu = menu_of(app, &id).map(|m| json!({ "question": m.question, "at": m.at,
                 "choices": m.choices.iter().map(|c| json!({ "label": c.0, "detail": c.1 })).collect::<Vec<_>>() }));
+            // Own (BUGS #665): the panel its agent keeps over it (`orkestri mod`).
+            let panel = app.store.state.workspaces.iter().find_map(|w| {
+                let t = w["nodes"].as_array()?.iter().map(|n| &n["content"]["terminal"]).find(|t| t["id"] == id.as_str())?;
+                Some(panel(app, w["id"].as_str()?, t))
+            });
             // Own (BUGS #489): its sub-agents and background shells, as the desktop's tasks tab lists them.
-            ok(json!({ "lines": lines[start..], "working": working, "menu": menu, "tasks": crate::tasks::for_phone(&id) }))
+            ok(json!({ "lines": lines[start..], "working": working, "menu": menu, "tasks": crate::tasks::for_phone(&id), "mod": panel }))
         }
         // Own (owner request 2026-12-02, BUGS #491): a sub-agent or background shell stopped from the phone.
         "/api/task-stop" => {
@@ -799,6 +804,18 @@ fn terminal_of(app: &App, ui: &egui::Ui, t: &Value) -> Value {
         "question": menu.and_then(|m| m.question.iter().rev().find(|l| !l.trim().is_empty()).cloned()) })
 }
 
+/// Own (owner request 2026-12-28, BUGS #665: "mods funcionando no celular tbm"): the panel terminal `t` shows (its own or
+/// its role's), for the phone's page to draw; `shown`: whether the PC shows it now or the person put it away there.
+fn panel(app: &App, ws: &str, t: &Value) -> Value {
+    let panel = crate::cards::terminal::panel_of(app, ws, t);
+    if !panel.is_object() {
+        return Value::Null;
+    }
+    let mut out = crate::mod_view::for_phone(&panel);
+    out["shown"] = json!(t["modHidden"] != true);
+    out
+}
+
 /// Own (BUGS #335): what the phone's copy of card `n` holds that its node does not: a terminal's state and screen, a
 /// note's text (the desktop's editor's while it is open there, else its file).
 fn live(app: &mut App, ui: &egui::Ui, ws: &str, n: &Value) -> Value {
@@ -806,6 +823,7 @@ fn live(app: &mut App, ui: &egui::Ui, ws: &str, n: &Value) -> Value {
         Some("terminal") => {
             let mut term = terminal_of(app, ui, &n["content"]["terminal"]);
             term["chat"] = recent_chat(app, ws, n["content"]["terminal"]["id"].as_str().unwrap_or_default());
+            term["mod"] = panel(app, ws, &n["content"]["terminal"]);
             json!({ "term": term })
         }
         Some("stickyNote") => {

@@ -19,16 +19,17 @@ pub fn known(name: &str) -> Option<&'static str> {
     GLYPHS.iter().find(|(n, _)| *n == name).map(|(n, _)| *n)
 }
 
-fn svg_of(name: &str, stroke: f32) -> Option<String> {
+/// Glyph `name` as an SVG in the ink `ink` (`currentColor` in a page).
+pub fn svg_of(name: &str, stroke: f32, ink: &str) -> Option<String> {
     let file = GLYPHS.iter().find(|(n, _)| *n == name)?.1;
     let start = file.find("<svg")?;
     let inner = &file[start + file[start..].find('>')? + 1..file.rfind("</svg>")?];
-    let fill = stated(file, "fill").unwrap_or("none").replace("currentColor", "#fff");
-    let stroke_color = stated(file, "stroke").unwrap_or("currentColor").replace("currentColor", "#fff");
+    let fill = stated(file, "fill").unwrap_or("none").replace("currentColor", ink);
+    let stroke_color = stated(file, "stroke").unwrap_or("currentColor").replace("currentColor", ink);
     Some(format!(
-        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{}" fill="{fill}" stroke="{stroke_color}" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round" color="#fff">{}</svg>"##,
+        r##"<svg xmlns="http://www.w3.org/2000/svg" viewBox="{}" fill="{fill}" stroke="{stroke_color}" stroke-width="{stroke}" stroke-linecap="round" stroke-linejoin="round" color="{ink}">{}</svg>"##,
         stated(file, "viewBox").unwrap_or("0 0 24 24"),
-        inner.replace("currentColor", "#fff"),
+        inner.replace("currentColor", ink),
     ))
 }
 
@@ -67,7 +68,7 @@ impl Glyphs {
         let px = size * ppp;
         let key = (name.to_owned(), (px * 100.0) as u32, (fx * 8.0) as u32, (fy * 8.0) as u32, (stroke * 100.0) as u32);
         let texture = self.0.entry(key).or_insert_with(|| {
-            let tree = usvg::Tree::from_str(&svg_of(name, stroke)?, &usvg::Options::default()).ok()?;
+            let tree = usvg::Tree::from_str(&svg_of(name, stroke, "#fff")?, &usvg::Options::default()).ok()?;
             let (w, h) = ((px + fx).ceil() as u32 + 1, (px + fy).ceil() as u32 + 1);
             let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
             let scale = px / tree.size().width();

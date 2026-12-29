@@ -25,6 +25,7 @@ outside a bullet list, or an extension bullet without its id.
 ### New
 - Notes have shortcuts for whole lines. Alt+↑ and Alt+↓ move the line, or all the lines selected, with what is under them. Shift+Alt+↑ and Shift+Alt+↓ duplicate them, and so does Ctrl+D. Ctrl+Shift+K deletes them.
 - The terminals a Maestro calls, and the ones called from the `@` menu, line up in the shape you choose: a column going down, a row, a grid or a circle. They go past what is already on the canvas and take again the place of one that left. A new option gives them all the default size of terminals. Settings › General › Canvas › Item defaults › Terminals.
+- The panels agents keep over their terminals (`orkestri mod`, such as DevOps Review's) now show on the phone, with their colours, charts and animations: in the terminal, with a button to go to the conversation and back, and in its card on the canvas.
 
 ### Fixes
 - A numbered list in a note keeps its numbers in order when an item is moved to the top.

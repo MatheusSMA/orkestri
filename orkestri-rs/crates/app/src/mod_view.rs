@@ -31,7 +31,7 @@ struct Cx<'a> {
 /// values kept under it.
 pub fn paint(ui: &egui::Ui, glyphs: &mut Glyphs, t: Theme, rect: Rect, z: f32, panel: &Value, key: Id) {
     let painter = ui.painter_at(rect.intersect(ui.clip_rect()));
-    let view = if panel["view"].is_object() { panel["view"].clone() } else { legacy(panel) };
+    let view = view_of(panel);
     let now = ui.input(|i| i.time);
     let born_id = key.with(("born", ork_core::hex(&<sha2::Sha256 as sha2::Digest>::digest(view.to_string()))));
     let born = ui.data_mut(|d| *d.get_temp_mut_or_insert_with(born_id, || now));
@@ -52,6 +52,26 @@ pub fn paint(ui: &egui::Ui, glyphs: &mut Glyphs, t: Theme, rect: Rect, z: f32, p
     if cx.moving {
         ui.ctx().request_repaint();
     }
+}
+
+fn view_of(panel: &Value) -> Value {
+    if panel["view"].is_object() { panel["view"].clone() } else { legacy(panel) }
+}
+
+/// Own (owner request 2026-12-28, BUGS #665): `panel` for the phone, whose page draws the same nodes in CSS (wire.html
+/// `modNode`): its view, its background, and the glyphs it names as SVGs (only the app's own: the page puts them in as
+/// they are).
+pub fn for_phone(panel: &Value) -> Value {
+    fn glyphs(n: &Value, into: &mut serde_json::Map<String, Value>) {
+        if let Some(name) = n["icon"].as_str() && let Some(svg) = glyph::svg_of(name, 2.0, "currentColor") {
+            into.insert(name.to_owned(), json!(svg));
+        }
+        children(n).iter().for_each(|k| glyphs(k, into));
+    }
+    let view = view_of(panel);
+    let mut icons = serde_json::Map::new();
+    glyphs(&view, &mut icons);
+    json!({ "view": view, "background": panel["background"], "icons": icons })
 }
 
 /// The panels of BUGS #566 as a view: the title, the tiles (a state each), the progress bar, the text in a box, the list.
@@ -540,6 +560,18 @@ mod tests {
     }
 
     const REFERENCE: &str = include_str!("../../core/src/mod_reference.md");
+
+    // BUGS #665: the phone gets the same view, with the app's own glyphs and no other markup; its page knows every kind.
+    #[test]
+    fn the_phone_gets_the_view_and_its_glyphs() {
+        let p = super::for_phone(&json!({ "background": "card", "view": { "col": [{ "row": [{ "icon": "shield-check" }, { "icon": "<img onerror=x>" }] }] } }));
+        assert_eq!((p["background"].as_str(), p["icons"].as_object().unwrap().len()), (Some("card"), 1));
+        assert!(p["icons"]["shield-check"].as_str().is_some_and(|s| s.starts_with("<svg") && s.contains("currentColor")));
+        assert!(super::for_phone(&json!({ "title": "Um", "progress": 0.5 }))["view"]["col"].is_array(), "a first panel reads as a view");
+        let page = include_str!("wire.html");
+        let known = page.lines().find(|l| l.starts_with("const MOD_KINDS")).unwrap();
+        assert!(super::KINDS.iter().all(|k| known.contains(&format!("\"{k}\""))), "{known}");
+    }
 
     #[test]
     fn the_reference_names_every_kind_of_node() {
