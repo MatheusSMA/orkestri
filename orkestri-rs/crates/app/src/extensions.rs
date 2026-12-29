@@ -638,6 +638,9 @@ fn follow_windows(app: &mut App) {
         if let Some((ws, floor)) = &w.seen {
             let deleted = match workspaces.iter().find(|x| x["id"] == ws.as_str()) {
                 None => true,
+                // Own (BUGS #435, #666): resting, its programs end too, whoever put it to rest (this window, the phone, another
+                // computer).
+                Some(x) if x["isUnloaded"] == true => true,
                 Some(x) => x["activeFloorId"] == *floor && !x["nodes"].as_array().is_some_and(|n| n.iter().any(|n| n["id"] == w.node.as_str())),
             };
             if deleted {

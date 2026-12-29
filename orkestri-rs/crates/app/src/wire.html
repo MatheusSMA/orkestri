@@ -46,6 +46,7 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
   .round { width: 40px; height: 40px; border: 1px solid var(--line); border-radius: 20px; background: rgb(var(--glass) / .85); color: var(--ink); display: flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; }
   #titles { flex-grow: 1; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
   #title { font-size: 21px; font-weight: 700; letter-spacing: -.01em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; outline: none; border-radius: 6px; }
+  #title.opens::after { content: " ▾"; font-size: 14px; color: var(--mute); }
   #title[contenteditable="true"] { white-space: normal; background: rgb(var(--glass) / .85); box-shadow: 0 0 0 1px var(--accent); padding: 0 4px; }
   #sub { font-size: 12.5px; color: var(--soft); display: flex; align-items: center; gap: 6px; white-space: nowrap; overflow: hidden; }
   #subText { overflow: hidden; text-overflow: ellipsis; }
@@ -90,6 +91,15 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
   .term { text-align: left; border: 1px solid var(--line); border-radius: 14px; background: var(--card); color: var(--ink); padding: 0; overflow: hidden; display: flex; flex-direction: column; width: 100%; }
   .term .h { height: 32px; padding: 0 12px; background: var(--head); border-bottom: 1px solid var(--line); display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
   .term .h .n { flex-grow: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .team { text-align: left; min-height: 40px; border: 0; background: transparent; color: var(--ink2); padding: 0 8px; margin-top: -6px; display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; }
+  .team svg { transition: transform .25s var(--ease); flex-shrink: 0; }
+  .team.open svg { transform: rotate(90deg); }
+  .team .hot { color: var(--accent-text); }
+  .kid { box-shadow: -2px 0 0 var(--line2); }
+  .off .b, .off .h .n { opacity: .6; }
+  .resting { border: 1px solid var(--line); border-radius: 18px; background: var(--card); padding: 14px; display: flex; align-items: center; gap: 12px; font-size: 14.5px; }
+  .resting span { flex-grow: 1; min-width: 0; }
+  .resting button { height: 38px; padding: 0 16px; border: 0; border-radius: 19px; background: var(--accent); color: #fff; font-size: 14px; font-weight: 600; flex-shrink: 0; }
   .maestro { font-size: 11px; color: #f0b44c; font-weight: 600; }
   .state { height: 20px; padding: 0 8px; border-radius: 10px; font-size: 11px; font-weight: 700; display: flex; align-items: center; text-transform: uppercase; white-space: nowrap; }
   .term .b { padding: 9px 12px 11px; font-size: 12px; line-height: 1.5; color: var(--soft2); display: flex; flex-direction: column; min-height: 47px; }
@@ -423,6 +433,7 @@ second later ("Enviando…" → "No PC") as the same store calls the desktop can
     <section id="s-terms" class="screen" hidden>
       <div class="list scroll"><div class="wrap">
         <div class="chips scroll" id="spaces"></div>
+        <div id="restBox"></div>
         <div id="waitingBox"></div>
         <div id="termList" style="display: flex; flex-direction: column; gap: 10px"></div>
       </div></div>
@@ -654,7 +665,7 @@ const S = {
   sent: {}, answered: {}, marks: new Set(), rounds: [], ms: null, online: true,
   base: null, etag: "", pending: [], inflight: [], view: { cards: [], links: [] }, seq: 0,
   zoom: 1, panX: 0, panY: 0, fitted: null, selected: null, bar: false, connectFrom: null, open: null,
-  presets: [], groups: [], attach: {}, mentions: {}, link: null,
+  presets: [], groups: [], teams: new Set(), attach: {}, mentions: {}, link: null,
   draw: false, pen: "#FF2D55", drawn: [],
 };
 const away = !/^(\d+\.){3}\d+$|^localhost$|^\[/.test(location.hostname);
@@ -739,12 +750,13 @@ const titleOf = (c) => (c && c.title) || kindName(c && c.kind);
 // The state chips: [fill, ink], dots.
 const CHIP = { ask: [ACCENT, "#ffffff"], working: ["#5a4313", "#f6c768"], ready: ["#173d2a", "#6fe0a2"], fresh: ["#1d2f3d", "#8fd0ff"], idle: ["#33283a", "#b7a2c2"], stopped: ["#33283a", "#b7a2c2"] };
 const DOT = { ask: ACCENT, working: "#f0b44c", ready: "#4fd08a", fresh: "#8fd0ff", idle: "#6b5a73", stopped: "#6b5a73" };
-const stateWord = (t) => (t.state === "ask" ? "pergunta" : t.label || t.state);
+const stateWord = (t) => (t.state === "ask" ? "pergunta" : t.off ? "desligado" : t.label || t.state);
 const ICON = {
   term: (c) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 11 2-2-2-2"></path><path d="M11 13h4"></path><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg>`,
   chev: (c) => `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m9 18 6-6-6-6"></path></svg>`,
   bot: (c) => `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 8V4H8"></path><rect width="16" height="12" x="4" y="8" rx="2"></rect><path d="M2 14h2"></path><path d="M20 14h2"></path><path d="M15 13v2"></path><path d="M9 13v2"></path></svg>`,
   check: (c, s = 14, w = 2.4) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="${w}" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 6 9 17l-5-5"></path></svg>`,
+  moon: (c, s = 13) => `<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="${c}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-label="desligado" style="vertical-align:-2px;flex-shrink:0"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"></path></svg>`,
   ask: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"></circle><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"></path><path d="M12 17h.01"></path></svg>`,
   terms: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m7 11 2-2-2-2"></path><path d="M11 13h4"></path><rect width="18" height="18" x="3" y="3" rx="2"></rect></svg>`,
   canvas: `<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect width="7" height="9" x="3" y="3" rx="1"></rect><rect width="7" height="5" x="14" y="3" rx="1"></rect><rect width="7" height="9" x="14" y="12" rx="1"></rect><rect width="7" height="5" x="3" y="16" rx="1"></rect></svg>`,
@@ -827,7 +839,25 @@ function tab(name) { if (S.screen !== name) buzz("tick"); S.stack = []; S.select
 
 function wsName(id) { return (S.wsList.find((w) => w.id === id) || {}).name || ""; }
 // Own (owner request 2026-12-24, BUGS #658): a workspace of another computer connected to the PC, with that computer's name.
-const wsChip = (w) => `<button class="wchip ${w.id === S.ws ? "on" : ""}" data-act="pickWs" data-id="${esc(w.id)}"${w.offline ? ' style="opacity:.55"' : ""}>${esc(w.name)}${w.host ? ` <small>· ${esc(w.host)}</small>` : ""}</button>`;
+const wsChip = (w) => `<button class="wchip ${w.id === S.ws ? "on" : ""}" data-act="pickWs" data-id="${esc(w.id)}"${w.offline ? ' style="opacity:.55"' : ""}>${w.off ? ICON.moon("currentColor") + " " : ""}${esc(w.name)}${w.host ? ` <small>· ${esc(w.host)}</small>` : ""}</button>`;
+/// Own (owner request 2026-12-28, BUGS #666: "a habilidade de ligar tambem, no celular tambem, ligar e desligar"): a
+/// terminal (its card), or the whole workspace, turned on or off on the PC it runs on.
+async function power(ws, id, on, name) {
+  buzz(on ? "success" : "delete");
+  try {
+    const r = await api("/api/ops", { workspace: ws, ops: [id ? { op: "power", id, on } : { op: "power", on }] });
+    toast(r.errors.length ? "O PC não fez: " + r.errors[0].error : `${on ? "Ligando" : "Desligando"} ${name}…`);
+  } catch (e) { if (e.message !== "code") toast("Não foi: " + e.message); }
+  lastWsList = 0;
+  setTimeout(() => poll(true), 900);
+}
+/// The workspace chosen, pressed again or held: its rest.
+function wsMenu(id) {
+  const w = S.wsList.find((x) => x.id === id);
+  if (!w) return;
+  openSheet(w.name, [w.off ? { label: "Acordar o espaço", sub: "Liga de novo os terminais dele", run: () => power(id, null, true, w.name) }
+    : { label: "Descansar o espaço", sub: "Para todos os terminais dele até você acordar", danger: true, icon: ICON.moon("currentColor", 17), run: () => power(id, null, false, w.name) }]);
+}
 /// What the workspace of another computer waits for while it is not here yet; "" when it is.
 function wsWaits() {
   const w = S.wsList.find((x) => x.id === S.ws);
@@ -852,6 +882,7 @@ function renderBar() {
     note: "Nota", list: "Checklist", card: open ? kindName(open.kind) : "", lead: "Vê todos os terminais", settings: `Orkestri ${S.version}` };
   const title = $("#title");
   if (title.contentEditable !== "true") title.textContent = titles[s] || "";
+  title.classList.toggle("opens", s === "chat" && !!t);
   title.style.cursor = ["note", "list", "card"].includes(s) && open && open.kind !== "textBlock" ? "text" : "";
   $("#subText").textContent = (["terms", "canvas"].includes(s) && wsWaits()) || subs[s] || "";
   $("#subDot").style.background = s === "chat" && t ? DOT[t.state] : S.online ? "#4fd08a" : "#6b5a73";
@@ -900,6 +931,8 @@ function renderTabs() {
 // ---- Terminais ------------------------------------------------------------------------------------------------------
 function renderTerms() {
   keyed($("#spaces"), S.wsList, (w) => w.id, wsChip);
+  const rest = S.wsList.filter((w) => w.id === S.ws && w.off);
+  keyed($("#restBox"), rest, (w) => w.id, (w) => `<div class="resting">${ICON.moon("currentColor", 20)}<span>${esc(w.name)} está descansando</span><button data-act="wake" data-id="${esc(w.id)}">Acordar</button></div>`);
   const ask = S.terms.find((t) => t.state === "ask");
   keyed($("#waitingBox"), ask ? [ask] : [], (t) => t.id, (t) => `<button class="waiting" data-act="openTerm" data-id="${esc(t.id)}"><span class="ic">${ICON.ask}</span>
     <span style="flex-grow:1;min-width:0"><b>${esc(t.name)} está esperando você</b><small>${t.question ? esc(t.question) + " " : ""}Toque para responder.</small></span></button>`,
@@ -911,24 +944,48 @@ function renderTerms() {
   // with its terminals of this workspace, the others after; an empty group shows so a terminal can be put in it.
   const ids = new Set(list.map((t) => t.id)), placed = new Set();
   const rows = [];
+  // Own (owner request 2026-12-28, BUGS #668): a terminal called by another is folded inside it, wherever that one is;
+  // one the person put in another group stays there.
+  const groupOf = (id) => S.groups.find((gr) => (!gr.ws || gr.ws === S.ws) && gr.terms.includes(id));
+  const boss = new Map(list.filter((t) => t.by && ids.has(t.by) && t.by !== t.id && (!groupOf(t.id) || groupOf(t.id) === groupOf(t.by))).map((t) => [t.id, t.by]));
+  const kidsOf = (id) => list.filter((t) => boss.get(t.id) === id), shown = new Set();
+  const under = (id, seen = new Set()) => kidsOf(id).flatMap((k) => (seen.has(k.id) ? [] : (seen.add(k.id), [k, ...under(k.id, seen)])));
+  const add = (id, depth) => {
+    if (shown.has(id)) return;
+    shown.add(id);
+    rows.push({ k: "t:" + id, t: list.find((t) => t.id === id), depth });
+    const kids = kidsOf(id);
+    if (!kids.length) return;
+    const open = S.teams.has(id);
+    rows.push({ k: "k:" + id, team: id, open, depth, all: under(id) });
+    open ? kids.forEach((k) => add(k.id, depth + 1)) : under(id).forEach((k) => shown.add(k.id));
+  };
+  // Those with nobody over them; a ring (each called by another) starts at any of its own.
+  const heads = (l) => { l.filter((id) => !boss.has(id)).forEach((id) => add(id, 0)); };
   for (const gr of S.groups.filter((g) => !g.ws || g.ws === S.ws)) {
     const mine = gr.terms.filter((id) => ids.has(id) && !placed.has(id));
     if (gr.terms.length && !mine.length) continue;
     mine.forEach((id) => placed.add(id));
     rows.push({ k: "g:" + gr.id, group: gr, n: mine.length });
-    if (gr.open) mine.forEach((id) => rows.push({ k: "t:" + id, t: list.find((t) => t.id === id) }));
+    if (gr.open) heads(mine); else mine.forEach((id) => { shown.add(id); under(id).forEach((k) => shown.add(k.id)); });
   }
   const loose = list.filter((t) => !placed.has(t.id));
   if (S.groups.some((g) => !g.ws || g.ws === S.ws) && loose.length) rows.push({ k: "g:none", group: { id: "", name: "Sem grupo", open: true }, n: loose.length });
-  loose.forEach((t) => rows.push({ k: "t:" + t.id, t }));
+  heads(loose.map((t) => t.id));
+  list.forEach((t) => add(t.id, 0));
   rows.push({ k: "new", add: true });
   keyed(box, rows, (r) => r.k, (r) => {
     if (r.add) return `<button class="newgroup" data-act="newGroup">+ Novo grupo <small style="color:var(--mute)">· segure um terminal para pôr num grupo</small></button>`;
     if (r.group) return `<div class="ghead ${r.group.open ? "open" : ""}"><button class="ghead ${r.group.open ? "open" : ""}" style="padding:0" data-act="foldGroup" data-id="${esc(r.group.id)}">${r.group.id ? ICON.chev("#c4afcf").replace("<svg", '<svg class="chev"') : ""}<span class="n">${esc(r.group.name)}</span><span style="color:var(--mute)">${r.n}</span></button>${r.group.id ? `<button class="more" data-act="groupMenu" data-id="${esc(r.group.id)}" aria-label="Grupo">⋯</button>` : ""}</div>`;
+    const pad = r.depth ? ` style="margin-left:${Math.min(r.depth, 4) * 16}px;width:auto"` : "";
+    if (r.team) {
+      const n = (s) => r.all.filter((t) => t.state === s).length, on = n("working"), asks = n("ask");
+      return `<button class="team ${r.open ? "open" : ""}"${pad} data-act="foldTeam" data-id="${esc(r.team)}">${ICON.chev("currentColor")}<span>${r.all.length} ${r.all.length === 1 ? "recrutado" : "recrutados"}${on ? ` · ${on} trabalhando` : ""}${asks ? ` · <span class="hot">${asks} ${asks === 1 ? "pergunta" : "perguntas"}</span>` : ""}</span></button>`;
+    }
     const t = r.t;
     const [l1, l2] = lastTwo(t.tail), [fill, ink] = CHIP[t.state] || CHIP.idle;
-    return `<button class="term" data-act="openTerm" data-id="${esc(t.id)}"><span class="h">${agentIcon(t.agent, t.color)}<span class="n">${esc(t.name || "Terminal")}</span>${t.maestro ? `<span class="maestro">MAESTRO</span>` : ""}
-      <span class="state" data-l="${esc(t.state)}" style="background:${fill};color:${ink}">${esc(stateWord(t))}</span></span>
+    return `<button class="term ${r.depth ? "kid" : ""} ${t.off ? "off" : ""}"${pad} data-act="openTerm" data-id="${esc(t.id)}"><span class="h">${agentIcon(t.agent, t.color)}<span class="n">${esc(t.name || "Terminal")}</span>${t.maestro ? `<span class="maestro">MAESTRO</span>` : ""}
+      <span class="state" data-l="${esc(t.state)}" style="background:${fill};color:${ink}">${t.off ? ICON.moon("currentColor", 11) + " " : ""}${esc(stateWord(t))}</span></span>
       <span class="b mono"><span>${esc(l1) || "&nbsp;"}</span><span>${esc(l2) || "&nbsp;"}</span></span></button>`;
   }, (n, old) => {
     // A state that changed cross-fades its chip; a new terminal slides in.
@@ -979,6 +1036,7 @@ function renderChat() {
   const answered = S.answered[id];
   if (s.menu) items.push({ k: "ask", key: "ask:" + s.menu.question.join("|") + s.menu.choices.map((c) => c.label).join("|"), menu: s.menu });
   else if (answered && Date.now() - answered.at < 30000) items.push({ k: "answer", key: "answer:" + answered.at, text: "Você respondeu: " + answered.label });
+  if (t && t.off) items.push({ k: "off", key: "off" });
   if (s.working && !s.menu) items.push({ k: "working", key: "working", text: list.length && list[list.length - 1].k === "me" ? "pensando" : `${t ? t.name : "O agente"} está trabalhando` });
   const first = !$("#msgs").children.length;
   keyed($("#msgs"), items, (m) => m.key, (m) => {
@@ -1000,6 +1058,7 @@ function renderChat() {
       return `<div class="ask"><span class="k">Pergunta</span><span class="q">${esc(title)}</span>${code ? `<code class="mono">${esc(code)}</code>` : ""}` +
         m.menu.choices.map((c, i) => `<button class="choice ${i === m.menu.at ? "on" : ""} ${S.typing && S.typing.term === S.term && S.typing.pick === i ? "on" : ""}" data-act="${WORDS.test(c.label) ? "chooseWords" : "choose"}" data-pick="${i}"><b>${i + 1}.</b><span>${esc(c.label)}${c.detail ? `<small>${esc(c.detail)}</small>` : ""}</span></button>`).join("") + `</div>`;
     }
+    if (m.k === "off") return `<div class="resting">${ICON.moon("currentColor", 20)}<span>Terminal desligado</span><button data-act="wakeTerm" data-id="${esc(id)}">Ligar</button></div>`;
     if (m.k === "answer") return `<div class="answered">${ICON.check("#4fd08a")}${esc(m.text)}</div>`;
     return `<div class="working"><i></i><i></i><i></i><span>${esc(m.text)}</span></div>`;
   }, (n, old) => !old && !first && anim(n, [{ opacity: 0, transform: "translateY(8px)" }, { opacity: 1, transform: "none" }], { duration: 280 }));
@@ -2012,7 +2071,19 @@ function groupMenu(id) {
     { label: "Desagrupar", sub: "Os terminais ficam; só saem do grupo (no PC também)", danger: true, run: () => { gr.terms = []; saveGroups(); } },
   ], { placeholder: "Nome do grupo", value: gr.name });
 }
+// Own (owner request 2026-12-28, BUGS #666, #667): a terminal held in the list, or its name pressed in the conversation:
+// its name, on or off, its group.
 function termMenu(termId) {
+  const t = S.terms.find((x) => x.id === termId);
+  if (!t) return;
+  openSheet(t.name, [
+    { label: "Renomear…", run: () => setTimeout(() => openSheet("Nome do terminal", [{ label: "Salvar", needs: true, run: (name) => { if (name !== t.name) { edit({ op: "rename", id: t.card, name }); t.name = name; render(); } } }], { placeholder: "Nome do terminal", value: t.name }), 240) },
+    { label: "Grupo…", run: () => setTimeout(() => termGroup(termId), 240) },
+    t.off ? { label: "Ligar", icon: ICON.terms, run: () => power(t.workspaceId, t.card, true, t.name) }
+      : { label: "Desligar", sub: "Para o programa; ao ligar de novo, começa uma conversa nova", danger: true, icon: ICON.moon("currentColor", 17), run: () => power(t.workspaceId, t.card, false, t.name) },
+  ]);
+}
+function termGroup(termId) {
   const t = S.terms.find((x) => x.id === termId);
   if (!t) return;
   const now = S.groups.find((gr) => gr.terms.includes(termId));
@@ -2020,15 +2091,15 @@ function termMenu(termId) {
   openSheet(`${t.name}: grupo`, S.groups.filter((gr) => gr !== now && (!gr.ws || gr.ws === t.workspaceId)).map((gr) => ({ label: gr.name, sub: `${gr.terms.length} terminais`, run: () => put(gr) }))
     .concat([{ label: "Novo grupo…", run: () => setTimeout(() => newGroup(put), 240) }], now ? [{ label: `Tirar de ${now.name}`, danger: true, run: () => put(null) }] : []));
 }
-// A terminal held down in the list: its group.
-{
+// A terminal held down in the list, or a workspace in its row: its menu.
+for (const [box, what, menu] of [["#termList", ".term", termMenu], ["#spaces", ".wchip", wsMenu]]) {
   let held = null;
-  const list = $("#termList");
+  const list = $(box);
   list.addEventListener("pointerdown", (e) => {
-    const b = e.target.closest(".term");
+    const b = e.target.closest(what);
     if (!b) return;
     const h = { at: { x: e.clientX, y: e.clientY }, fired: false };
-    h.timer = setTimeout(() => { h.fired = true; buzz(18); termMenu(b.dataset.id); }, 480);
+    h.timer = setTimeout(() => { h.fired = true; buzz(18); menu(b.dataset.id); }, 480);
     held = h;
   });
   const off = (e) => { if (held && (e.type !== "pointermove" || Math.hypot(e.clientX - held.at.x, e.clientY - held.at.y) > 8)) clearTimeout(held.timer); };
@@ -2216,7 +2287,9 @@ const ACT = {
   portalOpen: () => { const c = cardOf(S.open); if (c && /^https?:/.test(c.text || "")) window.open(c.text, "_blank"); },
   tab: (t) => tab(t.dataset.tab), back, raw: () => { S.raw = !S.raw; renderBar(); renderChat(); },
   mod: () => { const on = !modShows(S.term, S.scr && S.scr.mod, false), sc = $("#chatScroll"); S.modOn[S.term] = on; buzz("tick"); renderBar(); renderChat(); sc.scrollTop = on ? 0 : sc.scrollHeight; },
-  pickWs: (t) => { if (S.ws !== t.dataset.id) { pickWs(t.dataset.id); buzz(6); } },
+  pickWs: (t) => { if (S.ws !== t.dataset.id) { pickWs(t.dataset.id); buzz(6); } else wsMenu(t.dataset.id); },
+  wake: (t) => power(t.dataset.id, null, true, wsName(t.dataset.id)), wakeTerm: (t) => { const x = S.terms.find((x) => x.id === t.dataset.id); if (x) power(x.workspaceId, x.card, true, x.name); },
+  foldTeam: (t) => { const id = t.dataset.id; S.teams.has(id) ? S.teams.delete(id) : S.teams.add(id); buzz(6); renderTerms(); },
   openTerm: (t) => openTerm(t.dataset.id), openCard: (t) => openCard(t.dataset.id),
   stopTask: (t) => stopTask(t.dataset.id),
   tool: (t) => { const k = t.dataset.key; openedTools.has(k) ? openedTools.delete(k) : openedTools.add(k); renderChat(); },
@@ -2271,6 +2344,7 @@ const ACT = {
     else login($("#code").value);
   },
   rename: (t) => {
+    if (S.screen === "chat") return termMenu(S.term);
     const c = cardOf(S.open);
     if (!["note", "list", "card"].includes(S.screen) || !c || c.kind === "textBlock" || t.contentEditable === "true") return;
     t.contentEditable = "true"; t.focus();

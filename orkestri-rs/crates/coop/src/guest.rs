@@ -289,6 +289,8 @@ impl Guest {
             Some(c) => c.view.clone(),
             None => json!({ "id": format!("{}{id}", self.prefix), "name": listed["name"], "icon": listed["icon"], "color": listed["color"], "generation": "coop@0", "nodes": [], "canvasOrigin": { "x": 0, "y": 0 }, "canvasZoom": 1 }),
         };
+        // Own (BUGS #666): one not open here is as the list says it, not as it was when it was last open.
+        if !s.is_open(id) { for k in ["name", "icon", "color", "isUnloaded"] { w[k] = listed[k].clone(); } }
         let online = s.status == Some(Status::Online);
         let known = self.known();
         w["coop"] = json!({ "host": known.host, "computer": known.computer(), "key": known.key, "online": online, "opened": s.copies.contains_key(id), "caps": listed["caps"] });

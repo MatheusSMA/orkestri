@@ -165,6 +165,8 @@ impl Management {
             .or_else(|| (input.get("command").is_none() && preset.is_none()).then(|| m["agentType"].clone()).filter(|v| !v.is_null()))
             .unwrap_or_else(|| agent_of(input["command"].as_str().unwrap_or("")));
         for (k, v) in [("id", json!(id)), ("name", plan["name"].clone()), ("command", plan["command"].clone()), ("isManager", json!(plan["isManager"] == true)), ("workingDirectory", plan["workingDirectory"].clone()),
+            // Own (owner request 2026-12-28, BUGS #668): who called it, so a list can show it inside that one.
+            ("recruitedBy", m["id"].clone()),
             ("agentType", agent_type), ("status", json!("idle")), ("isUnloaded", json!(false)), ("scrollbackFile", json!(format!("{id}.scrollback"))), ("scrollbackLineCount", json!(0))] { fields.insert(k.into(), v); }
         for k in NOT_COPIED { fields.shift_remove(k); }
         let icon = input.get("icon").cloned().unwrap_or_else(|| plan["icon"].clone());
@@ -583,7 +585,7 @@ mod tests {
         let nodes = arr(&doc, "nodes");
         let (one, two) = (&nodes[nodes.len() - 2], &nodes[nodes.len() - 1]);
         let fields = &one["content"]["terminal"]["_0"];
-        assert_eq!(*fields, json!({ "id": "id-1", "name": "Recruit One", "agentType": "genericShell", "command": "", "color": "blue", "isManager": false, "workingDirectory": app.dir,
+        assert_eq!(*fields, json!({ "id": "id-1", "name": "Recruit One", "agentType": "genericShell", "command": "", "color": "blue", "isManager": false, "workingDirectory": app.dir, "recruitedBy": M,
             "status": "idle", "isUnloaded": false, "scrollbackFile": "id-1.scrollback", "scrollbackLineCount": 0, "icon": "terminal" }));
         assert_eq!((one["id"].clone(), one["createdAt"].clone(), one["zIndex"].clone(), one["isLocked"].clone()), (json!("id-1"), json!("now"), json!(2), json!(false)));
         assert_eq!(one["frame"][1], json!([640, 440]));

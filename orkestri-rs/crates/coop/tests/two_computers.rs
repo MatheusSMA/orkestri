@@ -48,6 +48,7 @@ impl Desk for Pc {
             }
             "node.create" => doc["nodes"].as_array_mut().unwrap().push(args[1].clone()),
             "node.deleteMany" => doc["nodes"].as_array_mut().unwrap().retain(|n| !args[1].as_array().unwrap().contains(&n["id"])),
+            "workspace.setUnloaded" => doc["isUnloaded"] = args[1].clone(),
             "note.write" => doc["texts"] = json!(args[2].as_str().unwrap().len()),
             "floor.create" => return Err("disk full".into()),
             _ => {}
@@ -541,6 +542,32 @@ fn a_guest_too_slow_for_a_program_gets_the_screen_as_it_is() {
 
 /// BUGS #658: the phone looks at a workspace while the window shows another of the same computer, or none: each goes on
 /// by itself, and what the phone opened outlives the window's leaving.
+/// BUGS #666: one that rests says so whether it is open here or not, and who has full control wakes it from here.
+#[test]
+fn a_workspace_is_put_to_rest_and_woken_from_the_other_computer() {
+    let (pc, host, road) = pc();
+    let seat = laptop();
+    let g = online(&seat, &host, &road, Scope::Computer);
+    let open = opened(&g, "Formify");
+    let other = g.workspaces().into_iter().find(|w| w["name"] == "Pessoal").unwrap()["id"].clone();
+    for id in [&open["id"], &other] {
+        for off in [true, false] {
+            g.call("workspace.setUnloaded", vec![id.clone(), json!(off)], true).unwrap();
+            until("told", || seen(&g, id)["isUnloaded"] == off);
+        }
+    }
+    // By the host's own window, one not open here; and its new name.
+    pc.docs.lock().unwrap()[1]["name"] = json!("Casa");
+    pc.does("workspace.setUnloaded", json!([OTHER, true]));
+    until("told", || seen(&g, &other)["isUnloaded"] == true && seen(&g, &other)["name"] == "Casa");
+    // Who was given only the terminals does not put the whole of it to rest.
+    let seat = laptop();
+    let less = online(&seat, &host, &road, only(Caps { terminals: true, ..Caps::SEE }));
+    let id = less.workspaces()[0]["id"].clone();
+    assert!(less.call("workspace.setUnloaded", vec![id, json!(true)], true).is_err());
+    assert_eq!(pc.workspaces()[0]["isUnloaded"], false);
+}
+
 #[test]
 fn the_phone_looks_at_one_while_the_window_shows_another() {
     let (pc, host, road) = pc();

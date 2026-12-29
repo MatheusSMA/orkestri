@@ -414,7 +414,7 @@ pub fn tint(terminal: &Value) -> Option<Color32> {
 }
 
 /// The names of the other terminals of a workspace.
-fn taken_names(workspace: &Value, node_id: &str) -> Vec<String> {
+pub(crate) fn taken_names(workspace: &Value, node_id: &str) -> Vec<String> {
     nodes(workspace).filter(|n| n["id"] != node_id && n["content"]["kind"] == "terminal").filter_map(|n| n["content"]["terminal"]["name"].as_str().map(str::to_owned)).collect()
 }
 

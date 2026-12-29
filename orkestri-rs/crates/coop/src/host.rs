@@ -78,6 +78,8 @@ struct Guest {
     looking: Mutex<()>,
     /// The computers it was last told this one is connected to.
     linked: Mutex<Option<Vec<String>>>,
+    /// The workspaces it was last told of.
+    listed: Mutex<Vec<Value>>,
     /// Where its pointer is: the workspace and the place.
     pointer: Mutex<Option<(String, (f32, f32))>>,
 }
@@ -265,11 +267,15 @@ impl Host {
         }
     }
 
+    /// Workspace `w` in the list of `g`; None: it does not see it.
+    fn listed(&self, g: &Guest, w: &Value) -> Option<Value> {
+        if !w["archiveOf"].is_null() || w["readOnly"] == true { return None; }
+        let caps = self.caps(&g.member, w["id"].as_str()?)?;
+        Some(json!({ "id": w["id"], "name": w["name"], "icon": w["icon"], "color": w["color"], "isUnloaded": w["isUnloaded"] == true, "caps": caps }))
+    }
     fn list_to(&self, g: &Guest) {
-        let list = self.desk.workspaces().iter().filter(|w| w["archiveOf"].is_null() && w["readOnly"] != true).filter_map(|w| {
-            let caps = self.caps(&g.member, w["id"].as_str()?)?;
-            Some(json!({ "id": w["id"], "name": w["name"], "icon": w["icon"], "color": w["color"], "caps": caps }))
-        }).collect();
+        let list: Vec<Value> = self.desk.workspaces().iter().filter_map(|w| self.listed(g, w)).collect();
+        *g.listed.lock().unwrap() = list.clone();
         g.out.send(&ToGuest::Workspaces { list });
     }
 
@@ -287,6 +293,9 @@ impl Host {
         let roles = self.desk.roles();
         for g in self.of(None).iter().filter(|g| only.is_none_or(|o| Arc::ptr_eq(o, g))) {
             self.settle(g);
+            // Own (owner request 2026-12-28, BUGS #666): put to rest, named or made since, open there or not: it is told.
+            let is = now.as_ref().and_then(|w| self.listed(g, w));
+            if is.as_ref() != g.listed.lock().unwrap().iter().find(|w| w["id"] == id) { self.list_to(g); }
             let mut open = g.open.lock().unwrap();
             let Some(before) = open.get_mut(id) else { continue };
             let Some((w, caps)) = now.as_ref().zip(self.caps(&g.member, id)) else {
@@ -421,7 +430,7 @@ impl Host {
             return None;
         };
         let invited = secret.is_some();
-        let g = Arc::new(Guest { member: member.clone(), out: out.clone(), open: Mutex::default(), cells: Mutex::default(), watched: Mutex::default(), looking: Mutex::default(), pictures: AtomicUsize::new(0), linked: Mutex::default(), pointer: Mutex::default() });
+        let g = Arc::new(Guest { member: member.clone(), out: out.clone(), open: Mutex::default(), cells: Mutex::default(), watched: Mutex::default(), looking: Mutex::default(), pictures: AtomicUsize::new(0), linked: Mutex::default(), listed: Mutex::default(), pointer: Mutex::default() });
         out.send(&ToGuest::Welcome { protocol: PROTOCOL, app: self.desk.version(), host: self.desk.name(), name: name.into(), member, secret: secret.map(|s| B64.encode(s)), addresses: self.desk.addresses() });
         self.list_to(&g);
         self.guests.lock().unwrap().push(g.clone());

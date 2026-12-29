@@ -545,6 +545,7 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             let mut out = vec![];
             // One of another computer only while it is open: closed, its terminals would read as stopped, and so as done.
             for w in app.store.state.workspaces.iter().filter(|w| crate::coop::current(w)) {
+                let links = crate::canvas::links_of(w);
                 for n in w["nodes"].as_array().into_iter().flatten() {
                     let t = &n["content"]["terminal"];
                     if t["id"].as_str().is_none() {
@@ -553,6 +554,8 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
                     let mut row = terminal_of(app, ui, t);
                     row["workspace"] = w["name"].clone();
                     row["workspaceId"] = w["id"].clone();
+                    row["card"] = n["id"].clone();
+                    row["by"] = json!(caller_of(w, &links, t));
                     out.push(row);
                 }
             }
@@ -564,7 +567,7 @@ fn answer(app: &mut App, ui: &egui::Ui, job: &Job) -> Reply {
             let all = &app.store.state.workspaces;
             let host = |w: &Value| crate::coop::computer(w).map(|c| crate::coop::called(&app.store.state.preferences["coopNames"], all, c));
             let list: Vec<Value> = all.iter().filter(|w| w["readOnly"] != true).map(|w| json!({ "id": w["id"], "name": w["name"],
-                "active": w["id"].as_str() == app.active_id(), "cards": w["nodes"].as_array().map_or(0, Vec::len), "host": host(w), "offline": w["coop"]["online"] == false })).collect();
+                "active": w["id"].as_str() == app.active_id(), "cards": w["nodes"].as_array().map_or(0, Vec::len), "host": host(w), "offline": w["coop"]["online"] == false, "off": w["isUnloaded"] == true })).collect();
             let kinds: Vec<Value> = PHONE_KINDS.iter().filter_map(|(kind, name)| {
                 let ((w, h), _) = crate::cards::create(app, kind, &json!({ "id": "" }))?;
                 Some(json!({ "kind": kind, "name": name, "w": w, "h": h }))
@@ -798,10 +801,25 @@ fn terminal_of(app: &App, ui: &egui::Ui, t: &Value) -> Value {
     let tail = &lines[lines.len().saturating_sub(40)..];
     // Own (BUGS #336): which agent runs in it (its icon on the phone): Claude Code, Codex, or a shell.
     let agent = agent_of(t);
-    json!({ "id": id, "name": t["name"], "maestro": t["isManager"] == true, "state": state, "label": label(app, mark), "tail": tail, "agent": agent, "color": t["color"],
+    json!({ "id": id, "name": t["name"], "maestro": t["isManager"] == true, "off": t["isUnloaded"] == true, "state": state, "label": label(app, mark), "tail": tail, "agent": agent, "color": t["color"],
         // Own (BUGS #339): the choices, as the Android app's notification buttons.
         "choices": menu.as_ref().map(|m| m.choices.iter().map(|c| c.0.clone()).collect::<Vec<_>>()),
         "question": menu.and_then(|m| m.question.iter().rev().find(|l| !l.trim().is_empty()).cloned()) })
+}
+
+/// Own (owner request 2026-12-28, BUGS #668: "os terminais recrutados aparecem colapsados dentro do que manda"): the
+/// terminal that called `t` and is still linked to it. One called before that was kept (`recruitedBy`) is under the only
+/// Maestro it is linked to.
+fn caller_of(ws: &Value, links: &[(String, String, String)], t: &Value) -> Option<String> {
+    let id = t["id"].as_str()?;
+    let terminal = |id: &str| ws["nodes"].as_array().into_iter().flatten().map(|n| &n["content"]["terminal"]).find(|t| t["id"] == id);
+    let near: Vec<&Value> = links.iter().filter_map(|(_, a, b)| if a == id { Some(b) } else if b == id { Some(a) } else { None }).filter(|o| *o != id).filter_map(|o| terminal(o)).collect();
+    if let Some(by) = t["recruitedBy"].as_str() {
+        return near.iter().any(|n| n["id"] == by).then(|| by.to_owned());
+    }
+    let mut leads = near.iter().filter(|n| n["isManager"] == true && t["isManager"] != true).filter_map(|n| n["id"].as_str());
+    let first = leads.next()?;
+    leads.all(|l| l == first).then(|| first.to_owned())
 }
 
 /// Own (owner request 2026-12-28, BUGS #665: "mods funcionando no celular tbm"): the panel terminal `t` shows (its own or
@@ -980,6 +998,8 @@ enum Op {
     /// Own (owner request 2026-11-27, BUGS #380): a pen stroke drawn with a finger (canvas points), `temp` the phone's id.
     Draw { temp: String, points: Vec<[f64; 2]>, color: String, width: f64 },
     Undraw { ids: Vec<String> },
+    /// Own (owner request 2026-12-28, BUGS #666): terminal `terminal` (its own id) turned on or off; none: the workspace.
+    Power { terminal: Option<String>, on: bool },
 }
 
 fn is_uuid(s: &str) -> bool {
@@ -1166,6 +1186,14 @@ fn check(op: &Value, ws: &Value) -> Result<Op, String> {
             }
             Op::Undraw { ids }
         }
+        "power" => {
+            let terminal = if op["id"].is_null() { None } else {
+                let (id, kind) = card("id")?;
+                only(&kind, "terminal")?;
+                Some(nodes.iter().find(|n| n["id"] == id.as_str()).and_then(|n| n["content"]["terminal"]["id"].as_str().map(str::to_owned)).ok_or("no terminal")?)
+            };
+            Op::Power { terminal, on: op["on"].as_bool().ok_or("bad on")? }
+        }
         other => return Err(format!("unknown op {other}")),
     })
 }
@@ -1228,6 +1256,8 @@ fn apply(app: &mut App, ws: &Value, op: Op, ids: &mut serde_json::Map<String, Va
             if kind(&n) == "stickyNote" {
                 app.store.change("note.rename", &w, vec![json!(id), json!(name)])?;
             } else {
+                // A terminal's name is how the others call it: one taken gets a number, as on the desktop.
+                let name = if kind(&n) == "terminal" { crate::cards::terminal::free_name(&name, &crate::cards::terminal::taken_names(ws, &id)) } else { name };
                 app.store.change("node.patch", &w, vec![json!(id), patch(&n, json!({ "name": name }))])?;
             }
         }
@@ -1254,6 +1284,20 @@ fn apply(app: &mut App, ws: &Value, op: Op, ids: &mut serde_json::Map<String, Va
             }
         }
         Op::Undraw { ids: list } => drop(app.store.change("drawing.deleteMany", &w, vec![json!(list)])?),
+        Op::Power { terminal, on } => {
+            let (method, args) = match terminal {
+                Some(t) => (if on { "terminal.reload" } else { "terminal.unload" }, vec![json!(t)]),
+                None => ("workspace.setUnloaded", vec![json!(!on)]),
+            };
+            // One of another computer answers later: what it would refuse is said now.
+            if crate::coop::remote(ws).is_some() {
+                if ws["coop"]["online"] != true { return Err("coop: offline".into()); }
+                let caps = serde_json::from_value(ws["coop"]["caps"].clone()).unwrap_or_default();
+                ork_coop::policy::check(method, &[vec![json!(w)], args.clone()].concat(), ws, caps)?;
+            }
+            // It takes seconds, so it runs apart: the phone sees it done as it sees the rest.
+            match app.store.change(method, &w, args) { Err(e) if e != crate::store::PENDING => return Err(e), _ => {} }
+        }
     }
     Ok(())
 }
@@ -1904,6 +1948,24 @@ mod tests {
         let escape = super::wire_folder().join("imagens").join("..").join("..").join("x.png").display().to_string();
         assert!(!super::phone_file(&escape), "out of the folder");
         assert!(check(&json!({ "op": "drop", "id": "C" }), &ws).is_err(), "not an op of the list");
+        // BUGS #666: a terminal by its card, the workspace by none.
+        assert_eq!(check(&json!({ "op": "power", "id": "T", "on": false }), &ws), Ok(Op::Power { terminal: Some("T1".into()), on: false }));
+        assert_eq!(check(&json!({ "op": "power", "on": true }), &ws), Ok(Op::Power { terminal: None, on: true }));
+        assert!(check(&json!({ "op": "power", "id": "N", "on": true }), &ws).is_err(), "a note is not turned on");
         assert!(check(&json!({ "op": "delete" }), &ws).is_err());
+        assert!(check(&json!({ "op": "power", "id": "T" }), &ws).is_err());
+    }
+
+    /// BUGS #668.
+    #[test]
+    fn a_recruit_is_listed_under_who_called_it() {
+        let nodes: Vec<serde_json::Value> = [("m", true, None), ("a", false, Some("m")), ("b", false, Some("a")), ("old", false, None), ("cut", false, Some("m")), ("two", false, None), ("m2", true, None)].iter()
+            .map(|(id, lead, by)| json!({ "id": id, "content": { "kind": "terminal", "terminal": { "id": id, "isManager": lead, "recruitedBy": by } } })).collect();
+        let links: Vec<serde_json::Value> = [("m", "a"), ("a", "b"), ("old", "m"), ("m", "two"), ("m2", "two"), ("m", "m2")].iter().map(|(a, b)| json!({ "id": "l", "terminalIdA": a, "terminalIdB": b })).collect();
+        let ws = json!({ "nodes": nodes, "connections": links });
+        let links = crate::canvas::links_of(&ws);
+        let by: Vec<Option<String>> = ws["nodes"].as_array().unwrap().iter().map(|n| super::caller_of(&ws, &links, &n["content"]["terminal"])).collect();
+        let is = |s: &str| Some(s.to_owned());
+        assert_eq!(by, [None, is("m"), is("a"), is("m"), None, None, None], "one whose link was cut, or of two Maestros, stands alone");
     }
 }

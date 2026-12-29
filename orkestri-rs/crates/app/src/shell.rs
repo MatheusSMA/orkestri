@@ -691,13 +691,13 @@ fn terminal_rows(app: &mut App, ui: &mut egui::Ui, row: Rect, from: f32, workspa
     let t = app.theme;
     let snapshot = app.store.state.workspaces.iter().find(|w| w["id"] == workspace.id.as_str()).cloned().unwrap_or_default();
     // Own (BUGS #288): the terminals first, then the workspace's other cards (not its text blocks), each by its glyph.
-    let mut terminals: Vec<(String, String, String, &'static str)> = snapshot["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] != "textBlock").map(|n| {
+    let mut terminals: Vec<(String, String, String, &'static str, bool)> = snapshot["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] != "textBlock").map(|n| {
         let kind = n["content"]["kind"].as_str().unwrap_or_default();
         let f = &n["content"]["terminal"];
         let name = if kind == "terminal" { f["name"].as_str().unwrap_or_default().to_owned() } else { crate::cards::title_of(n) };
-        (n["id"].as_str().unwrap_or_default().to_owned(), f["id"].as_str().unwrap_or_default().to_owned(), name, kind_glyph(kind))
-    }).filter(|(_, _, name, _)| !name.is_empty()).collect();
-    terminals.sort_by_key(|(_, _, _, g)| *g != "terminal-window");
+        (n["id"].as_str().unwrap_or_default().to_owned(), f["id"].as_str().unwrap_or_default().to_owned(), name, kind_glyph(kind), kind == "terminal" && f["isUnloaded"] == true)
+    }).filter(|(_, _, name, ..)| !name.is_empty()).collect();
+    terminals.sort_by_key(|(_, _, _, g, _)| *g != "terminal-window");
     if terminals.is_empty() {
         return from;
     }
@@ -705,7 +705,7 @@ fn terminal_rows(app: &mut App, ui: &mut egui::Ui, row: Rect, from: f32, workspa
     let left = row.left() + 14.625 + 1.0 + 8.125;
     let mut y = top;
     let mut picked = None;
-    for (node, terminal, name, glyph) in &terminals {
+    for (node, terminal, name, glyph, off) in &terminals {
         let r = Rect::from_min_size(Pos2::new(left, y), Vec2::new(row.right() - left, 24.0));
         let response = ui.interact(r, Id::unique(("terminal-row", &workspace.id, node)), Sense::click());
         if response.hovered() {
@@ -715,8 +715,17 @@ fn terminal_rows(app: &mut App, ui: &mut egui::Ui, row: Rect, from: f32, workspa
         let ink = if running { t.fg } else { t.fg_muted };
         app.glyphs.paint(ui, glyph, Pos2::new(r.left() + 6.5, r.center().y - 6.0), 12.0, 2.0, ink);
         let x = r.left() + 6.5 + 12.0 + 6.5;
-        draw::text(ui, x, r.center().y - 15.925 / 2.0, 15.925, name, sans(11.375, 400.0), ink, Align2::LEFT_TOP, Some(r.right() - 6.5 - x));
-        if response.clicked() {
+        // Own (owner request 2026-12-28, BUGS #666): a moon on one that is off; a press on it turns it on.
+        let moon = Rect::from_center_size(Pos2::new(r.right() - 12.0, r.center().y), Vec2::splat(20.0));
+        let wake = off.then(|| ui.interact(moon, Id::unique(("terminal-row-moon", &workspace.id, node)), Sense::click()).on_hover_text(if app.texts.english { "Off: turn on" } else { "Desligado: ligar" }));
+        if let Some(w) = &wake {
+            app.glyphs.paint(ui, "moon", moon.center() - Vec2::splat(6.0), 12.0, 2.0, if w.hovered() { t.accent } else { t.fg_muted });
+        }
+        let end = if *off { moon.left() } else { r.right() - 6.5 };
+        draw::text(ui, x, r.center().y - 15.925 / 2.0, 15.925, name, sans(11.375, 400.0), ink, Align2::LEFT_TOP, Some(end - x));
+        if wake.is_some_and(|w| w.clicked()) {
+            let _ = app.store.change("terminal.reload", &workspace.id, vec![json!(terminal)]);
+        } else if response.clicked() {
             picked = Some(node.clone());
         }
         y += 24.0 + 1.625;
@@ -788,7 +797,7 @@ fn count_popup(app: &mut App, ctx: &egui::Context) {
     let (row_h, width) = (30.0, 280.0);
     let height = (rows.len() as f32 * row_h + 12.0).min(420.0);
     let frame = Rect::from_min_size(at, Vec2::new(width, height));
-    let mut picked = None;
+    let (mut picked, mut wake) = (None, None);
     egui::Area::new(Id::new("ork-count-popup")).order(egui::Order::Foreground).fixed_pos(frame.min).constrain(true).show(ctx, |ui| {
         ui.set_min_size(frame.size());
         let frame = Rect::from_min_size(ui.min_rect().min, frame.size());
@@ -834,7 +843,15 @@ fn count_popup(app: &mut App, ctx: &egui::Context) {
                     // Own (BUGS #299): working, waiting for you, not used yet, idle or stopped.
                     let dot = Pos2::new(end - 5.0, r.center().y);
                     let state = crate::simple::agents::status(app, ui.ctx(), terminal);
-                    if crate::simple::agents::paint_mark(ui, dot, state, &t).is_finite() {
+                    // Own (owner request 2026-12-28, BUGS #666): one that is off has a moon; a press on it turns it on.
+                    if node["content"]["terminal"]["isUnloaded"] == true {
+                        let moon = ui.interact(Rect::from_center_size(dot, Vec2::splat(20.0)), Id::new("ork-count-popup-moon").with(node["id"].as_str()), Sense::click())
+                            .on_hover_text(if app.texts.english { "Off: turn on" } else { "Desligado: ligar" });
+                        app.glyphs.paint(ui, "moon", dot - Vec2::splat(6.0), 12.0, 2.0, if moon.hovered() { t.accent } else { t.fg_muted });
+                        if moon.clicked() {
+                            wake = Some(json!(terminal));
+                        }
+                    } else if crate::simple::agents::paint_mark(ui, dot, state, &t).is_finite() {
                         ui.ctx().request_repaint_after(std::time::Duration::from_millis(80));
                     }
                     let label = crate::simple::agents::label(app, state);
@@ -854,6 +871,9 @@ fn count_popup(app: &mut App, ctx: &egui::Context) {
         });
     });
     ctx.data_mut(|d| d.insert_temp(fold_id, opened));
+    if let Some(terminal) = wake {
+        let _ = app.store.change("terminal.reload", &wid, vec![terminal]);
+    }
     if let Some(node) = picked {
         if app.active_id() != Some(wid.as_str()) {
             app.switch_to(&wid);
@@ -1221,6 +1241,11 @@ fn toast_layer(app: &mut App, ui: &egui::Ui, window: Rect) {
     });
 }
 
+fn rest_row(w: &Value, english: bool) -> Item<usize> {
+    let l = |pt: &'static str, en: &'static str| if english { en } else { pt };
+    if w["isUnloaded"] == true { Item::row(l("Acordar espaço", "Wake workspace"), 11).icon("rotate-cw") } else { Item::row(l("Descansar espaço", "Rest workspace"), 11).icon("moon") }
+}
+
 /// The menus of a workspace, a group and a folder. A row's value is its index; the groups of "Mover para" are 100 on.
 fn menus(app: &mut App, ui: &mut egui::Ui) {
     let Some((mut menu, target)) = app.shell.menu.take() else { return };
@@ -1234,7 +1259,9 @@ fn menus(app: &mut App, ui: &mut egui::Ui) {
         // Own (BUGS #627): a workspace of another computer: what is done to it as a whole is done there.
         Target::Workspace(w) if crate::coop::remote(w).is_some() => {
             let l = |pt: &'static str, en: &'static str| if x.english { en } else { pt };
-            vec![Item::row(l("Mostrar Terminais", "Show Terminals"), 0), Item::row(l("Sair deste computador", "Leave this computer"), 14).danger()]
+            // Own (owner request 2026-12-28, BUGS #666): put to rest and woken from here too, by who has full control there.
+            let may = w["coop"]["online"] == true && w["coop"]["caps"]["total"] == true;
+            vec![Item::row(l("Mostrar Terminais", "Show Terminals"), 0), rest_row(w, x.english).disabled(!may), Item::row(l("Sair deste computador", "Leave this computer"), 14).danger()]
         }
         Target::Workspace(w) => {
             let folder = w["workingDirectory"].as_str().is_some_and(|d| !d.is_empty());
@@ -1255,7 +1282,7 @@ fn menus(app: &mut App, ui: &mut egui::Ui) {
                 Item::row(x.get("rowNewFloor"), 9),
                 Item::row(x.get("rowNewFolder"), 10),
                 // Own (BUGS #435): Descansar: everything of it stops (terminals, pages, the apps' programs) until Acordar.
-                if w["isUnloaded"] == true { Item::row(l("Acordar espaço", "Wake workspace"), 11).icon("rotate-cw") } else { Item::row(l("Descansar espaço", "Rest workspace"), 11).icon("moon") },
+                rest_row(w, x.english),
                 Item::row(l("Compartilhar…", "Share…"), 13).icon("users"),
                 Item::row(x.get("menuErase"), 12).danger(),
             ];
@@ -1302,12 +1329,6 @@ fn menus(app: &mut App, ui: &mut egui::Ui) {
         (Target::Workspace(_), 8) => app.store.post("workspace.import", vec![]),
         (Target::Workspace(w), 11) => {
             let rest = w["isUnloaded"] != true;
-            // Own (BUGS #435): resting, the programs of its app cards end too (a card's program lives in its window entry).
-            if rest {
-                for n in w["nodes"].as_array().into_iter().flatten().filter(|n| n["content"]["kind"] == "appWindow") {
-                    app.extensions.windows.remove(n["id"].as_str().unwrap_or_default());
-                }
-            }
             let _ = app.store.change("workspace.setUnloaded", &id_of(&w), vec![json!(rest)]);
         }
         (Target::Workspace(w), 2) => { let _ = app.store.call("file.reveal", vec![w["id"].clone(), w["workingDirectory"].clone()]); }

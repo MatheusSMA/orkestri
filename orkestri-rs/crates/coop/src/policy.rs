@@ -259,7 +259,7 @@ pub fn check(method: &str, args: &[Value], document: &Value, caps: Caps) -> Resu
 const TOP: [&str; 20] = ["id", "name", "icon", "color", "createdAt", "lastOpenedAt", "generation", "isUnloaded", "canvasOrigin", "canvasZoom", "connections", "noteConnections",
     "noteToNoteConnections", "portalConnections", "portalToPortalConnections", "cellConnections", "terminalLinks", "groups", "drawings", "activeFloorId"];
 const NODE: [&str; 9] = ["id", "frame", "zIndex", "isLocked", "isRedacted", "groupId", "createdAt", "lastModifiedAt", "floorId"];
-const TERMINAL: [&str; 16] = ["id", "name", "agentType", "color", "icon", "fontSize", "themeId", "isManager", "isUnloaded", "status", "assignedRoleId", "modPanel", "modHidden",
+const TERMINAL: [&str; 17] = ["id", "name", "agentType", "color", "icon", "fontSize", "themeId", "isManager", "recruitedBy", "isUnloaded", "status", "assignedRoleId", "modPanel", "modHidden",
     "chatFontSize", "activeChatThread", "chatThreads"];
 
 fn only(v: &Value, keys: &[&str]) -> Map<String, Value> {

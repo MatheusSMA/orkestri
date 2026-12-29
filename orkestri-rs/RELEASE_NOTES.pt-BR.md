@@ -12,6 +12,9 @@ format: `## <version> (<yyyy-mm-dd>)`, the parts keep their English headings (`#
 - As notas têm atalhos para linhas inteiras. Alt+↑ e Alt+↓ movem a linha, ou todas as linhas selecionadas, com o que está dentro delas. Shift+Alt+↑ e Shift+Alt+↓ duplicam, e Ctrl+D também. Ctrl+Shift+K apaga.
 - Os terminais que um Maestro chama, e os chamados pelo menu `@`, ficam alinhados no formato que você escolher: coluna descendo, linha, grade ou círculo. Eles desviam do que já está no canvas e ocupam de novo o lugar de um que saiu. Uma opção nova dá a todos o tamanho padrão dos terminais. Configurações › Geral › Tela › Padrões dos itens › Terminais.
 - Os painéis que os agentes deixam sobre o terminal (`orkestri mod`, como o do DevOps Review) agora aparecem no celular, com cores, gráficos e animações: dentro do terminal, com um botão para ir à conversa e voltar, e no card do canvas.
+- Workspaces de outro computador mostram a lua quando estão descansando, e o menu deles descansa e acorda daqui. Em "Mostrar Terminais", um terminal desligado também tem a lua: toque nela para ligar.
+- No celular dá para ligar e desligar terminais e workspaces inteiros. Segure o terminal ou o workspace, ou toque no nome do terminal dentro da conversa. O mesmo menu muda o nome do terminal.
+- Na lista do celular, os terminais recrutados ficam recolhidos dentro de quem os chamou, com quantos estão trabalhando e quantos têm pergunta.
 
 ### Fixes
 - Uma lista numerada na nota continua em ordem quando um item vai para o começo.
